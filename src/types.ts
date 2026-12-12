@@ -1,6 +1,9 @@
+import type { Scope } from './services/tokens.ts'
+
+/** Datos del consumidor autenticado. Sin PII: el correo no pasa por la caché de tokens. */
 export type ConsumidorCtx = {
   id: string
-  correo: string
+  scopes: Scope[]
   cuotaDiaria: number
 }
 

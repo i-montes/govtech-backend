@@ -3,6 +3,21 @@ import { insertarToken, marcarTokenRevocado, obtenerTokenConConsumidor } from '.
 
 export type Scope = 'publico' | 'interno' | 'admin'
 
+export const SCOPES: readonly Scope[] = ['publico', 'interno', 'admin']
+
+/** Scopes guardados en D1 como JSON. Descarta los desconocidos; null si no queda ninguno. */
+export function filtrarScopes(json: string): Scope[] | null {
+  let valor: unknown
+  try {
+    valor = JSON.parse(json)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(valor)) return null
+  const scopes = valor.filter((s): s is Scope => SCOPES.includes(s as Scope))
+  return scopes.length > 0 ? scopes : null
+}
+
 export type TokenValido = {
   tokenId: string
   consumidorId: string
@@ -70,14 +85,19 @@ export async function verificarToken(env: Env, raw: string): Promise<TokenValido
   const { tokenId, secreto } = parsed
   const clave = `tok:${tokenId}`
 
+  // Lápida de revocación: gana sobre una recarga concurrente de la caché.
+  if ((await env.CACHE.get(`rev:${tokenId}`)) !== null) return null
+
   let datos = await env.CACHE.get<TokenCacheado>(clave, 'json')
   if (!datos) {
     const fila = await obtenerTokenConConsumidor(env, tokenId)
     if (!fila) return null
+    const scopes = filtrarScopes(fila.scopes)
+    if (!scopes) return null
     datos = {
       hash: fila.hash,
       consumidorId: fila.consumidorId,
-      scopes: JSON.parse(fila.scopes) as Scope[],
+      scopes,
       cuotaDiaria: fila.cuotaDiaria ?? Number(env.CUOTA_DIARIA_DEFAULT),
       estado: fila.estado,
       revocado: fila.revocadoEn !== null,
@@ -97,7 +117,14 @@ export async function verificarToken(env: Env, raw: string): Promise<TokenValido
   }
 }
 
-export async function revocarToken(env: Env, tokenId: string): Promise<void> {
-  await marcarTokenRevocado(env, tokenId)
+/**
+ * Revoca el token. Escribe primero la lápida `rev:<id>` (TTL 600 > TTL 300 de `tok:`) para que
+ * una verificación concurrente que rellene la caché con datos viejos no lo resucite.
+ * Devuelve false si el token ya estaba revocado (o no existe).
+ */
+export async function revocarToken(env: Env, tokenId: string): Promise<boolean> {
+  await env.CACHE.put(`rev:${tokenId}`, '1', { expirationTtl: 600 })
+  const revocado = await marcarTokenRevocado(env, tokenId)
   await env.CACHE.delete(`tok:${tokenId}`)
+  return revocado
 }
