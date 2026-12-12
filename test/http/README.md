@@ -21,11 +21,14 @@ ese contador persiste en `.cloudflare/state` entre corridas de `hono batch`.
 `datos.jsonl` emite su propio token por `POST /admin/tokens` (cuota por defecto, 10000) y cubre
 `/v1` (datos), `/public`, `/v1/openapi.json` y `/docs`. El seed sube a R2 local los archivos de
 `seed/r2/` (llave = ruta relativa); `doc_sintetico_1` tiene archivo y `doc_sintetico_2` no.
+Celdas de ayudas del seed: Cali (8 personas distintas, visible), Jamundí (3), Yumbo (1 persona con 5
+ayudas) y Palmira (5 individuales sin `id_protegido`, que no cuentan como personas), las tres
+ocultas. La alerta mixta abierta del contrato 2 no cuenta en `con_alertas` (queda en 1).
 
 `import.jsonl` emite un token `interno` y uno `publico` por `POST /admin/tokens` y prueba
 `POST /import`: el 403 `scope_insuficiente` con el token `publico`, validaciones (400, 415), un CSV
-con una fila inválida, un JSON que actualiza, una importación de ayudas con un `id_protegido` mal
-formado y una llave foránea inexistente, y un CSV con columna `Documento` que se rechaza entero
+con una fila inválida, un JSON que actualiza, una importación de ayudas con una individual sin `id_protegido` (rechazada, R20),
+un `id_protegido` mal formado, una llave foránea inexistente y una agregada con `id_protegido` (rechazada), y un CSV con columna `Documento` que se rechaza entero
 (400 `columnas_prohibidas`), un CSV sin encabezado (400 `columnas_desconocidas`, sin repetir sus
 valores) y comprueba que el `sha256` de la fuente no cambió tras esos rechazos. Corre después de `datos.jsonl`
 (orden alfabético), así que las entidades que agrega no cambian sus conteos. El 413 por tamaño se
@@ -83,7 +86,7 @@ documentación (RFC 5737), y su presupuesto es independiente del resto:
 | --- | --- | --- |
 | `auth.jsonl` | `203.0.113.1` | 23 |
 | `beneficiarios.jsonl` | `203.0.113.2` | 14 |
-| `datos.jsonl` | `203.0.113.3` | 27 |
+| `datos.jsonl` | `203.0.113.3` | 28 |
 | `health.jsonl` | `203.0.113.4` | 0 (`/health` y el 404 no pasan por `RL_IP`) |
 | `import.jsonl` | `203.0.113.5` | 13 |
 | `registro.jsonl` | `203.0.113.6` | 7 (y 5 de `RL_REGISTRO`, que también va por IP) |

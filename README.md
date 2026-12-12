@@ -65,7 +65,7 @@ DATABASE_ID=<DATABASE_ID> bun run migrate:remote
 # equivale a: npx cf d1 migrations apply <DATABASE_ID> --dir migrations
 ```
 
-El comando acepta solo el ID de la base (no nombre ni binding) y aplica en orden numérico lo que falte. Aplica `0000` (esquema), `0001` (vista de k-anonimato por personas distintas) y `0002` (índices). **Ojo con la 0002:** crea el índice `UNIQUE ux_dup_par` sobre `posibles_duplicados (id_protegido_a, id_protegido_b)`; si ya hubiera filas repetidas en esa tabla, la migración falla. Revisa antes de aplicarla en una base con datos. Añade `--dry-run` para validar los argumentos sin ejecutar.
+El comando acepta solo el ID de la base (no nombre ni binding) y aplica en orden numérico lo que falte. Aplica `0000` (esquema), `0001` (vista de k-anonimato por personas distintas), `0002` (índices) y `0003` (k-anonimato solo por `id_protegido` distinto y `con_alertas` sin alertas de ayudas ni cerradas). **Ojo con la 0002:** crea el índice `UNIQUE ux_dup_par` sobre `posibles_duplicados (id_protegido_a, id_protegido_b)`; si ya hubiera filas repetidas en esa tabla, la migración falla. Revisa antes de aplicarla en una base con datos. Añade `--dry-run` para validar los argumentos sin ejecutar.
 
 ### 4. Secretos
 
@@ -154,9 +154,10 @@ El webhook de WhatsApp **comparte el límite por IP**; Meta reintenta cuando rec
 
 ## Privacidad y datos
 
-- **k ≥ 5:** ninguna celda de ayudas se publica con menos de 5 **personas distintas** (la vista corregida de la migración 0001 cuenta personas, no entregas).
+- **k ≥ 5:** ninguna celda de ayudas se publica con menos de 5 **personas distintas** (la vista vigente, de la migración 0003, cuenta las ayudas individuales solo por `id_protegido` distinto y las agregadas por su `n_beneficiarios`).
 - Ninguna PII de beneficiarios sale por `/v1` ni por `/public`: `nombre_normalizado`, `telefono_hash`, `documento` e `id_protegido` quedan internos.
 - `/import` rechaza columnas con PII (p. ej. `documento`) y rechaza el archivo entero.
+- `/import` de ayudas exige `id_protegido` en las individuales (`es_agregada=0`) y `n_beneficiarios ≥ 1` sin `id_protegido` en las agregadas; al actualizar nunca cambia `estado`, `id_protegido`, `es_agregada` ni `n_beneficiarios`.
 - Los logs nunca contienen datos de filas importadas ni de beneficiarios.
 - Los archivos crudos en R2 son privados: no hay dominio público ni URL firmada; los documentos salen solo por la API.
 - Rotar `ADMIN_TOKEN` es seguro (solo afecta a `/admin`). Rotar `HMAC_SECRET` o `TOKEN_PEPPER` **no** lo es (ver paso 4).

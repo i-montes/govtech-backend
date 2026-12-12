@@ -28,16 +28,28 @@ INSERT INTO beneficiarios (id_protegido, nombre_normalizado, municipio, comuna, 
 INSERT INTO beneficiarios (id_protegido, nombre_normalizado, municipio, comuna, telefono_hash) VALUES
   ('bnf_sintetico_yumbo_1', 'persona sintetica yumbo', 'Yumbo', '1', 'telhash_sintetico_yumbo_1');
 
--- Celda de 8 beneficiarios en Cali (visible en v_publico_ayudas).
-INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
-  ('ayuda_cali_1', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_2', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_3', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_4', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-08', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_5', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-09', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_6', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-10', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_7', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-11', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_8', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-12', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali');
+-- Siete beneficiarios sintéticos más de Cali (id_protegido falso de 64 hex), uno por ayuda: la vista
+-- cuenta las ayudas individuales solo por id_protegido distinto (R20), así que cada una necesita el suyo.
+INSERT INTO beneficiarios (id_protegido, nombre_normalizado, municipio, comuna, telefono_hash) VALUES
+  ('ca11000000000000000000000000000000000000000000000000000000000002', NULL, 'Cali', NULL, NULL),
+  ('ca11000000000000000000000000000000000000000000000000000000000003', NULL, 'Cali', NULL, NULL),
+  ('ca11000000000000000000000000000000000000000000000000000000000004', NULL, 'Cali', NULL, NULL),
+  ('ca11000000000000000000000000000000000000000000000000000000000005', NULL, 'Cali', NULL, NULL),
+  ('ca11000000000000000000000000000000000000000000000000000000000006', NULL, 'Cali', NULL, NULL),
+  ('ca11000000000000000000000000000000000000000000000000000000000007', NULL, 'Cali', NULL, NULL),
+  ('ca11000000000000000000000000000000000000000000000000000000000008', NULL, 'Cali', NULL, NULL);
+
+-- Celda de 8 beneficiarios distintos en Cali (visible en v_publico_ayudas). ayuda_cali_1 lleva
+-- bnf_sintetico_pii_1 (UPDATE más abajo); las otras 7, un beneficiario sintético cada una.
+INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
+  ('ayuda_cali_1', NULL, 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_2', 'ca11000000000000000000000000000000000000000000000000000000000002', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_3', 'ca11000000000000000000000000000000000000000000000000000000000003', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_4', 'ca11000000000000000000000000000000000000000000000000000000000004', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-08', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_5', 'ca11000000000000000000000000000000000000000000000000000000000005', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-09', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_6', 'ca11000000000000000000000000000000000000000000000000000000000006', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-10', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_7', 'ca11000000000000000000000000000000000000000000000000000000000007', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-11', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_8', 'ca11000000000000000000000000000000000000000000000000000000000008', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-12', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali');
 
 -- Celda de Yumbo: 5 ayudas individuales de la misma persona (1 beneficiario distinto; oculta).
 INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
@@ -46,6 +58,15 @@ INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fech
   ('ayuda_yumbo_3', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-17', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
   ('ayuda_yumbo_4', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-18', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
   ('ayuda_yumbo_5', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-19', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo');
+
+-- Celda de Palmira: 5 ayudas individuales sin id_protegido (como llegaban por import antes de R20).
+-- No cuentan como personas: 0 beneficiarios distintos, la celda queda oculta.
+INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
+  ('ayuda_palmira_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-15', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
+  ('ayuda_palmira_2', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-16', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
+  ('ayuda_palmira_3', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-17', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
+  ('ayuda_palmira_4', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-18', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
+  ('ayuda_palmira_5', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-19', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira');
 
 -- Celda de 3 beneficiarios en Jamundí (debe quedar oculta por k-anonimato).
 INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
@@ -79,6 +100,11 @@ INSERT INTO alertas (ayuda_id, tipo, severidad, estado, detalle) VALUES
 -- Alerta mixta (contrato y ayuda): tampoco se publica (R11), ni en /v1 ni en /public.
 INSERT INTO alertas (contrato_id, ayuda_id, tipo, severidad, estado, detalle) VALUES
   ('CO1.PCCNTR.9000001', 'ayuda_cali_2', 'alerta_mixta', 'baja', 'abierta', 'Alerta sintética mixta: PII-ALERTA-MIXTA');
+
+-- Alerta mixta abierta sobre CO1.PCCNTR.9000002: no es publicable (R11), así que ese contrato no
+-- cuenta en con_alertas de v_publico_contratos (R21): /public/indicadores da con_alertas 1, no 2.
+INSERT INTO alertas (contrato_id, ayuda_id, tipo, severidad, estado, detalle) VALUES
+  ('CO1.PCCNTR.9000002', 'ayuda_jamundi_1', 'alerta_mixta', 'baja', 'abierta', 'Alerta sintética mixta del contrato 2');
 
 INSERT INTO api_consumidores (id, nombre, correo, organizacion, uso_declarado, estado, cuota_diaria, verificado_en) VALUES
   ('cons_test_0001', 'Consumidor de prueba (cuota baja)', 'cuota-baja@example.org', 'Pruebas', 'Prueba de rate limit', 'activo', 3, '2026-09-01 00:00:00'),

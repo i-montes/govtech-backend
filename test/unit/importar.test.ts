@@ -7,6 +7,8 @@ import {
   leerCuerpo,
   parsearCuerpo,
   revisarAntesDeArchivar,
+  setAlActualizar,
+  upsertFilas,
   validarFila
 } from '../../src/services/importar.ts'
 
@@ -100,12 +102,45 @@ describe('validarFila', () => {
   it('ayudas: id_protegido debe ser hex de 64', () => {
     const base = { id: 'a', entidad_id: 'e', fuente: 'csv' }
     expect(validarFila('ayudas', { ...base, id_protegido: sha }, 'f').ok).toBe(true)
-    expect(validarFila('ayudas', base, 'f').ok).toBe(true)
     for (const id of ['1234567890', sha.toUpperCase(), sha + '0'])
       expect(validarFila('ayudas', { ...base, id_protegido: id }, 'f')).toMatchObject({
         ok: false,
         mensaje: expect.stringContaining('id_protegido')
       })
+  })
+  describe('ayudas: individual vs agregada (como entregaSchema)', () => {
+    const base = { id: 'a', entidad_id: 'e', fuente: 'csv' }
+    it('individual (es_agregada omitida o 0) exige id_protegido', () => {
+      for (const fila of [base, { ...base, es_agregada: '0' }, { ...base, id_protegido: null }])
+        expect(validarFila('ayudas', fila, 'f')).toMatchObject({
+          ok: false,
+          mensaje: expect.stringContaining('id_protegido')
+        })
+      expect(validarFila('ayudas', { ...base, es_agregada: 0, id_protegido: sha }, 'f').ok).toBe(true)
+    })
+    it('individual no admite n_beneficiarios', () => {
+      expect(validarFila('ayudas', { ...base, id_protegido: sha, n_beneficiarios: '3' }, 'f')).toMatchObject({
+        ok: false,
+        mensaje: expect.stringContaining('n_beneficiarios')
+      })
+    })
+    it('agregada exige n_beneficiarios >= 1 y no admite id_protegido', () => {
+      const agr = { ...base, es_agregada: '1' }
+      expect(validarFila('ayudas', { ...agr, n_beneficiarios: '12' }, 'f').ok).toBe(true)
+      for (const n of [undefined, '0'])
+        expect(validarFila('ayudas', { ...agr, n_beneficiarios: n }, 'f')).toMatchObject({
+          ok: false,
+          mensaje: expect.stringContaining('n_beneficiarios')
+        })
+      expect(validarFila('ayudas', { ...agr, n_beneficiarios: 12, id_protegido: sha }, 'f')).toMatchObject({
+        ok: false,
+        mensaje: expect.stringContaining('id_protegido')
+      })
+    })
+    it('el mensaje nunca repite valores', () => {
+      const r = validarFila('ayudas', { ...base, es_agregada: 1, n_beneficiarios: 7, id_protegido: sha }, 'f')
+      expect(JSON.stringify(r)).not.toContain(sha)
+    })
   })
   it('contratos: PK id_contrato', () => {
     const r = validarFila('contratos', { id_contrato: 'c', origen: 'palabra_clave', valor: 10 }, 'f')
@@ -270,5 +305,69 @@ describe('importarCuerpo: las guardas van antes de archivar', () => {
       importarCuerpo(env, { tipo: 'entidades', fuenteId: 'f', contentType: 'text/csv', cuerpo: enc(csv) })
     ).rejects.toMatchObject({ status: 413, codigo: 'demasiadas_filas' })
     expect(llamadas).toEqual([])
+  })
+})
+
+describe('setAlActualizar: el upsert nunca pisa campos protegidos de ayudas', () => {
+  it('ayudas: sin pk, estado, id_protegido, es_agregada ni n_beneficiarios', () => {
+    const valores = {
+      id: 'a',
+      idProtegido: sha,
+      entidadId: 'e',
+      monto: 10,
+      fuente: 'csv',
+      estado: 'reportada',
+      esAgregada: 0,
+      nBeneficiarios: 3,
+      fuenteId: 'f'
+    }
+    expect(setAlActualizar('ayudas', valores)).toEqual({
+      entidadId: 'e',
+      monto: 10,
+      fuente: 'csv',
+      fuenteId: 'f'
+    })
+  })
+  it('otros tipos: todo menos la pk', () => {
+    expect(setAlActualizar('entidades', { id: 'e', nombre: 'E', tipo: 'alcaldia' })).toEqual({
+      nombre: 'E',
+      tipo: 'alcaldia'
+    })
+    expect(setAlActualizar('contratos', { idContrato: 'c', estado: 'x', origen: 'o' })).toEqual({
+      estado: 'x',
+      origen: 'o'
+    })
+  })
+  it('upsertFilas usa ese set: el SQL de ayudas no actualiza los campos protegidos', async () => {
+    const sqls: string[] = []
+    const stmt = (q: string) => ({
+      bind: () => stmt(q),
+      all: async () => ({ results: [] }),
+      raw: async () => [],
+      run: async () => ({ success: true, meta: {}, results: [] }),
+      first: async () => null,
+      q
+    })
+    const DB = {
+      prepare: (q: string) => {
+        sqls.push(q)
+        return stmt(q)
+      },
+      batch: async (s: unknown[]) => s.map(() => ({ success: true, meta: {}, results: [] }))
+    }
+    const env = { DB } as unknown as Env
+    const r = await upsertFilas(
+      env,
+      'ayudas',
+      [{ id: 'a1', entidad_id: 'e', fuente: 'csv', id_protegido: sha, estado: 'verificada' }],
+      [],
+      'f'
+    )
+    expect(r.errores).toEqual([])
+    const upsert = sqls.find((q) => /on conflict/i.test(q))!
+    const set = upsert.slice(upsert.toLowerCase().indexOf('do update set'))
+    for (const col of ['"estado"', '"id_protegido"', '"es_agregada"', '"n_beneficiarios"', '"id"'])
+      expect(set).not.toContain(` ${col} =`)
+    expect(set).toContain('"entidad_id" =')
   })
 })

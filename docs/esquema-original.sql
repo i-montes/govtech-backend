@@ -231,8 +231,11 @@ GROUP BY 1, 2, 3, 4, 5, 6
 HAVING SUM(COALESCE(a.n_beneficiarios, 1)) >= 5;
 
 -- NOTA: la definición de v_publico_ayudas de arriba queda SUSTITUIDA por la de la migración
--- migrations/0001_k_anonimato_personas_distintas.sql (k >= 5 personas distintas por celda, no filas).
--- Definición vigente:
+-- migrations/0001_k_anonimato_personas_distintas.sql (k >= 5 personas distintas por celda, no filas),
+-- y esta a su vez por migrations/0003_k_anonimato_solo_id_protegido.sql: las individuales cuentan
+-- solo por id_protegido distinto (sin el fallback 'ayuda:' || id). 0003 también redefine
+-- v_publico_contratos.con_alertas (solo alertas sin ayuda_id y no resueltas ni descartadas).
+-- Definición de 0001 (histórica):
 -- CREATE VIEW v_publico_ayudas AS
 -- SELECT a.municipio,
 --        p.nombre                      AS programa,

@@ -22,6 +22,13 @@
       "when": 1797108409666,
       "tag": "0002_indices_beneficiarios",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797110000000,
+      "tag": "0003_k_anonimato_solo_id_protegido",
+      "breakpoints": true
     }
   ]
 }

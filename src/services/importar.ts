@@ -166,23 +166,39 @@ const ESQUEMAS = {
     fuente_id: opt(txt(200)),
     url_referencia: opt(txt(2000))
   }),
-  ayudas: z.strictObject({
-    id: txt(200),
-    id_protegido: opt(z.string().regex(/^[0-9a-f]{64}$/)),
-    entidad_id: txt(200),
-    programa_id: opt(txt(200)),
-    monto: opt(num),
-    tipo: opt(txt(200)),
-    fecha: opt(fecha),
-    fuente: z.enum(['resolucion', 'csv', 'api', 'secop', 'agregado', 'whatsapp']),
-    fuente_id: opt(txt(200)),
-    estado: z.enum(['reportada', 'confirmada', 'verificada', 'en_disputa']).optional(),
-    estado_fuente: opt(txt(200)),
-    municipio: opt(txt(200)),
-    comuna: opt(txt(200)),
-    es_agregada: bandera.optional(),
-    n_beneficiarios: opt(entero)
-  }),
+  ayudas: z
+    .strictObject({
+      id: txt(200),
+      id_protegido: opt(z.string().regex(/^[0-9a-f]{64}$/)),
+      entidad_id: txt(200),
+      programa_id: opt(txt(200)),
+      monto: opt(num),
+      tipo: opt(txt(200)),
+      fecha: opt(fecha),
+      fuente: z.enum(['resolucion', 'csv', 'api', 'secop', 'agregado', 'whatsapp']),
+      fuente_id: opt(txt(200)),
+      estado: z.enum(['reportada', 'confirmada', 'verificada', 'en_disputa']).optional(),
+      estado_fuente: opt(txt(200)),
+      municipio: opt(txt(200)),
+      comuna: opt(txt(200)),
+      es_agregada: bandera.optional(),
+      n_beneficiarios: opt(entero)
+    })
+    // Misma regla que `entregaSchema`: una individual es siempre de un beneficiario identificado
+    // (cuenta en k ≥ 5 por id_protegido distinto); una agregada cuenta personas sin identificarlas.
+    .superRefine((a, ctx) => {
+      const err = (col: string, message: string) => ctx.addIssue({ code: 'custom', path: [col], message })
+      const conId = a.id_protegido != null
+      const conN = a.n_beneficiarios != null
+      if ((a.es_agregada ?? 0) === 1) {
+        if (!conN || a.n_beneficiarios! < 1)
+          err('n_beneficiarios', 'n_beneficiarios: obligatoria y mayor o igual a 1 si es_agregada=1')
+        if (conId) err('id_protegido', 'id_protegido: no se admite si es_agregada=1')
+      } else {
+        if (!conId) err('id_protegido', 'id_protegido: obligatoria si es_agregada=0 (ayuda individual)')
+        if (conN) err('n_beneficiarios', 'n_beneficiarios: no se admite si es_agregada=0')
+      }
+    }),
   contratos: z.strictObject({
     id_contrato: txt(200),
     referencia: opt(txt(500)),
@@ -306,6 +322,8 @@ export function validarFila(tipo: TipoImport, fila: Fila, fuenteId: string): Fil
     const mensajes = r.error.issues.map((i) => {
       // Inalcanzable tras `revisarAntesDeArchivar`; sin repetir los nombres por si son datos.
       if (i.code === 'unrecognized_keys') return 'columnas desconocidas'
+      // Mensajes propios (regla individual/agregada): nombran la columna, nunca el valor.
+      if (i.code === 'custom') return i.message
       const col = String(i.path[0] ?? '')
       return limpia[col] === undefined || limpia[col] === null
         ? `${col}: obligatoria`
@@ -322,6 +340,24 @@ export function validarFila(tipo: TipoImport, fila: Fila, fuenteId: string): Fil
 }
 
 // ------------------------------------------------------------ upsert
+
+/**
+ * Columnas que el upsert nunca pisa en una fila existente, por tipo. En ayudas: `estado` lo mueve
+ * el flujo de confirmaciones, y `id_protegido`, `es_agregada` y `n_beneficiarios` definen cómo
+ * cuenta la fila en el k-anonimato de `v_publico_ayudas`; un import no debe poder cambiarlos.
+ */
+const NO_ACTUALIZABLES: Partial<Record<TipoImport, readonly string[]>> = {
+  ayudas: ['estado', 'idProtegido', 'esAgregada', 'nBeneficiarios']
+}
+
+/** `set` del ON CONFLICT DO UPDATE: los valores sin la PK ni las columnas no actualizables. */
+export function setAlActualizar(
+  tipo: TipoImport,
+  valores: Record<string, unknown>
+): Record<string, unknown> {
+  const fuera = new Set([TABLAS[tipo].pkProp, ...(NO_ACTUALIZABLES[tipo] ?? [])])
+  return Object.fromEntries(Object.entries(valores).filter(([k]) => !fuera.has(k)))
+}
 
 export type ResultadoImport = {
   insertados: number
@@ -356,7 +392,7 @@ export async function upsertFilas(
   })
 
   const db = getDb(env)
-  const { tabla, pk, pkProp } = TABLAS[tipo]
+  const { tabla, pk } = TABLAS[tipo]
   const vistos = new Set<string>()
   let insertados = 0
   let actualizados = 0
@@ -372,13 +408,12 @@ export async function upsertFilas(
     const existentes = new Set(
       (await db.select({ pk }).from(tabla).where(inArray(pk, pks))).map((r) => String(r.pk))
     )
-    const sentencias = lote.map((f) => {
-      const { [pkProp]: _pk, ...set } = f.valores
-      return db
+    const sentencias = lote.map((f) =>
+      db
         .insert(tabla)
         .values(f.valores)
-        .onConflictDoUpdate({ target: pk, set })
-    })
+        .onConflictDoUpdate({ target: pk, set: setAlActualizar(tipo, f.valores) })
+    )
 
     try {
       await db.batch(sentencias as [(typeof sentencias)[0], ...typeof sentencias])
