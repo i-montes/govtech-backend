@@ -1,30 +1,172 @@
-```txt
-npm install
-npm run dev
+# Verídia
+
+Verídia es una API (worker `veridia`) que publica datos abiertos sobre contratación pública y sobre las ayudas entregadas tras una emergencia, y ofrece a funcionarios rutas internas para cargar beneficiarios y entregas, calcular un semáforo por beneficiario y recibir reportes ciudadanos. Las ayudas solo salen agregadas y nunca con datos de personas.
+
+- Guía de uso de la API pública: [`docs/api.md`](docs/api.md)
+- Referencia interactiva (OpenAPI + Scalar): `/docs`; documento OpenAPI en `/v1/openapi.json`
+
+## Arquitectura
+
+- **Hono 5** sobre Cloudflare Workers, construido con Vite y el CLI `cf` (no hay `wrangler.*`). Todos los bindings están en `cloudflare.config.ts`.
+- **D1 + Drizzle** (`DB`): datos de dominio, consumidores y tokens. Migraciones en `migrations/`.
+- **KV** (`CACHE`): caché de tokens verificados, caché de respuestas de `/public` y `/v1`, y deduplicación de mensajes de WhatsApp.
+- **R2** (`ARCHIVOS`): fuentes crudas importadas y documentos de contratos. Privado.
+- **Durable Object `CuotaToken`** (SQLite): cuota diaria por token, reinicio a las 00:00 UTC.
+- **Rate limit en 3 capas** (bindings `RL_IP`, `RL_TOKEN`, `RL_REGISTRO`): por IP, por token y por registro, más la cuota diaria. Ver "Protección en el borde".
+- **Correo** (`CORREO`, Email Sending): enlaces de verificación del registro.
+- Rutas: `/v1/*` (registro, cuenta, datos; requiere token), `/public/*` (indicadores y alertas, sin token), `/docs` y `/v1/openapi.json`, `/admin/tokens` (`ADMIN_TOKEN`), rutas internas con scope `interno` (`/import`, `/beneficiarios`, `/entregas`, `/semaforo/:id`, `/alertas`, `/reportes`), `/webhook/whatsapp` (Meta) y `/health`.
+
+## Desarrollo local
+
+```sh
+bun install
+cp .dev.vars.example .dev.vars
+bun run typecheck       # cf workers types && tsc; regenera .cloudflare/types (Env)
+bun run test            # vitest
+bun run test:http       # escenarios test/http/*.jsonl con `hono batch`
 ```
 
-```txt
-npm run deploy
+- `.dev.vars` debe tener **todas** las llaves de `.dev.vars.example`, incluida `WHATSAPP_APP_SECRET`: los escenarios firman el webhook de WhatsApp con el valor del ejemplo y los tokens de prueba usan su `TOKEN_PEPPER`. Si cambias un valor, las pruebas HTTP fallan.
+- `bun run test:http` borra `.cloudflare/state`, migra y siembra el D1 local (`db:migrate:local`, `db:seed:local`) y corre los escenarios. **Necesita internet**: valida Turnstile contra Cloudflare con la clave de prueba.
+- `db:migrate:local` usa Miniflare (`scripts/db-local.ts`) porque `cf d1 migrations apply --local` exige un ID de base (UUID) y no acepta el nombre del binding.
+- **IP de prueba por archivo (R19):** `RL_IP` permite 100 peticiones por minuto e IP y su contador persiste entre archivos. Por eso cada `test/http/*.jsonl` manda en todos sus pasos su propio `cf-connecting-ip` del rango de documentación (`203.0.113.N`), y `scripts/test-http.ts` falla si un archivo mezcla IPs o repite la de otro. Un archivo nuevo toma la siguiente IP libre. Detalle y tokens sintéticos en [`test/http/README.md`](test/http/README.md).
+- No levantes `bun run dev` para comprobar rutas; usa `bunx hono batch` o `test:http`.
+
+## Despliegue (pasos manuales, en orden)
+
+Los ejecuta una persona con acceso a la cuenta de Cloudflare. Nada de esto está automatizado ni se hace desde el repositorio. Si dudas de un comando, `npx cf cli search "<tarea>"` y luego `<comando> --help`.
+
+### 1. Crear D1, KV y R2
+
+```sh
+npx cf d1 create --name veridia
+npx cf kv namespaces create --title veridia-cache
+npx cf r2 buckets create --name veridia-archivos
 ```
 
-Bindings are declared in `cloudflare.config.ts`. To generate the `Env` type from it, run:
-
-```txt
-npm run typecheck
-```
-
-Then pass `Env` as the generic when instantiating `Hono`:
+Cada comando imprime JSON con el recurso creado: `uuid` de la base D1 e `id` del namespace KV. Ponlos en `cloudflare.config.ts` (opciones según los tipos de `cf/config`):
 
 ```ts
-// src/index.ts
-const app = new Hono<{ Bindings: Env }>()
+DB: bindings.d1({ id: '<DATABASE_ID>' }),            // o { name: 'veridia' }
+CACHE: bindings.kv({ id: '<KV_NAMESPACE_ID>' }),
+ARCHIVOS: bindings.r2({ name: 'veridia-archivos' }),
 ```
 
-## Verídia
+`bindings.d1()` acepta `id`, `name` y `jurisdiction`; `bindings.kv()` solo `id`; `bindings.r2()` acepta `name` y `jurisdiction`. Sin opciones, `cf deploy --provision` puede aprovisionar los recursos por ti, pero fijar los IDs hace el despliegue reproducible. Después de editar el archivo corre `bun run typecheck`, y vuelve a correr `bun run test:http` para comprobar que el entorno local sigue funcionando (el seed local asume los IDs por defecto `DB-veridia` y `ARCHIVOS-veridia`; este cambio no se ha probado aquí).
 
-Worker `veridia`: API de transparencia sobre Hono y Cloudflare Workers.
+### 2. Namespaces de rate limit
 
-- Bindings (D1, KV, R2, rate limit, correo, secretos) en `cloudflare.config.ts`.
-- Secretos locales: copiar `.dev.vars.example` a `.dev.vars`.
-- `bun run typecheck` genera el tipo `Env`; `bun run test` corre vitest.
-- `bun run test:http` reinicia el estado local y ejecuta los escenarios `test/http/*.jsonl` con `hono batch`.
+`RL_IP` (`1001`), `RL_TOKEN` (`1002`) y `RL_REGISTRO` (`1003`) usan un `namespace` que debe ser **único por cuenta**: si otro worker de la misma cuenta ya usa `1001`, compartirían contador. Cámbialos en `cloudflare.config.ts` si hace falta.
+
+### 3. Migraciones remotas
+
+```sh
+DATABASE_ID=<DATABASE_ID> bun run migrate:remote
+# equivale a: npx cf d1 migrations apply <DATABASE_ID> --dir migrations
+```
+
+El comando acepta solo el ID de la base (no nombre ni binding) y aplica en orden numérico lo que falte. Aplica `0000` (esquema), `0001` (vista de k-anonimato por personas distintas) y `0002` (índices). **Ojo con la 0002:** crea el índice `UNIQUE ux_dup_par` sobre `posibles_duplicados (id_protegido_a, id_protegido_b)`; si ya hubiera filas repetidas en esa tabla, la migración falla. Revisa antes de aplicarla en una base con datos. Añade `--dry-run` para validar los argumentos sin ejecutar.
+
+### 4. Secretos
+
+Siete secretos: `HMAC_SECRET`, `TOKEN_PEPPER`, `TURNSTILE_SECRET`, `ADMIN_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`. Genera valores fuertes:
+
+```sh
+openssl rand -base64 48
+```
+
+(`TURNSTILE_SECRET` lo entrega Cloudflare al crear el widget; `WHATSAPP_TOKEN` y `WHATSAPP_APP_SECRET` los entrega Meta; `WHATSAPP_VERIFY_TOKEN` lo inventas tú.)
+
+La forma más simple en el primer despliegue es un archivo sin versionar (`.env.production` ya está en `.gitignore`) con una línea `NOMBRE=valor` por secreto, que se sube con el paso 9: `cf deploy --secrets-file .env.production`. Para cambiar uno después, sin redesplegar código:
+
+```sh
+npx cf workers secrets update ADMIN_TOKEN --worker veridia --text '<nuevo valor>'
+```
+
+> **`HMAC_SECRET` y `TOKEN_PEPPER` no deben cambiar nunca después de salir a producción.** Todo `id_protegido`, todo hash de teléfono y todo hash de token se derivan de ellos: cambiarlos deja huérfanos a los beneficiarios y invalida todos los tokens emitidos. Guarda ambos en un gestor de secretos con copia de respaldo segura, fuera del repositorio. Borra `.env.production` al terminar.
+
+### 5. Variables de texto
+
+Viven en `cloudflare.config.ts` (`bindings.text(...)`), no se cargan con comandos:
+
+- `BASE_URL`: URL pública **https** del servicio (se usa en los enlaces del correo). Con un valor `localhost`/`127.0.0.1`/`::1`, los correos de verificación **no se envían**: se escriben en el log.
+- `CORREO_REMITENTE`: remitente **verificado** en Email Sending (paso 7). Vacío o inválido, no se envía nada.
+- `WHATSAPP_PHONE_ID`: `phone_number_id` de la Graph API. Vacío, no se envían mensajes de WhatsApp.
+- `CUOTA_DIARIA_DEFAULT`: cuota diaria por defecto de un token nuevo (por defecto `10000`).
+
+### 6. Widget de Turnstile
+
+Crea el widget en el panel de Cloudflare (Turnstile) para el dominio del formulario de registro. La **site key** va en el cliente que muestra el formulario de registro; el campo `turnstile` del cuerpo de `POST /v1/registro` lleva el token que genera. La API solo necesita el secreto (`TURNSTILE_SECRET`).
+
+### 7. Email Sending
+
+Habilita Email Sending para el dominio del remitente y verifica `CORREO_REMITENTE` en el panel de Cloudflare (registros DNS incluidos) antes de abrir el registro.
+
+### 8. Webhook de WhatsApp en Meta
+
+En la app de Meta, configura el webhook de WhatsApp con:
+
+- URL de callback: `https://<BASE_URL>/webhook/whatsapp`
+- Token de verificación: el valor de `WHATSAPP_VERIFY_TOKEN`
+- El **app secret** de la app es el valor de `WHATSAPP_APP_SECRET` (el worker verifica con él `X-Hub-Signature-256`; sin firma válida responde 401).
+
+### 9. Desplegar
+
+```sh
+bun run deploy                       # cf deploy
+# primer despliegue con secretos:
+npx cf deploy --secrets-file .env.production
+```
+
+Antes puedes validar con `npx cf deploy --dry-run` (construye y revisa sin subir).
+
+### 10. Primer token interno
+
+`POST /admin/tokens` crea un consumidor activo y emite un token (se muestra una sola vez). Scopes válidos: `publico`, `interno`, `admin`.
+
+```sh
+curl -X POST https://<BASE_URL>/admin/tokens \
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"Equipo de datos","correo":"datos@ejemplo.gov.co","organizacion":"Entidad","scopes":["interno"]}'
+```
+
+## Protección en el borde (panel de Cloudflare, manual)
+
+El worker limita por su cuenta, pero conviene una capa externa que pare el abuso antes de llegar al worker. Se configura en el panel, sobre la zona que sirve el dominio:
+
+- **Reglas WAF personalizadas y rate limiting por zona** como capa exterior: más estricto que el del worker en rutas sensibles (`/v1/registro`, `/admin`, `/webhook/whatsapp`).
+- **Managed challenge en `/v1/registro`** (y por tanto un cliente de registro que pueda resolverlo; Turnstile sigue siendo obligatorio en el cuerpo).
+- **Bloqueo de ASN abusivos** (hosting o proxies de los que llegue tráfico automatizado).
+- **Bot Fight Mode:** puede desafiar o bloquear clientes legítimos de la API (scripts, integraciones con `curl`) y no se puede excluir por ruta en todos los planes. Actívalo solo si pruebas que no rompe a los consumidores; prefiere reglas WAF por ruta.
+- **`cf-connecting-ip` solo es confiable detrás de Cloudflare.** El limitador por IP usa únicamente ese header e ignora `X-Forwarded-For`. Si el worker se expone por otra vía que no pase por Cloudflare, el cliente podría falsearlo.
+
+Límites dentro del worker:
+
+| Capa | Límite |
+| --- | --- |
+| Por IP (`RL_IP`) | 100 por minuto; las IPv6 cuentan por su prefijo /64 |
+| Por token (`RL_TOKEN`) | 300 por minuto |
+| Registro (`RL_REGISTRO`) | 5 por minuto e IP en `POST /v1/registro` |
+| Cuota diaria (`CuotaToken`) | `CUOTA_DIARIA_DEFAULT` por token; se reinicia a las 00:00 UTC |
+
+El webhook de WhatsApp **comparte el límite por IP**; Meta reintenta cuando recibe 429, así que una regla de borde demasiado dura sobre `/webhook/whatsapp` provoca reintentos y pérdida de mensajes.
+
+## Privacidad y datos
+
+- **k ≥ 5:** ninguna celda de ayudas se publica con menos de 5 **personas distintas** (la vista corregida de la migración 0001 cuenta personas, no entregas).
+- Ninguna PII de beneficiarios sale por `/v1` ni por `/public`: `nombre_normalizado`, `telefono_hash`, `documento` e `id_protegido` quedan internos.
+- `/import` rechaza columnas con PII (p. ej. `documento`) y rechaza el archivo entero.
+- Los logs nunca contienen datos de filas importadas ni de beneficiarios.
+- Los archivos crudos en R2 son privados: no hay dominio público ni URL firmada; los documentos salen solo por la API.
+- Rotar `ADMIN_TOKEN` es seguro (solo afecta a `/admin`). Rotar `HMAC_SECRET` o `TOKEN_PEPPER` **no** lo es (ver paso 4).
+
+## Pendientes conocidos
+
+- El reintento de la alerta de WhatsApp no ocurre si falla después de guardar la confirmación.
+- Los mensajes de WhatsApp no tienen chequeo de frescura del timestamp (un replay pasada la ventana de deduplicación de 7 días se aceptaría).
+- Las alertas `confirmacion_nada` no se cierran solas cuando llega un "todo" posterior.
+- Los nombres de municipio no se normalizan (`Cali` y `CALI` cuentan como celdas distintas).
+- Los hashes de teléfono guardados antes de R16 (10 dígitos que empiezan en 3, ahora con prefijo 57) no coinciden con los nuevos.
+- `/admin` no tiene throttle propio; conviene una regla de borde.
+- La decisión de alcance de datos (Task 13) sigue pendiente.
