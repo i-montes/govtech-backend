@@ -1,5 +1,5 @@
 {
-  "name": "veridia",
+  "name": "govtech-backend",
   "type": "module",
   "scripts": {
     "dev": "cf dev",

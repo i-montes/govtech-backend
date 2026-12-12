@@ -1,6 +1,6 @@
 # Verídia
 
-Verídia es una API (worker `veridia`) que publica datos abiertos sobre contratación pública y sobre las ayudas entregadas tras una emergencia, y ofrece a funcionarios rutas internas para cargar beneficiarios y entregas, calcular un semáforo por beneficiario y recibir reportes ciudadanos. Las ayudas solo salen agregadas y nunca con datos de personas.
+Verídia es una API (worker `govtech-backend`) que publica datos abiertos sobre contratación pública y sobre las ayudas entregadas tras una emergencia, y ofrece a funcionarios rutas internas para cargar beneficiarios y entregas, calcular un semáforo por beneficiario y recibir reportes ciudadanos. Las ayudas solo salen agregadas y nunca con datos de personas.
 
 - Guía de uso de la API pública: [`docs/api.md`](docs/api.md)
 - Referencia interactiva (OpenAPI + Scalar): `/docs`; documento OpenAPI en `/v1/openapi.json`
@@ -80,7 +80,7 @@ openssl rand -base64 48
 La forma más simple en el primer despliegue es un archivo sin versionar (`.env.production` ya está en `.gitignore`) con una línea `NOMBRE=valor` por secreto, que se sube con el paso 9: `bun run deploy --secrets-file .env.production`. Para cambiar uno después, sin redesplegar código:
 
 ```sh
-npx cf workers secrets update ADMIN_TOKEN --worker veridia --type secret_text --text '<nuevo valor>'
+npx cf workers secrets update ADMIN_TOKEN --worker govtech-backend --type secret_text --text '<nuevo valor>'
 ```
 
 > **`HMAC_SECRET` y `TOKEN_PEPPER` no deben cambiar nunca después de salir a producción.** Todo `id_protegido`, todo hash de teléfono y todo hash de token se derivan de ellos: cambiarlos deja huérfanos a los beneficiarios y invalida todos los tokens emitidos. Guarda ambos en un gestor de secretos con copia de respaldo segura, fuera del repositorio. Borra `.env.production` al terminar.
