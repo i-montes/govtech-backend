@@ -85,6 +85,41 @@ export async function idsTokensDeConsumidor(env: Env, consumidorId: string): Pro
   return rows.map((r) => r.id)
 }
 
+/** Ids de los tokens del consumidor que aún no están revocados. */
+export async function idsTokensVigentesDeConsumidor(env: Env, consumidorId: string): Promise<string[]> {
+  const rows = await getDb(env)
+    .select({ id: apiTokens.id })
+    .from(apiTokens)
+    .where(and(eq(apiTokens.consumidorId, consumidorId), isNull(apiTokens.revocadoEn)))
+  return rows.map((r) => r.id)
+}
+
+/** Todos los tokens del consumidor (también los revocados), para el administrador. Sin hash. */
+export async function listarTokensDeConsumidor(env: Env, consumidorId: string) {
+  return getDb(env)
+    .select({
+      id: apiTokens.id,
+      nombre: apiTokens.nombre,
+      creado_en: apiTokens.creadoEn,
+      revocado_en: apiTokens.revocadoEn
+    })
+    .from(apiTokens)
+    .where(eq(apiTokens.consumidorId, consumidorId))
+    .orderBy(apiTokens.creadoEn, apiTokens.id)
+}
+
+/** Nombre y scopes (JSON) del token más reciente del consumidor, revocado o no; null si no tiene. */
+export async function tokenMasReciente(env: Env, consumidorId: string) {
+  const rows = await getDb(env)
+    .select({ nombre: apiTokens.nombre, scopes: apiTokens.scopes })
+    .from(apiTokens)
+    .where(eq(apiTokens.consumidorId, consumidorId))
+    // creado_en tiene resolución de segundos: a igual instante gana el insertado después (rowid).
+    .orderBy(desc(apiTokens.creadoEn), sql`rowid DESC`)
+    .limit(1)
+  return rows[0] ?? null
+}
+
 /** Tokens no revocados del consumidor. Nunca incluye el hash. */
 export async function listarTokensActivos(env: Env, consumidorId: string) {
   return getDb(env)
@@ -112,6 +147,29 @@ export async function obtenerCuenta(env: Env, consumidorId: string) {
     .where(eq(apiConsumidores.id, consumidorId))
     .limit(1)
   return rows[0] ?? null
+}
+
+export async function obtenerConsumidor(env: Env, consumidorId: string) {
+  const rows = await getDb(env)
+    .select({ id: apiConsumidores.id, estado: apiConsumidores.estado })
+    .from(apiConsumidores)
+    .where(eq(apiConsumidores.id, consumidorId))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+/** Fija el estado del consumidor. Devuelve false si no existe. */
+export async function fijarEstadoConsumidor(
+  env: Env,
+  consumidorId: string,
+  estado: 'activo' | 'suspendido'
+): Promise<boolean> {
+  const rows = await getDb(env)
+    .update(apiConsumidores)
+    .set({ estado })
+    .where(eq(apiConsumidores.id, consumidorId))
+    .returning({ id: apiConsumidores.id })
+  return rows.length > 0
 }
 
 export async function obtenerConsumidorPorCorreo(env: Env, correo: string) {

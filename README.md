@@ -14,7 +14,7 @@ Verídia es una API (worker `veridia`) que publica datos abiertos sobre contrata
 - **Durable Object `CuotaToken`** (SQLite): cuota diaria por token, reinicio a las 00:00 UTC.
 - **Rate limit en 3 capas** (bindings `RL_IP`, `RL_TOKEN`, `RL_REGISTRO`): por IP, por token y por registro, más la cuota diaria. Ver "Protección en el borde".
 - **Correo** (`CORREO`, Email Sending): enlaces de verificación del registro.
-- Rutas: `/v1/*` (registro, cuenta, datos; requiere token), `/public/*` (indicadores y alertas, sin token), `/docs` y `/v1/openapi.json`, `/admin/tokens` (`ADMIN_TOKEN`), rutas internas con scope `interno` (`/import`, `/beneficiarios`, `/entregas`, `/semaforo/:id`, `/alertas`, `/reportes`), `/webhook/whatsapp` (Meta) y `/health`.
+- Rutas: `/v1/*` (registro, cuenta, datos; requiere token), `/public/*` (indicadores y alertas, sin token), `/docs` y `/v1/openapi.json`, `/admin/*` (alta de tokens, revocación, suspensión y reemisión; `ADMIN_TOKEN`), rutas internas con scope `interno` (`/import`, `/beneficiarios`, `/entregas`, `/semaforo/:id`, `/alertas`, `/reportes`), `/webhook/whatsapp` (Meta) y `/health`.
 
 ## Desarrollo local
 
@@ -122,13 +122,27 @@ Antes puedes validar con `npx cf deploy --dry-run` (construye y revisa sin subir
 
 ### 10. Primer token interno
 
-`POST /admin/tokens` crea un consumidor activo y emite un token (se muestra una sola vez). Scopes válidos: `publico`, `interno`, `admin`.
+`POST /admin/tokens` crea un consumidor activo y emite un token (se muestra una sola vez). Scopes válidos: `publico`, `interno`, `admin`. El scope `admin` está reservado: se acepta, pero hoy ninguna ruta lo exige (la administración usa `ADMIN_TOKEN`).
 
 ```sh
 curl -X POST <BASE_URL>/admin/tokens \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{"nombre":"Equipo de datos","correo":"datos@ejemplo.gov.co","organizacion":"Entidad","scopes":["interno"]}'
+```
+
+### 11. Revocación y recuperación de cuentas
+
+Todas con `Authorization: Bearer <ADMIN_TOKEN>` (detalle en [`docs/api.md`](docs/api.md#administración)):
+
+- `GET /admin/consumidores?correo=<correo>`: id, estado y tokens del consumidor (sin hashes).
+- `POST /admin/tokens/<token_id>/revocar`: revoca un token filtrado.
+- `POST /admin/consumidores/<id>/suspender`: suspende la cuenta y revoca todos sus tokens.
+- `POST /admin/consumidores/<id>/reactivar`: la vuelve a `activo` (sin tokens; usa `reemitir`).
+- `POST /admin/consumidores/<id>/reemitir`: revoca sus tokens y emite uno nuevo con los mismos scopes. Es la recuperación para quien perdió su token o activó la cuenta sin recibirlo.
+
+```sh
+curl -X POST <BASE_URL>/admin/consumidores/<id>/reemitir -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
 ## Protección en el borde (panel de Cloudflare, manual)

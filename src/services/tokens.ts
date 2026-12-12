@@ -1,5 +1,11 @@
 import { hmacHex, randomToken, timingSafeEqual } from '../lib/crypto.ts'
-import { insertarToken, marcarTokenRevocado, obtenerTokenConConsumidor } from '../db/queries.ts'
+import {
+  idsTokensDeConsumidor,
+  idsTokensVigentesDeConsumidor,
+  insertarToken,
+  marcarTokenRevocado,
+  obtenerTokenConConsumidor
+} from '../db/queries.ts'
 
 export type Scope = 'publico' | 'interno' | 'admin'
 
@@ -127,4 +133,20 @@ export async function revocarToken(env: Env, tokenId: string): Promise<boolean> 
   const revocado = await marcarTokenRevocado(env, tokenId)
   await env.CACHE.delete(`tok:${tokenId}`)
   return revocado
+}
+
+/**
+ * Borra de KV la entrada `tok:<id>` de todos los tokens del consumidor (revocados o no), para que
+ * la próxima verificación lea de D1 el estado actual del consumidor (p. ej. `suspendido`).
+ */
+export async function invalidarTokensDeConsumidor(env: Env, consumidorId: string): Promise<void> {
+  const ids = await idsTokensDeConsumidor(env, consumidorId)
+  await Promise.all(ids.map((id) => env.CACHE.delete(`tok:${id}`)))
+}
+
+/** Revoca con `revocarToken` (lápida + D1 + caché) cada token vigente del consumidor. */
+export async function revocarTokensDeConsumidor(env: Env, consumidorId: string): Promise<number> {
+  const ids = await idsTokensVigentesDeConsumidor(env, consumidorId)
+  for (const id of ids) await revocarToken(env, id)
+  return ids.length
 }

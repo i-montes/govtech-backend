@@ -43,6 +43,13 @@ mismo `id_protegido`, 200 y sigue habiendo un solo duplicado pendiente. Luego cr
 hace más de 30 días y comprueba el semáforo (`amarillo`) y `GET /beneficiarios/:id/estado`. El hash
 que `expectNotContains` busca en ese paso es `hmac(HMAC_SECRET de .dev.vars.example, "tel:573005550101")`.
 
+`admin.jsonl` prueba la revocación y la recuperación de cuentas: emite un token (`publico` e `interno`)
+por `POST /admin/tokens`, busca al consumidor por correo (normalizado; 404 si no existe, 400 si no es
+un correo, 401 sin `ADMIN_TOKEN`), revoca el token (después da 401 en `/v1/cuenta`; 404 con un id
+desconocido), lo reemite (el nuevo funciona y conserva el scope `interno`), suspende (el nuevo da
+401; reemitir da 409), reactiva (el token sigue revocado) y reemite otra vez (funciona). Corre
+primero (orden alfabético) con su propio correo, así que no cambia los conteos de los demás.
+
 `evaluar-alertas.jsonl` prueba `POST /alertas/contratos/:id/evaluar`: `CO1.PCCNTR.9000002` (pagado sin
 informe) da `nuevas: 1` y la segunda vez `nuevas: 0`; `CO1.PCCNTR.9000001` no da alertas. Luego
 comprueba el `detalle` por `/v1/contratos/:id`. Se llama así, y no `alertas.jsonl`, para correr
@@ -84,6 +91,7 @@ documentación (RFC 5737), y su presupuesto es independiente del resto:
 
 | Archivo | `cf-connecting-ip` | Peticiones limitadas por IP |
 | --- | --- | --- |
+| `admin.jsonl` | `203.0.113.10` | 22 |
 | `auth.jsonl` | `203.0.113.1` | 23 |
 | `beneficiarios.jsonl` | `203.0.113.2` | 14 |
 | `datos.jsonl` | `203.0.113.3` | 28 |

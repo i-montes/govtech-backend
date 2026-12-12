@@ -23,6 +23,8 @@ En los ejemplos, `https://veridia.example` es la URL base del servicio y `$TOKEN
 
    `organizacion` es opcional. La respuesta es siempre `202` con el mismo mensaje, exista o no el correo: *"Si el correo es válido, recibirás un enlace de verificación."* Hay un límite de 5 solicitudes por minuto e IP (`limite_registro`).
 
+   Si vuelves a registrar un correo que aún está pendiente de verificar, el código del correo anterior deja de valer: usa solo el enlace más reciente.
+
 2. **Abre el enlace del correo.** Es un `GET /v1/registro/verificar?codigo=…` que solo muestra una página con un botón de confirmación. Abrir el enlace no consume el código, así que los escáneres de enlaces del correo no lo gastan.
 
 3. **Confirma.** El botón envía `POST /v1/registro/verificar` con el código. Si el código es válido y no ha vencido (dura 30 minutos), la cuenta queda activa y recibes tu token **una sola vez**. Guárdalo: no se volverá a mostrar. Si el código no es válido, ya se usó o venció, la respuesta es `400 codigo_invalido`.
@@ -88,7 +90,24 @@ Las listas aceptan `pagina` (entero ≥ 1, por defecto 1) y `por_pagina` (entero
 - `GET /v1/cuenta/uso`: solicitudes por día del token usado, hasta 7 días.
 - `POST /v1/cuenta/tokens/rotar`: emite un token nuevo con los mismos scopes y **revoca** el token con el que hiciste la petición. Desde ese momento el token anterior recibe `401 token_invalido`.
 
-La API no ofrece revocar un token sin reemplazarlo. Si tu token se filtró, rótalo de inmediato: el token filtrado deja de funcionar.
+Como consumidor no puedes revocar un token sin reemplazarlo. Si tu token se filtró, rótalo de inmediato: el token filtrado deja de funcionar. Si lo perdiste (o tu cuenta quedó activa sin recibir token), pide al administrador que lo reemita (ver "Administración").
+
+## Administración
+
+Rutas para el equipo que opera el servicio. Todas exigen `Authorization: Bearer <ADMIN_TOKEN>` (si falta o no coincide: `401 token_invalido`) y cuentan en el límite por IP. Las respuestas que traen un token llevan `Cache-Control: no-store`.
+
+| Ruta | Qué hace |
+| --- | --- |
+| `POST /admin/tokens` | Crea un consumidor `activo` (o usa el existente con ese correo) y emite un token con los `scopes` pedidos. `409 consumidor_suspendido` si está suspendido. |
+| `GET /admin/consumidores?correo=` | `{ id, estado, tokens: [{ id, nombre, creado_en, revocado_en }] }`, con todos sus tokens (también los revocados) y sin hashes. El correo se normaliza como en el registro (sin espacios alrededor, en minúsculas). `404 consumidor_no_encontrado` si no existe. |
+| `POST /admin/tokens/:id/revocar` | Revoca el token (deja de funcionar de inmediato, también desde la caché). `200 { "revocado": true }`, también si ya estaba revocado; `404 token_no_encontrado` si no existe. |
+| `POST /admin/consumidores/:id/suspender` | Estado `suspendido`, revoca todos sus tokens e invalida su caché. `200 { id, estado, tokens_revocados }`. |
+| `POST /admin/consumidores/:id/reactivar` | Estado `activo`. Sus tokens siguen revocados: para darle uno, `reemitir`. `200 { id, estado }`. |
+| `POST /admin/consumidores/:id/reemitir` | Revoca todos sus tokens y emite uno nuevo con los scopes del más reciente (`["publico"]` si no tenía). Devuelve `{ token, token_id, consumidor_id, aviso }`: el token se muestra **una sola vez**. Sirve para quien perdió su token y para una cuenta activada sin token. Un consumidor `pendiente` queda `activo`; uno `suspendido` da `409 consumidor_suspendido` (primero `reactivar`). |
+
+Las rutas con `:id` de consumidor responden `404 consumidor_no_encontrado` si no existe.
+
+**Scopes.** `publico` (datos de `/v1`), `interno` (rutas internas: `/import`, `/beneficiarios`, `/entregas`, `/semaforo`, `/alertas`, `/reportes`) y `admin`. El scope `admin` está **reservado**: se acepta al emitir un token, pero hoy ninguna ruta lo exige; la administración usa `ADMIN_TOKEN`.
 
 ## Límites
 
@@ -99,6 +118,8 @@ Hay tres capas. Cada una responde `429` con su propio código y el header `Retry
 | Por IP | 100 solicitudes por minuto. Las IPv6 cuentan por su prefijo /64. | `limite_ip` |
 | Por token | 300 solicitudes por minuto. | `limite_token` |
 | Cuota diaria por token | 10000 solicitudes por día por defecto (puede ser otra para tu cuenta). | `cuota_agotada` |
+
+Las direcciones IPv6 se agrupan por su prefijo /64: todas las de una misma red /64 comparten el límite por IP.
 
 La cuota diaria se reinicia a las **00:00 UTC**. El límite por IP se aplica a todo `/v1`, a `/public` y a `/v1/registro/verificar`. No se aplica a `POST /v1/registro`, que tiene el suyo (5 por minuto e IP, `limite_registro`), ni a `/v1/openapi.json`.
 
@@ -131,7 +152,12 @@ Todos los errores tienen la forma:
 | 401 | `token_invalido` | Token ausente, mal formado, desconocido o revocado. |
 | 403 | `scope_insuficiente` | El token no tiene permiso para la ruta. |
 | 404 | `no_encontrado` | La ruta, el contrato, el documento o su archivo no existen. |
+| 404 | `consumidor_no_encontrado` | Solo administración: no existe el consumidor (por id o por correo). |
+| 404 | `token_no_encontrado` | Solo administración: no existe el token a revocar. |
 | 409 | `consumidor_suspendido` | Solo administración: el consumidor está suspendido. |
+| 400 | `referencia_invalida` | Solo rutas internas (`POST /entregas`, `POST /reportes`): la entidad, el programa, la ayuda o el beneficiario indicado no existe. |
+| 401 | `firma_invalida` | Solo `POST /webhook/whatsapp`: falta la firma `X-Hub-Signature-256` o no es válida. |
+| 403 | `prohibido` | Solo `GET /webhook/whatsapp`: la verificación del webhook no coincide. |
 | 400 | `fuente_desconocida` | Solo rutas internas (`POST /import`): la `fuente_id` no existe. |
 | 400 | `columnas_prohibidas` | Solo `POST /import`: el archivo trae columnas con datos personales (`documento`, `cedula`, `nombre` fuera de entidades y programas, `telefono`, `nombre_normalizado`, `telefono_hash`; sin importar mayúsculas ni acentos). No se guarda ni se importa nada. |
 | 400 | `columnas_desconocidas` | Solo `POST /import`: el archivo trae columnas que no son de la tabla (o el CSV no tiene encabezado). No se guarda ni se importa nada. |
@@ -144,6 +170,7 @@ Todos los errores tienen la forma:
 | 429 | `cuota_agotada` | Se agotó la cuota diaria; se reinicia a las 00:00 UTC. |
 | 429 | `limite_registro` | Más de 5 solicitudes de registro por minuto desde la IP. |
 | 500 | `error_interno` | Error del servidor. |
+| 503 | `turnstile_no_disponible` | Registro: no se pudo contactar el servicio anti-bots (Turnstile). Intenta más tarde. |
 
 ## Política de datos
 

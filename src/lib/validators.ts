@@ -5,7 +5,7 @@ import { ApiError } from './errors.ts'
 
 export const normalizarCorreo = (correo: string): string => correo.trim().toLowerCase()
 
-const correo = z.string().max(320).transform(normalizarCorreo).pipe(z.email().max(254))
+export const correo = z.string().max(320).transform(normalizarCorreo).pipe(z.email().max(254))
 const texto = (max: number) => z.string().trim().min(1).max(max)
 
 export const registroSchema = z.object({
