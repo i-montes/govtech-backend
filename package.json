@@ -10,7 +10,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "echo \"db:migrate:local: pendiente (Task 2)\"",
     "db:seed:local": "echo \"db:seed:local: pendiente (Task 2)\"",
-    "test:http": "rm -rf .cloudflare/state && bun run db:migrate:local && bun run db:seed:local && for f in test/http/*.jsonl; do bunx hono batch - < \"$f\" || exit 1; done"
+    "test:http": "rm -rf .cloudflare/state && bun run db:migrate:local && bun run db:seed:local && bun scripts/test-http.ts"
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.4",
