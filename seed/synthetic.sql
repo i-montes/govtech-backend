@@ -1,0 +1,60 @@
+-- Datos sintéticos mínimos para pruebas (no son datos reales).
+--
+-- Tokens de prueba (hash = hex(HMAC-SHA256(clave = TOKEN_PEPPER de .dev.vars.example, mensaje = secreto))):
+--   cuota 3 (solo prueba de rate limit):
+--     vrd_testtoken0000001_FAKE-secret-uno-000000000000000000000000000
+--   cuota 100000 (pruebas de auth y datos):
+--     vrd_testtoken0000002_FAKE-secret-dos-000000000000000000000000000
+
+INSERT INTO fuentes (id, nombre, tipo, url, fecha_corte) VALUES
+  ('fuente_sintetica_api', 'API sintética de subsidios', 'api', 'https://example.org/api', '2026-09-01'),
+  ('fuente_sintetica_secop', 'SECOP sintético', 'secop', 'https://example.org/secop', '2026-09-01');
+
+INSERT INTO entidades (id, nombre, tipo, municipio, departamento) VALUES
+  ('ent_cali', 'Alcaldía de Cali (sintética)', 'alcaldia', 'Cali', 'Valle del Cauca'),
+  ('ent_jamundi', 'Alcaldía de Jamundí (sintética)', 'alcaldia', 'Jamundí', 'Valle del Cauca'),
+  ('ent_operador', 'Operador de pago (sintético)', 'operador_pago', 'Cali', 'Valle del Cauca');
+
+INSERT INTO programas (id, nombre, entidad_id, operador_id, municipio, tipo_apoyo, poblacion, fuente_id) VALUES
+  ('prog_cali', 'Fondo Solidario Sintético Cali', 'ent_cali', 'ent_operador', 'Cali', 'transferencia', 'informales', 'fuente_sintetica_api'),
+  ('prog_jamundi', 'Apoyo Sintético Jamundí', 'ent_jamundi', NULL, 'Jamundí', 'transferencia', 'damnificados', 'fuente_sintetica_api');
+
+-- Celda de 8 beneficiarios en Cali (visible en v_publico_ayudas).
+INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
+  ('ayuda_cali_1', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_2', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_3', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_4', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-08', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_5', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-09', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_6', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-10', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_7', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-11', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
+  ('ayuda_cali_8', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-12', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali');
+
+-- Celda de 3 beneficiarios en Jamundí (debe quedar oculta por k-anonimato).
+INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
+  ('ayuda_jamundi_1', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí'),
+  ('ayuda_jamundi_2', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí'),
+  ('ayuda_jamundi_3', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí');
+
+INSERT INTO contratos (id_contrato, referencia, proceso, entidad_id, programa_id, contratista, tipo_contrato, modalidad, objeto, valor, valor_facturado, valor_pagado, fecha_firma, estado, municipio, departamento, origen, fuente_id) VALUES
+  ('CO1.PCCNTR.9000001', 'SINT-001-2026', 'CO1.BDOS.9000001', 'ent_cali', 'prog_cali', 'Contratista Sintético SAS', 'Prestación de servicios', 'Contratación directa', 'Servicio sintético de atención a damnificados', 10000000, 6000000, 4000000, '2026-08-20', 'En ejecución', 'Cali', 'Valle del Cauca', 'tablero_cali', 'fuente_sintetica_secop'),
+  ('CO1.PCCNTR.9000002', 'SINT-002-2026', 'CO1.BDOS.9000002', 'ent_jamundi', 'prog_jamundi', 'Obras Sintéticas SAS', 'Obra', 'Licitación pública', 'Obra sintética de reparación', 50000000, 20000000, 20000000, '2026-08-25', 'En ejecución', 'Jamundí', 'Valle del Cauca', 'palabra_clave', 'fuente_sintetica_secop');
+
+INSERT INTO pagos (contrato_id, id_pago, numero_factura, fecha_factura, valor_total, valor_a_pagar, estado, pago_confirmado, fecha_estimada_pago) VALUES
+  ('CO1.PCCNTR.9000001', 'pago_1', 'F-001', '2026-09-01', 3000000, 3000000, 'Pagada', 1, '2026-09-10'),
+  ('CO1.PCCNTR.9000001', 'pago_2', 'F-002', '2026-10-01', 3000000, 1000000, 'Pendiente', 0, '2026-10-10'),
+  ('CO1.PCCNTR.9000002', 'pago_1', 'F-101', '2026-09-15', 20000000, 20000000, 'Pagada', 1, '2026-09-25');
+
+INSERT INTO documentos (id_documento, contrato_id, proceso, nombre_archivo, extension, tamano, fecha_carga, etapa, categoria, periodo, cuota, ruta_local, sha256, paginas, tiene_texto) VALUES
+  ('doc_sintetico_1', 'CO1.PCCNTR.9000001', 'CO1.BDOS.9000001', 'informe_contratista_2026-09.pdf', 'pdf', 12345, '2026-09-30', 'ejecucion', 'informe_contratista', '2026-09', 1, 'documentos/CO1.PCCNTR.9000001/doc_sintetico_1.pdf', 'aa00000000000000000000000000000000000000000000000000000000000000', 3, 1);
+
+INSERT INTO alertas (contrato_id, tipo, severidad, estado, detalle) VALUES
+  ('CO1.PCCNTR.9000001', 'pago_sin_informe', 'media', 'abierta', 'Alerta sintética: pago 2 sin informe del contratista');
+
+INSERT INTO api_consumidores (id, nombre, correo, organizacion, uso_declarado, estado, cuota_diaria, verificado_en) VALUES
+  ('cons_test_0001', 'Consumidor de prueba (cuota baja)', 'cuota-baja@example.org', 'Pruebas', 'Prueba de rate limit', 'activo', 3, '2026-09-01 00:00:00'),
+  ('cons_test_0002', 'Consumidor de prueba (cuota alta)', 'cuota-alta@example.org', 'Pruebas', 'Pruebas de auth y datos', 'activo', 100000, '2026-09-01 00:00:00');
+
+INSERT INTO api_tokens (id, consumidor_id, hash, nombre, scopes) VALUES
+  ('testtoken0000001', 'cons_test_0001', '3fd962476f66ca5aa5c1d4017647036973c13fa5d6e0db6543bc04de1eabab9b', 'token de prueba (cuota 3)', '["publico"]'),
+  ('testtoken0000002', 'cons_test_0002', 'aaa39310156cc15ad99a7606f1e158107384da8898032143c011a6fb4c847058', 'token de prueba (cuota 100000)', '["publico"]');

@@ -8,8 +8,8 @@
     "typecheck": "cf workers types && tsc",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "echo \"db:migrate:local: pendiente (Task 2)\"",
-    "db:seed:local": "echo \"db:seed:local: pendiente (Task 2)\"",
+    "db:migrate:local": "bun scripts/db-local.ts migrate",
+    "db:seed:local": "bun scripts/db-local.ts seed",
     "test:http": "rm -rf .cloudflare/state && bun run db:migrate:local && bun run db:seed:local && bun scripts/test-http.ts"
   },
   "dependencies": {
