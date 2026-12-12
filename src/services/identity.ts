@@ -1,4 +1,4 @@
-import { hmacHex } from '../lib/crypto.ts'
+import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
 
 /** HMAC de `${tipoDoc}:${doc}` con mayúsculas y sin puntos, espacios ni guiones. */
 export async function idProtegido(
@@ -6,7 +6,8 @@ export async function idProtegido(
   tipoDoc: string,
   documento: string
 ): Promise<string> {
+  const secreto = exigirSecreto(env.HMAC_SECRET)
   const tipo = tipoDoc.trim().toUpperCase()
   const doc = documento.toUpperCase().replace(/[.\s-]/g, '')
-  return hmacHex(env.HMAC_SECRET, `${tipo}:${doc}`)
+  return hmacHex(secreto, `${tipo}:${doc}`)
 }

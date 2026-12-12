@@ -1,4 +1,4 @@
-import { hmacHex, randomToken, timingSafeEqual } from '../lib/crypto.ts'
+import { exigirSecreto, hmacHex, randomToken, timingSafeEqual } from '../lib/crypto.ts'
 import {
   idsTokensDeConsumidor,
   idsTokensVigentesDeConsumidor,
@@ -78,14 +78,16 @@ export async function emitirToken(
   scopes: Scope[],
   nombre?: string
 ): Promise<{ token: string; tokenId: string }> {
+  const pepper = exigirSecreto(env.TOKEN_PEPPER)
   const tokenId = nuevoTokenId()
   const secreto = randomToken(32)
-  const hash = await hmacHex(env.TOKEN_PEPPER, secreto)
+  const hash = await hmacHex(pepper, secreto)
   await insertarToken(env, { id: tokenId, consumidorId, hash, scopes, nombre })
   return { token: formatoToken(tokenId, secreto), tokenId }
 }
 
 export async function verificarToken(env: Env, raw: string): Promise<TokenValido | null> {
+  const pepper = exigirSecreto(env.TOKEN_PEPPER)
   const parsed = parsearToken(raw)
   if (!parsed) return null
   const { tokenId, secreto } = parsed
@@ -112,7 +114,7 @@ export async function verificarToken(env: Env, raw: string): Promise<TokenValido
     await env.CACHE.put(clave, JSON.stringify(datos), { expirationTtl: 300 })
   }
 
-  const hash = await hmacHex(env.TOKEN_PEPPER, secreto)
+  const hash = await hmacHex(pepper, secreto)
   if (!timingSafeEqual(hash, datos.hash)) return null
   if (datos.revocado || datos.estado !== 'activo' || expirado(datos.expiraEn)) return null
   return {

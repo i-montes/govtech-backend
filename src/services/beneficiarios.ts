@@ -4,7 +4,7 @@ import {
   registrarPosiblesDuplicados,
   vecinosParaDuplicado
 } from '../db/queries.ts'
-import { hmacHex } from '../lib/crypto.ts'
+import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
 import { idProtegido } from './identity.ts'
 import { candidatosDuplicado, normalizarNombre } from './matching.ts'
 
@@ -18,8 +18,8 @@ export function normalizarTelefono(telefono: string): string {
 }
 
 /** `hmac(HMAC_SECRET, "tel:" + dígitos)`. El prefijo separa este dominio del de `id_protegido`. */
-export function hashTelefono(env: Pick<Env, 'HMAC_SECRET'>, telefono: string): Promise<string> {
-  return hmacHex(env.HMAC_SECRET, `tel:${normalizarTelefono(telefono)}`)
+export async function hashTelefono(env: Pick<Env, 'HMAC_SECRET'>, telefono: string): Promise<string> {
+  return hmacHex(exigirSecreto(env.HMAC_SECRET), `tel:${normalizarTelefono(telefono)}`)
 }
 
 export type NuevoBeneficiario = {

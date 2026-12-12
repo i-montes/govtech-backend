@@ -19,6 +19,16 @@ export async function hmacHex(secret: string, data: string | ArrayBuffer | Uint8
   return toHex(await crypto.subtle.sign('HMAC', key, bytes))
 }
 
+/**
+ * Devuelve el secreto o lanza un `Error` genérico si está vacío o sin definir. Un HMAC con llave
+ * vacía daría hashes predecibles; el `errorHandler` global convierte este error en un 500 sin
+ * detalles. El mensaje no nombra el secreto.
+ */
+export function exigirSecreto(valor: string | undefined): string {
+  if (!valor) throw new Error('secreto no configurado')
+  return valor
+}
+
 export async function sha256Hex(data: ArrayBuffer | string): Promise<string> {
   const buf = typeof data === 'string' ? enc.encode(data) : data
   return toHex(await crypto.subtle.digest('SHA-256', buf))

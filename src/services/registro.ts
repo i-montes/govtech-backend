@@ -1,5 +1,5 @@
 import { randomToken, sha256Hex } from '../lib/crypto.ts'
-import { ApiError } from '../lib/errors.ts'
+import { ApiError, resumenError } from '../lib/errors.ts'
 import { codigoValido } from '../lib/validators.ts'
 import {
   activarConsumidor,
@@ -60,9 +60,9 @@ export async function registrar(env: Env, d: DatosRegistro): Promise<void> {
   try {
     await enviarCorreo(env, { para: d.correo, ...correo })
   } catch (err) {
-    // La respuesta no debe cambiar si el envío falla. Solo el mensaje del error: nunca el texto
-    // del correo, que lleva el enlace con el código.
-    console.error('registro: no se pudo enviar el correo:', err instanceof Error ? err.message : 'error')
+    // La respuesta no debe cambiar si el envío falla. Solo nombre y código del error: su mensaje
+    // podría traer el destinatario o el texto del correo, que lleva el enlace con el código.
+    console.error('registro: no se pudo enviar el correo:', resumenError(err))
   }
 }
 

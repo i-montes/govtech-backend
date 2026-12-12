@@ -9,7 +9,7 @@ Verídia es una API (worker `veridia`) que publica datos abiertos sobre contrata
 
 - **Hono 5** sobre Cloudflare Workers, construido con Vite y el CLI `cf` (no hay `wrangler.*`). Todos los bindings están en `cloudflare.config.ts`.
 - **D1 + Drizzle** (`DB`): datos de dominio, consumidores y tokens. Migraciones en `migrations/`.
-- **KV** (`CACHE`): caché de tokens verificados, caché de respuestas de `/public` y `/v1`, y deduplicación de mensajes de WhatsApp.
+- **KV** (`CACHE`): caché de tokens verificados, caché de respuestas (solo de `/public`; `/v1` no se cachea en KV) y deduplicación de mensajes de WhatsApp.
 - **R2** (`ARCHIVOS`): fuentes crudas importadas y documentos de contratos. Privado.
 - **Durable Object `CuotaToken`** (SQLite): cuota diaria por token, reinicio a las 00:00 UTC.
 - **Rate limit en 3 capas** (bindings `RL_IP`, `RL_TOKEN`, `RL_REGISTRO`): por IP, por token y por registro, más la cuota diaria. Ver "Protección en el borde".
