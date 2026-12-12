@@ -106,7 +106,7 @@ docs/api.md                guía de uso de la API pública
   - `RL_TOKEN: bindings.rateLimit({ namespace: "1002", simple: { limit: 300, period: 60 } })`.
   - `RL_REGISTRO: bindings.rateLimit({ namespace: "1003", simple: { limit: 5, period: 60 } })`.
   - `CORREO: bindings.sendEmail()`.
-  - Secretos: `HMAC_SECRET`, `TOKEN_PEPPER`, `TURNSTILE_SECRET`, `ADMIN_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_VERIFY_TOKEN`.
+  - Secretos: `HMAC_SECRET`, `TOKEN_PEPPER`, `TURNSTILE_SECRET`, `ADMIN_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` (R7, Task 11).
   - Textos: `CORREO_REMITENTE`, `BASE_URL`, `CUOTA_DIARIA_DEFAULT: bindings.text("10000")`.
   - Export `CuotaToken: exports.durableObject({ storage: "sqlite" })`, al que se accede con `ctx.exports.CuotaToken`.
 
@@ -389,7 +389,7 @@ Todas con `rateLimitIp → requireToken("interno") → rateLimitToken`, sin cuot
 - `POST /reportes`: es interno; el canal web público queda fuera de alcance. Crea un `reportes_ciudadanos`.
 - `GET /webhook/whatsapp`: verificación de Meta (`hub.mode=subscribe`, `hub.verify_token == WHATSAPP_VERIFY_TOKEN`) → responde `hub.challenge`; si no, 403.
 - `POST /webhook/whatsapp`:
-  - Valida `X-Hub-Signature-256` con HMAC usando `WHATSAPP_TOKEN` (app secret); si falla, 401.
+  - Valida `X-Hub-Signature-256` (`sha256=<hex HMAC-SHA256(WHATSAPP_APP_SECRET, cuerpo crudo)>`) con `timingSafeEqual`; si falla, 401 (R7). `WHATSAPP_TOKEN` es solo para enviar mensajes.
   - Las respuestas `todo`, `menos` o `nada` crean una `confirmacion`; el texto libre crea un `reportes_ciudadanos` con canal `whatsapp`.
   - Responde siempre 200 rápido y procesa con `c.executionCtx.waitUntil`.
 - Las rutas de WhatsApp no usan `requireToken`, pero sí `rateLimitIp`.

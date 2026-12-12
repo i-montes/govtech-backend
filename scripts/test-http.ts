@@ -1,4 +1,5 @@
-import { readdirSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
@@ -66,6 +67,41 @@ function revisarIp(archivo: string, texto: string): string[] {
   return otro ? [`  la IP ${ip} ya la usa ${otro}`] : []
 }
 
+/**
+ * `"firmaWhatsApp":true` firma el paso como Meta: agrega `x-hub-signature-256: sha256=<hex>` con
+ * HMAC-SHA256(WHATSAPP_APP_SECRET de `.dev.vars.example`, cuerpo). El cuerpo debe ser una cadena
+ * sin `{{var}}`: batch la manda tal cual, así que se firman exactamente esos bytes. La app no
+ * tiene ningún atajo para pruebas: solo ve una firma válida.
+ */
+function secretoWhatsApp(): string {
+  const linea = readFileSync('.dev.vars.example', 'utf8')
+    .split('\n')
+    .find((l) => l.startsWith('WHATSAPP_APP_SECRET='))
+  const valor = linea?.slice('WHATSAPP_APP_SECRET='.length).trim()
+  if (!valor) throw new Error('falta WHATSAPP_APP_SECRET en .dev.vars.example')
+  return valor
+}
+
+function firmarPasos(texto: string): { texto: string; errores: string[] } {
+  const errores: string[] = []
+  const lineas = texto
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .map((l, i) => {
+      const paso = JSON.parse(l)
+      if (paso.firmaWhatsApp !== true) return l
+      if (typeof paso.body !== 'string' || paso.body.includes('{{')) {
+        errores.push(`  paso ${i + 1}: firmaWhatsApp requiere un body de texto sin {{var}}`)
+        return l
+      }
+      const firma = createHmac('sha256', secretoWhatsApp()).update(paso.body, 'utf8').digest('hex')
+      paso.headers = { ...paso.headers, 'x-hub-signature-256': `sha256=${firma}` }
+      delete paso.firmaWhatsApp
+      return JSON.stringify(paso)
+    })
+  return { texto: lineas.join('\n') + '\n', errores }
+}
+
 const dir = process.argv[2] ?? 'test/http'
 const files = readdirSync(dir)
   .filter((f) => f.endsWith('.jsonl'))
@@ -83,8 +119,15 @@ for (const f of files) {
     fallo = true
     continue
   }
+  const firmado = firmarPasos(texto)
+  if (firmado.errores.length > 0) {
+    console.log(`FAIL ${ruta}: firmaWhatsApp`)
+    for (const e of firmado.errores) console.log(e)
+    fallo = true
+    continue
+  }
   const proc = Bun.spawn(['bunx', 'hono', 'batch', '-'], {
-    stdin: new Blob([texto]),
+    stdin: new Blob([firmado.texto]),
     stdout: 'pipe',
     stderr: 'pipe'
   })

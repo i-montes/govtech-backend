@@ -3,8 +3,11 @@ const enc = new TextEncoder()
 const toHex = (buf: ArrayBuffer): string =>
   [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 
-/** hex(HMAC-SHA256(llave = secret, mensaje = data)), en minúsculas. */
-export async function hmacHex(secret: string, data: string): Promise<string> {
+/**
+ * hex(HMAC-SHA256(llave = secret, mensaje = data)), en minúsculas. `data` puede ser texto (UTF-8)
+ * o los bytes crudos de un cuerpo (p. ej. para verificar la firma de un webhook).
+ */
+export async function hmacHex(secret: string, data: string | ArrayBuffer | Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
     enc.encode(secret),
@@ -12,7 +15,8 @@ export async function hmacHex(secret: string, data: string): Promise<string> {
     false,
     ['sign']
   )
-  return toHex(await crypto.subtle.sign('HMAC', key, enc.encode(data)))
+  const bytes = typeof data === 'string' ? enc.encode(data) : data
+  return toHex(await crypto.subtle.sign('HMAC', key, bytes))
 }
 
 export async function sha256Hex(data: ArrayBuffer | string): Promise<string> {

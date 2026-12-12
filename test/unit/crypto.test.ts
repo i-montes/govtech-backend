@@ -7,6 +7,13 @@ describe('crypto', () => {
       '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843'
     )
   })
+  it('hmacHex acepta bytes crudos y da lo mismo que el texto UTF-8', async () => {
+    const texto = '{"a":"ñ"}'
+    const bytes = new TextEncoder().encode(texto)
+    const esperado = await hmacHex('k', texto)
+    expect(await hmacHex('k', bytes)).toBe(esperado)
+    expect(await hmacHex('k', bytes.buffer as ArrayBuffer)).toBe(esperado)
+  })
   it('sha256Hex de string y buffer', async () => {
     const esperado = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
     expect(await sha256Hex('abc')).toBe(esperado)

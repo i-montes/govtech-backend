@@ -4,6 +4,7 @@ TURNSTILE_SECRET=1x0000000000000000000000000000000AA
 ADMIN_TOKEN=dev-admin-token
 WHATSAPP_TOKEN=dev-whatsapp-token
 WHATSAPP_VERIFY_TOKEN=dev-whatsapp-verify
+WHATSAPP_APP_SECRET=dev-whatsapp-app-secret-no-usar-en-produccion
 # Correo en local: CORREO_REMITENTE y BASE_URL son bindings de texto de cloudflare.config.ts y
 # .dev.vars no los sobrescribe. src/services/correo.ts (modoCorreo) escribe el correo, con el
 # enlace de verificación, con console.log solo si BASE_URL apunta a localhost, 127.0.0.1 o ::1,

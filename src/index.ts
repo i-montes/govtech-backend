@@ -4,6 +4,7 @@ import type { AppEnv } from './types.ts'
 import { errorHandler } from './lib/errors.ts'
 import { excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
+import { alertasRouter } from './routes/alertas.ts'
 import { beneficiariosRouter } from './routes/beneficiarios.ts'
 import { cuenta } from './routes/cuenta.ts'
 import { datos } from './routes/datos.ts'
@@ -12,7 +13,9 @@ import { entregasRouter } from './routes/entregas.ts'
 import { importRouter } from './routes/import.ts'
 import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
+import { reportesRouter } from './routes/reportes.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
+import { whatsappRouter } from './routes/whatsapp.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
 
@@ -33,7 +36,10 @@ app.use('/admin/*', rateLimitIp)
 app.use('/public/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
-for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo']) app.use(`${ruta}/*`, rateLimitIp)
+// `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
+for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook']) {
+  app.use(`${ruta}/*`, rateLimitIp)
+}
 
 app.route('/v1/registro', registro)
 app.route('/v1/cuenta', cuenta)
@@ -45,6 +51,9 @@ app.route('/import', importRouter)
 app.route('/beneficiarios', beneficiariosRouter)
 app.route('/entregas', entregasRouter)
 app.route('/semaforo', semaforoRouter)
+app.route('/alertas', alertasRouter)
+app.route('/reportes', reportesRouter)
+app.route('/webhook/whatsapp', whatsappRouter)
 
 app.notFound((c) =>
   c.json({ error: { codigo: 'no_encontrado', mensaje: 'Recurso no encontrado.' } }, 404)

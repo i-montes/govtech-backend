@@ -56,7 +56,7 @@ export const ID_PROTEGIDO = /^[0-9a-f]{64}$/
 export const TIPOS_DOC = ['CC', 'CE', 'TI', 'PEP', 'PPT', 'NIT', 'PA'] as const
 
 /** Teléfono: dígitos con `+ ( ) - .` o espacios; entre 7 y 15 dígitos ya canonicalizado. */
-const telefono = z
+export const telefono = z
   .string()
   .regex(/^[0-9+().\- ]{7,30}$/)
   .refine((t) => {
@@ -106,3 +106,22 @@ export const entregaSchema = z
         : e.id_protegido !== undefined && e.n_beneficiarios === undefined
     if (!ok) ctx.addIssue({ code: 'custom', message: 'es_agregada', path: ['es_agregada'] })
   })
+
+export const CANALES_REPORTE = ['web', 'sms', 'whatsapp'] as const
+
+/**
+ * Reporte ciudadano. `texto` se guarda tal cual (sin recortar); el mínimo de 5 cuenta sin los
+ * espacios de los bordes. El teléfono solo se usa para calcular `telefono_hash`.
+ */
+export const reporteSchema = z.object({
+  canal: z.enum(CANALES_REPORTE),
+  municipio: texto(80).optional(),
+  comuna: texto(40).optional(),
+  programa_id: texto(100).optional(),
+  ayuda_id: texto(100).optional(),
+  texto: z
+    .string()
+    .max(2000)
+    .refine((t) => t.trim().length >= 5),
+  telefono: telefono.optional()
+})

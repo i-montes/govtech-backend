@@ -40,14 +40,37 @@ mismo `id_protegido`, 200 y sigue habiendo un solo duplicado pendiente. Luego cr
 hace más de 30 días y comprueba el semáforo (`amarillo`) y `GET /beneficiarios/:id/estado`. El hash
 que `expectNotContains` busca en ese paso es `hmac(HMAC_SECRET de .dev.vars.example, "tel:573005550101")`.
 
+`evaluar-alertas.jsonl` prueba `POST /alertas/contratos/:id/evaluar`: `CO1.PCCNTR.9000002` (pagado sin
+informe) da `nuevas: 1` y la segunda vez `nuevas: 0`; `CO1.PCCNTR.9000001` no da alertas. Luego
+comprueba el `detalle` por `/v1/contratos/:id`. Se llama así, y no `alertas.jsonl`, para correr
+después de `datos.jsonl` (orden alfabético): la alerta nueva cambiaría sus conteos de alertas.
+
+`reportes.jsonl` prueba `POST /reportes` (403 con token `publico`, 201, 400 por canal o texto,
+400 `referencia_invalida` sin repetir el id) y que el texto no sale por `/public/alertas` ni
+`/v1/alertas`.
+
+`whatsapp.jsonl` prueba `GET /webhook/whatsapp` (200 con el challenge en `text/plain`, 403, 400) y
+`POST /webhook/whatsapp` (401 sin firma o con firma mala, 400 si el JSON firmado no parsea). Registra
+dos beneficiarios con teléfono y una entrega para cada uno. El procesamiento corre en `waitUntil`,
+así que los efectos se comprueban con el `GET /semaforo/:id` siguiente (estable en local: no hizo
+falta esperar). A: "Nada" → `rojo` con la alerta alta. B: "todo", "menos 195.000" (no llega a
+alerta) → `amarillo`; el mismo mensaje "todo" reenviado (mismo id) no cambia nada, porque un
+duplicado con la misma fecha e id mayor ganaría y daría `verde`; un botón `respuesta_todo` sí da
+`verde`. El 413 (256 KB) se prueba en `test/unit/whatsapp.test.ts`.
+
 ## Llaves extra del runner
 
-`scripts/test-http.ts` añade dos llaves que `hono batch` ignora:
+`scripts/test-http.ts` añade tres llaves que `hono batch` ignora:
 
 - `expectSaved`: compara valores guardados con `save` (p. ej. headers).
 - `expectNotContains`: lista de cadenas que el cuerpo de la respuesta no debe contener. Se usa
   para comprobar que no salen PII (`id_protegido`, `nombre_normalizado`, `telefono_hash` y los
   valores sintéticos del beneficiario del seed).
+- `firmaWhatsApp: true`: el runner firma el paso como Meta y agrega
+  `x-hub-signature-256: sha256=<hex HMAC-SHA256(WHATSAPP_APP_SECRET de .dev.vars.example, body)>`.
+  El `body` debe ser una cadena JSON (batch la manda tal cual, así que se firman esos bytes) y no
+  puede llevar `{{var}}`. La app no tiene atajo de pruebas. `.dev.vars` debe tener el mismo
+  `WHATSAPP_APP_SECRET` que `.dev.vars.example`.
 
 ## Presupuesto del límite por IP
 
@@ -65,8 +88,11 @@ documentación (RFC 5737), y su presupuesto es independiente del resto:
 | `import.jsonl` | `203.0.113.5` | 13 |
 | `registro.jsonl` | `203.0.113.6` | 7 (y 5 de `RL_REGISTRO`, que también va por IP) |
 | `rate-limit.jsonl` | sin header (`127.0.0.1`) | 10 |
+| `evaluar-alertas.jsonl` | `203.0.113.7` | 8 |
+| `reportes.jsonl` | `203.0.113.8` | 10 |
+| `whatsapp.jsonl` | `203.0.113.9` | 23 |
 
 `rate-limit.jsonl` no cambia: no lleva `cf-connecting-ip` y usa la IP local por defecto.
 `scripts/test-http.ts` falla si un archivo nuevo tiene un paso sin `cf-connecting-ip`, mezcla IPs
-o repite la IP de otro archivo. Un archivo nuevo toma la siguiente (`203.0.113.7`, …) y debe
+o repite la IP de otro archivo. Un archivo nuevo toma la siguiente (`203.0.113.10`, …) y debe
 quedarse por debajo de 100 peticiones por sí solo.

@@ -1,5 +1,6 @@
-import { and, count, desc, eq, gt, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import type { SQLiteTable, SQLiteView } from 'drizzle-orm/sqlite-core'
+import type { NuevaAlerta } from '../services/alerts.ts'
 import { getDb } from './client.ts'
 import {
   alertas,
@@ -16,6 +17,7 @@ import {
   pagos,
   posiblesDuplicados,
   programas,
+  reportesCiudadanos,
   verificaciones,
   vPublicoAyudas,
   vPublicoContratos
@@ -800,4 +802,129 @@ export async function referenciasEntregaValidas(
 
 export async function insertarAyuda(env: Env, a: typeof ayudas.$inferInsert): Promise<void> {
   await getDb(env).insert(ayudas).values(a)
+}
+
+// ------------------------------------------------------------ alertas (generación)
+
+/** Contrato, pagos y categorías de documentos para evaluar reglas; null si no existe. */
+export async function datosAlertaContrato(env: Env, id: string) {
+  const db = getDb(env)
+  const [contrato, listaPagos, docs] = await db.batch([
+    db
+      .select({
+        idContrato: contratos.idContrato,
+        valor: contratos.valor,
+        valorPagado: contratos.valorPagado,
+        valorTablero: contratos.valorTablero
+      })
+      .from(contratos)
+      .where(eq(contratos.idContrato, id))
+      .limit(1),
+    db
+      .select({ valorAPagar: pagos.valorAPagar, pagoConfirmado: pagos.pagoConfirmado })
+      .from(pagos)
+      .where(eq(pagos.contratoId, id)),
+    db.select({ categoria: documentos.categoria }).from(documentos).where(eq(documentos.contratoId, id))
+  ])
+  if (!contrato[0]) return null
+  return { contrato: contrato[0], pagos: listaPagos, documentos: docs }
+}
+
+/** Ayuda (id y monto) y sus confirmaciones; null si no existe. */
+export async function datosAlertaAyuda(env: Env, id: string) {
+  const db = getDb(env)
+  const [ayuda, confs] = await db.batch([
+    db.select({ id: ayudas.id, monto: ayudas.monto }).from(ayudas).where(eq(ayudas.id, id)).limit(1),
+    db
+      .select({
+        id: confirmaciones.id,
+        respuesta: confirmaciones.respuesta,
+        montoReportado: confirmaciones.montoReportado,
+        fecha: confirmaciones.fecha
+      })
+      .from(confirmaciones)
+      .where(eq(confirmaciones.ayudaId, id))
+  ])
+  if (!ayuda[0]) return null
+  return { ayuda: ayuda[0], confirmaciones: confs }
+}
+
+/**
+ * Inserta cada alerta salvo que ya haya una abierta (ni `resuelta` ni `descartada`) con el mismo
+ * (contrato_id, ayuda_id, tipo). Cada INSERT … WHERE NOT EXISTS es una sola sentencia, así que
+ * dos evaluaciones simultáneas no duplican. Devuelve cuántas se insertaron.
+ */
+export async function insertarAlertasNuevas(env: Env, nuevas: NuevaAlerta[]): Promise<number> {
+  if (nuevas.length === 0) return 0
+  // SQL nativo de D1: el batch de Drizzle no admite `db.run(sql…)`.
+  const stmt = env.DB.prepare(
+    `INSERT INTO alertas (contrato_id, ayuda_id, tipo, severidad, estado, detalle)
+     SELECT ?1, ?2, ?3, ?4, 'abierta', ?5
+     WHERE NOT EXISTS (
+       SELECT 1 FROM alertas
+       WHERE contrato_id IS ?1 AND ayuda_id IS ?2 AND tipo = ?3
+         AND estado NOT IN ('resuelta', 'descartada')
+     )`
+  )
+  const resultados = await env.DB.batch(
+    nuevas.map((a) => stmt.bind(a.contratoId, a.ayudaId, a.tipo, a.severidad, a.detalle))
+  )
+  return resultados.reduce((n, r) => n + (r.meta.changes ?? 0), 0)
+}
+
+// ------------------------------------------------------------ reportes ciudadanos y WhatsApp
+//
+// `reportes_ciudadanos.texto` solo se escribe: ninguna consulta de /v1 o /public lo lee.
+
+/** true si existen el programa y la ayuda que vengan. */
+export async function referenciasReporteValidas(
+  env: Env,
+  r: { programaId?: string; ayudaId?: string }
+): Promise<boolean> {
+  const db = getDb(env)
+  const [prog, ayuda] = await db.batch([
+    db.select({ id: programas.id }).from(programas).where(eq(programas.id, r.programaId ?? '')).limit(1),
+    db.select({ id: ayudas.id }).from(ayudas).where(eq(ayudas.id, r.ayudaId ?? '')).limit(1)
+  ])
+  return (r.programaId === undefined || prog.length > 0) && (r.ayudaId === undefined || ayuda.length > 0)
+}
+
+export async function insertarReporte(
+  env: Env,
+  r: Omit<typeof reportesCiudadanos.$inferInsert, 'id' | 'estado' | 'creadoEn'>
+): Promise<number> {
+  const rows = await getDb(env)
+    .insert(reportesCiudadanos)
+    .values(r)
+    .returning({ id: reportesCiudadanos.id })
+  return rows[0]!.id
+}
+
+/**
+ * Ayuda a confirmar para un teléfono: la más reciente (`fecha`, luego `rowid`) en estado
+ * `reportada` o `confirmada` del único beneficiario con ese `telefono_hash`. Si ningún
+ * beneficiario o más de uno comparten el teléfono, null: no se adivina de quién es la respuesta.
+ */
+export async function ayudaParaConfirmar(env: Env, telefonoHash: string): Promise<string | null> {
+  const db = getDb(env)
+  const benefs = await db
+    .select({ id: beneficiarios.idProtegido })
+    .from(beneficiarios)
+    .where(eq(beneficiarios.telefonoHash, telefonoHash))
+    .limit(2)
+  if (benefs.length !== 1) return null
+  const rows = await db
+    .select({ id: ayudas.id })
+    .from(ayudas)
+    .where(and(eq(ayudas.idProtegido, benefs[0]!.id), inArray(ayudas.estado, ['reportada', 'confirmada'])))
+    .orderBy(desc(ayudas.fecha), desc(sql`rowid`))
+    .limit(1)
+  return rows[0]?.id ?? null
+}
+
+export async function insertarConfirmacion(
+  env: Env,
+  c: Omit<typeof confirmaciones.$inferInsert, 'id'>
+): Promise<void> {
+  await getDb(env).insert(confirmaciones).values(c)
 }
