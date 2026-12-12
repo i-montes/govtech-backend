@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "cf dev",
     "build": "cf build",
+    "predeploy": "bun scripts/verificar-deploy.ts",
     "deploy": "cf deploy",
     "typecheck": "cf workers types && tsc",
     "test": "vitest run",

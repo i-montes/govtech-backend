@@ -77,7 +77,7 @@ openssl rand -base64 48
 
 (`TURNSTILE_SECRET` lo entrega Cloudflare al crear el widget; `WHATSAPP_TOKEN` y `WHATSAPP_APP_SECRET` los entrega Meta; `WHATSAPP_VERIFY_TOKEN` lo inventas tú.)
 
-La forma más simple en el primer despliegue es un archivo sin versionar (`.env.production` ya está en `.gitignore`) con una línea `NOMBRE=valor` por secreto, que se sube con el paso 9: `cf deploy --secrets-file .env.production`. Para cambiar uno después, sin redesplegar código:
+La forma más simple en el primer despliegue es un archivo sin versionar (`.env.production` ya está en `.gitignore`) con una línea `NOMBRE=valor` por secreto, que se sube con el paso 9: `bun run deploy --secrets-file .env.production`. Para cambiar uno después, sin redesplegar código:
 
 ```sh
 npx cf workers secrets update ADMIN_TOKEN --worker veridia --type secret_text --text '<nuevo valor>'
@@ -90,7 +90,7 @@ npx cf workers secrets update ADMIN_TOKEN --worker veridia --type secret_text --
 Viven en `cloudflare.config.ts` (`bindings.text(...)`), no se cargan con comandos:
 
 - `BASE_URL`: URL pública **https** del servicio (se usa en los enlaces del correo). Con un valor `localhost`/`127.0.0.1`/`::1`, los correos de verificación **no se envían**: se escriben en el log.
-- `CORREO_REMITENTE`: remitente **verificado** en Email Sending (paso 7). Vacío o inválido, no se envía nada.
+- `CORREO_REMITENTE`: remitente **verificado** en Email Sending (paso 7). Vacío o inválido, no se envía nada. `bun run deploy` no despliega si `BASE_URL` es local o no es https, ni si `CORREO_REMITENTE` está vacío (ver paso 9).
 - `WHATSAPP_PHONE_ID`: `phone_number_id` de la Graph API. Vacío, no se envían mensajes de WhatsApp.
 - `CUOTA_DIARIA_DEFAULT`: cuota diaria por defecto de un token nuevo (por defecto `10000`).
 
@@ -113,12 +113,14 @@ En la app de Meta, configura el webhook de WhatsApp con:
 ### 9. Desplegar
 
 ```sh
-bun run deploy                       # cf deploy
+bun run deploy                       # predeploy (verificar-deploy) y luego cf deploy
 # primer despliegue con secretos:
-npx cf deploy --secrets-file .env.production
+bun run deploy --secrets-file .env.production
 ```
 
-Antes puedes validar con `npx cf deploy --dry-run` (construye y revisa sin subir).
+`bun run deploy` corre antes `predeploy` (`bun scripts/verificar-deploy.ts`), que lee las variables de texto de `cloudflare.config.ts` y **cancela el deploy** con un mensaje en español si `BASE_URL` no es `https:` o apunta a `localhost`/`127.0.0.1`/`::1`, o si `CORREO_REMITENTE` está vacío. El valor por defecto (`http://localhost:5173`) no pasa: cambia `BASE_URL` (paso 5) antes del primer deploy. Llamar `npx cf deploy` directamente se salta este chequeo; puedes correrlo solo con `bun scripts/verificar-deploy.ts`.
+
+Antes puedes validar con `bun run deploy --dry-run` (verifica, construye y revisa sin subir).
 
 ### 10. Primer token interno
 
