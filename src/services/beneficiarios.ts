@@ -8,8 +8,14 @@ import { hmacHex } from '../lib/crypto.ts'
 import { idProtegido } from './identity.ts'
 import { candidatosDuplicado, normalizarNombre } from './matching.ts'
 
-/** Solo dígitos: `+57 300 123 4567` → `573001234567`. */
-export const normalizarTelefono = (telefono: string): string => telefono.replace(/\D/g, '')
+/**
+ * Forma canónica: solo dígitos, y un celular colombiano de 10 dígitos que empieza por 3 recibe el
+ * prefijo 57. `+57 300 123 4567` y `3001234567` → `573001234567`.
+ */
+export function normalizarTelefono(telefono: string): string {
+  const d = telefono.replace(/\D/g, '')
+  return d.length === 10 && d.startsWith('3') ? `57${d}` : d
+}
 
 /** `hmac(HMAC_SECRET, "tel:" + dígitos)`. El prefijo separa este dominio del de `id_protegido`. */
 export function hashTelefono(env: Pick<Env, 'HMAC_SECRET'>, telefono: string): Promise<string> {

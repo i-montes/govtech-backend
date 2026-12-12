@@ -24,13 +24,41 @@ describe('calcularSemaforo', () => {
     expect(calcularSemaforo([reciente], [], alertas, 0, ahora).color).toBe('verde')
   })
 
+  it('rojo: alerta alta en_revision también cuenta como abierta; descartada no', () => {
+    const enRevision = [{ severidad: 'alta', estado: 'en_revision' }]
+    expect(calcularSemaforo([reciente], [], enRevision, 0, ahora)).toEqual({
+      color: 'rojo',
+      razones: [RAZONES.alertaAlta]
+    })
+    const descartada = [{ severidad: 'alta', estado: 'descartada' }]
+    expect(calcularSemaforo([reciente], [], descartada, 0, ahora).color).toBe('verde')
+  })
+
+  it('confirmaciones: gana la más reciente por fecha, y a igual fecha la de mayor id', () => {
+    const nadaLuegoTodo = [
+      { id: 1, ayudaId: 'a1', respuesta: 'nada', fecha: '2026-12-01' },
+      { id: 2, ayudaId: 'a1', respuesta: 'todo', fecha: '2026-12-05' }
+    ]
+    expect(calcularSemaforo([reciente], nadaLuegoTodo, [], 0, ahora)).toEqual({ color: 'verde', razones: [] })
+    // Orden de entrada invertido: el resultado no depende de él.
+    expect(calcularSemaforo([reciente], [...nadaLuegoTodo].reverse(), [], 0, ahora).color).toBe('verde')
+    const mismaFecha = [
+      { id: 7, ayudaId: 'a1', respuesta: 'menos', fecha: '2026-12-05' },
+      { id: 3, ayudaId: 'a1', respuesta: 'todo', fecha: '2026-12-05' }
+    ]
+    expect(calcularSemaforo([reciente], mismaFecha, [], 0, ahora)).toEqual({
+      color: 'amarillo',
+      razones: [RAZONES.confirmacionMenos]
+    })
+  })
+
   it('rojo: confirmación "nada"', () => {
-    const r = calcularSemaforo([reciente], [{ ayudaId: 'a1', respuesta: 'nada' }], [], 0, ahora)
+    const r = calcularSemaforo([reciente], [{ id: 101, ayudaId: 'a1', respuesta: 'nada', fecha: '2026-12-01' }], [], 0, ahora)
     expect(r).toEqual({ color: 'rojo', razones: [RAZONES.confirmacionNada] })
   })
 
   it('amarillo: confirmación "menos"', () => {
-    const r = calcularSemaforo([reciente], [{ ayudaId: 'a1', respuesta: 'menos' }], [], 0, ahora)
+    const r = calcularSemaforo([reciente], [{ id: 102, ayudaId: 'a1', respuesta: 'menos', fecha: '2026-12-02' }], [], 0, ahora)
     expect(r).toEqual({ color: 'amarillo', razones: [RAZONES.confirmacionMenos] })
   })
 
@@ -60,7 +88,7 @@ describe('calcularSemaforo', () => {
 
   it('reportada vieja con alguna confirmación, o sin fecha, no cuenta', () => {
     const vieja = { id: 'a2', estado: 'reportada', fecha: '2026-01-01' }
-    expect(calcularSemaforo([vieja], [{ ayudaId: 'a2', respuesta: 'todo' }], [], 0, ahora).color).toBe('verde')
+    expect(calcularSemaforo([vieja], [{ id: 103, ayudaId: 'a2', respuesta: 'todo', fecha: '2026-12-03' }], [], 0, ahora).color).toBe('verde')
     expect(calcularSemaforo([{ ...vieja, fecha: null }], [], [], 0, ahora).color).toBe('verde')
   })
 
@@ -71,8 +99,8 @@ describe('calcularSemaforo', () => {
       { id: 'a4', estado: 'en_disputa', fecha: '2026-12-02' }
     ]
     const confirmaciones = [
-      { ayudaId: 'a1', respuesta: 'menos' },
-      { ayudaId: 'a4', respuesta: 'nada' }
+      { id: 104, ayudaId: 'a1', respuesta: 'menos', fecha: '2026-12-04' },
+      { id: 105, ayudaId: 'a4', respuesta: 'nada', fecha: '2026-12-05' }
     ]
     const alertas = [{ severidad: 'alta', estado: 'abierta' }]
     expect(calcularSemaforo(ayudas, confirmaciones, alertas, 1, ahora)).toEqual({

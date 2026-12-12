@@ -40,3 +40,13 @@ describe('validators', () => {
     expect(codigoValido(undefined)).toBe(false)
   })
 })
+
+describe('beneficiarioSchema: teléfono canónico', () => {
+  const base = { tipo_doc: 'CC', documento: '123456', nombre: 'Ana Pérez', municipio: 'Cali' }
+  it('acepta 7–15 dígitos tras canonicalizar y rechaza el resto', async () => {
+    const { beneficiarioSchema } = await import('../../src/lib/validators.ts')
+    expect(beneficiarioSchema.safeParse({ ...base, telefono: '3005550101' }).success).toBe(true)
+    expect(beneficiarioSchema.safeParse({ ...base, telefono: '123456' }).success).toBe(false)
+    expect(beneficiarioSchema.safeParse({ ...base, telefono: '1234567890123456' }).success).toBe(false)
+  })
+})

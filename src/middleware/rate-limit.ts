@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { segundosHasta } from '../lib/cuota.ts'
-import { ApiError } from '../lib/errors.ts'
+import { ApiError, resumenError } from '../lib/errors.ts'
 import type { Scope } from '../services/tokens.ts'
 import type { AppEnv } from '../types.ts'
 import { requireToken } from './auth.ts'
@@ -62,7 +62,7 @@ async function permitido(limitador: RateLimit, key: string, capa: string): Promi
   try {
     return (await limitador.limit({ key })).success
   } catch (err) {
-    console.error(`rate limit ${capa}: el limitador falló; se deja pasar`, err)
+    console.error(`rate limit ${capa}: el limitador falló; se deja pasar`, resumenError(err))
     return true
   }
 }
@@ -130,7 +130,7 @@ export const cuota: MiddlewareHandler<AppEnv> = async (c, next) => {
   try {
     r = await cuotaDe(c, tokenId).consumir(limite, ahora)
   } catch (err) {
-    console.error(`cuota: el Durable Object falló para el token ${tokenId}; se deja pasar`, err)
+    console.error(`cuota: el Durable Object falló para el token ${tokenId}; se deja pasar`, resumenError(err))
     return next()
   }
 

@@ -35,7 +35,7 @@ están el tope de 500 filas (413 `demasiadas_filas`) y que ninguna guarda toca R
 `beneficiarios.jsonl` emite un token `interno` por `POST /admin/tokens` y usa el token 2 del seed
 (`publico`) para los 403 `scope_insuficiente` de `POST /beneficiarios` y `GET /semaforo/:id`.
 Registra dos beneficiarios con el mismo teléfono en distinto formato (`+57 300 555 0101` y
-`573005550101`): el segundo da un posible duplicado. Repetir el primer documento con puntos da el
+`300 555 0101`, que se canonicaliza con el prefijo 57): el segundo da un posible duplicado. Repetir el primer documento con puntos da el
 mismo `id_protegido`, 200 y sigue habiendo un solo duplicado pendiente. Luego crea una entrega de
 hace más de 30 días y comprueba el semáforo (`amarillo`) y `GET /beneficiarios/:id/estado`. El hash
 que `expectNotContains` busca en ese paso es `hmac(HMAC_SECRET de .dev.vars.example, "tel:573005550101")`.
@@ -51,7 +51,22 @@ que `expectNotContains` busca en ese paso es `hmac(HMAC_SECRET de .dev.vars.exam
 
 ## Presupuesto del límite por IP
 
-Todas las peticiones salen de la misma IP local y `RL_IP` permite 100 por minuto; el contador
-persiste entre archivos. La suite completa hace 94 peticiones limitadas por IP (auth 23, beneficiarios 14,
-datos 27, import 13, rate-limit 10, registro 7), así que quedan 6 de margen. Al agregar escenarios, mantener el total
-por debajo de 100.
+`RL_IP` permite 100 peticiones por minuto e IP, y el contador persiste entre archivos. En local,
+`hono batch` (runtime de Vite) pasa el header `cf-connecting-ip` tal cual a la app; sin él, la app
+ve `127.0.0.1`. Por eso cada archivo manda en **todos** sus pasos su propia IP del rango de
+documentación (RFC 5737), y su presupuesto es independiente del resto:
+
+| Archivo | `cf-connecting-ip` | Peticiones limitadas por IP |
+| --- | --- | --- |
+| `auth.jsonl` | `203.0.113.1` | 23 |
+| `beneficiarios.jsonl` | `203.0.113.2` | 14 |
+| `datos.jsonl` | `203.0.113.3` | 27 |
+| `health.jsonl` | `203.0.113.4` | 0 (`/health` y el 404 no pasan por `RL_IP`) |
+| `import.jsonl` | `203.0.113.5` | 13 |
+| `registro.jsonl` | `203.0.113.6` | 7 (y 5 de `RL_REGISTRO`, que también va por IP) |
+| `rate-limit.jsonl` | sin header (`127.0.0.1`) | 10 |
+
+`rate-limit.jsonl` no cambia: no lleva `cf-connecting-ip` y usa la IP local por defecto.
+`scripts/test-http.ts` falla si un archivo nuevo tiene un paso sin `cf-connecting-ip`, mezcla IPs
+o repite la IP de otro archivo. Un archivo nuevo toma la siguiente (`203.0.113.7`, …) y debe
+quedarse por debajo de 100 peticiones por sí solo.

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { normalizarTelefono } from '../services/beneficiarios.ts'
 import { SCOPES } from '../services/tokens.ts'
 import { ApiError } from './errors.ts'
 
@@ -54,12 +55,12 @@ export const ID_PROTEGIDO = /^[0-9a-f]{64}$/
 
 export const TIPOS_DOC = ['CC', 'CE', 'TI', 'PEP', 'PPT', 'NIT', 'PA'] as const
 
-/** Teléfono: dígitos con `+ ( ) - .` o espacios; entre 7 y 15 dígitos. */
+/** Teléfono: dígitos con `+ ( ) - .` o espacios; entre 7 y 15 dígitos ya canonicalizado. */
 const telefono = z
   .string()
   .regex(/^[0-9+().\- ]{7,30}$/)
   .refine((t) => {
-    const n = t.replace(/\D/g, '').length
+    const n = normalizarTelefono(t).length
     return n >= 7 && n <= 15
   })
 

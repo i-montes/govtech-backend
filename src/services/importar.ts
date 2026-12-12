@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { getDb } from '../db/client.ts'
 import { ayudas, contratos, entidades, fuentes, programas } from '../db/schema.ts'
 import { CsvError, csvAFilas, type ErrorFila } from '../lib/csv.ts'
-import { ApiError } from '../lib/errors.ts'
+import { ApiError, resumenError } from '../lib/errors.ts'
 import { guardarCrudo } from './archivos.ts'
 
 export const MAX_CUERPO = 5 * 1024 * 1024
@@ -384,7 +384,8 @@ export async function upsertFilas(
       await db.batch(sentencias as [(typeof sentencias)[0], ...typeof sentencias])
       for (const f of lote) contar(f.pk, existentes)
     } catch (err) {
-      console.error(`import ${tipo}: el lote falló, se reintenta fila por fila`, String(err))
+      // Solo nombre y código: el mensaje de D1 trae los valores de las filas.
+      console.error(`import ${tipo}: el lote falló, se reintenta fila por fila`, resumenError(err))
       for (const [j, f] of lote.entries()) {
         try {
           await sentencias[j]!.run()

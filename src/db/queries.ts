@@ -632,8 +632,8 @@ const columnasPerfil = {
 }
 
 /**
- * Crea el beneficiario o, si ya existe, actualiza `municipio` y, solo si vienen, `comuna` y
- * `telefono_hash`. `nombre_normalizado` no se toca al repetir. Devuelve el perfil guardado.
+ * Crea el beneficiario o, si ya existe, actualiza `nombre_normalizado` y `municipio` (siempre
+ * vienen) y, solo si vienen, `comuna` y `telefono_hash`. Devuelve el perfil guardado.
  */
 export async function guardarBeneficiario(
   env: Env,
@@ -647,7 +647,10 @@ export async function guardarBeneficiario(
     .returning(columnasPerfil)
   if (insertado[0]) return { creado: true, perfil: insertado[0] }
 
-  const cambios: Partial<typeof beneficiarios.$inferInsert> = { municipio: b.municipio }
+  const cambios: Partial<typeof beneficiarios.$inferInsert> = {
+    nombreNormalizado: b.nombreNormalizado,
+    municipio: b.municipio
+  }
   if (b.comuna !== null) cambios.comuna = b.comuna
   if (b.telefonoHash !== null) cambios.telefonoHash = b.telefonoHash
   const actualizado = await db
@@ -752,7 +755,12 @@ export async function datosSemaforo(env: Env, id: string) {
       .where(eq(ayudas.idProtegido, id))
       .orderBy(desc(ayudas.fecha), ayudas.id),
     db
-      .select({ ayudaId: confirmaciones.ayudaId, respuesta: confirmaciones.respuesta })
+      .select({
+        id: confirmaciones.id,
+        ayudaId: confirmaciones.ayudaId,
+        respuesta: confirmaciones.respuesta,
+        fecha: confirmaciones.fecha
+      })
       .from(confirmaciones)
       .innerJoin(ayudas, eq(confirmaciones.ayudaId, ayudas.id))
       .where(eq(ayudas.idProtegido, id)),
