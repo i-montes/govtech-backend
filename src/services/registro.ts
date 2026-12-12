@@ -52,7 +52,7 @@ export async function registrar(env: Env, d: DatosRegistro): Promise<void> {
     : {
         asunto: 'Verifica tu correo para la API de Verídia',
         texto:
-          'Para activar tu acceso a la API de Verídia abre este enlace (vence en 30 minutos):\n\n' +
+          'Para activar tu acceso a la API de Verídia abre este enlace y confirma (vence en 30 minutos):\n\n' +
           `${base}/v1/registro/verificar?codigo=${codigo}\n\n` +
           'Si no fuiste tú, ignora este mensaje.'
       }

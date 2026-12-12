@@ -3,6 +3,10 @@
 {"method":"POST","path":"/v1/registro","body":{"nombre":"Consumidor activo","correo":"cuota-alta@example.org","uso":"Pruebas","turnstile":"XXXX.DUMMY.TOKEN.XXXX"},"expect":{"status":202,"body":{"mensaje":"Si el correo es válido, recibirás un enlace de verificación."}}}
 {"method":"POST","path":"/v1/registro","body":{"nombre":"Ana Prueba","correo":"ana.prueba@example.org","uso":"Investigación sobre ayudas","turnstile":""},"expect":{"status":400,"body":{"error":{"codigo":"turnstile_invalido"}}}}
 {"method":"POST","path":"/v1/registro","body":{"nombre":"Ana Prueba","correo":"ana.prueba@example.org","uso":"Investigación sobre ayudas"},"expect":{"status":400,"body":{"error":{"codigo":"turnstile_invalido"}}}}
-{"method":"GET","path":"/v1/registro/verificar?codigo=malo","expect":{"status":400,"body":{"error":{"codigo":"codigo_invalido"}}}}
-{"method":"GET","path":"/v1/registro/verificar?codigo=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","expect":{"status":400,"body":{"error":{"codigo":"codigo_invalido"}}}}
-{"method":"GET","path":"/v1/registro/verificar","expect":{"status":400,"body":{"error":{"codigo":"codigo_invalido"}}}}
+{"method":"GET","path":"/v1/registro/verificar?codigo=malo","expect":{"status":200}}
+{"method":"GET","path":"/v1/registro/verificar?codigo=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","expect":{"status":200}}
+{"method":"GET","path":"/v1/registro/verificar","expect":{"status":200}}
+{"method":"POST","path":"/v1/registro/verificar","body":{"codigo":"malo"},"expect":{"status":400,"body":{"error":{"codigo":"codigo_invalido"}}}}
+{"method":"POST","path":"/v1/registro/verificar","body":{"codigo":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},"expect":{"status":400,"body":{"error":{"codigo":"codigo_invalido"}}}}
+{"method":"POST","path":"/v1/registro/verificar","body":{},"expect":{"status":400,"body":{"error":{"codigo":"codigo_invalido"}}}}
+{"method":"POST","path":"/v1/registro/verificar","body":"codigo=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","headers":{"accept":"text/html"},"expect":{"status":400}}
