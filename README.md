@@ -80,7 +80,7 @@ openssl rand -base64 48
 La forma más simple en el primer despliegue es un archivo sin versionar (`.env.production` ya está en `.gitignore`) con una línea `NOMBRE=valor` por secreto, que se sube con el paso 9: `cf deploy --secrets-file .env.production`. Para cambiar uno después, sin redesplegar código:
 
 ```sh
-npx cf workers secrets update ADMIN_TOKEN --worker veridia --text '<nuevo valor>'
+npx cf workers secrets update ADMIN_TOKEN --worker veridia --type secret_text --text '<nuevo valor>'
 ```
 
 > **`HMAC_SECRET` y `TOKEN_PEPPER` no deben cambiar nunca después de salir a producción.** Todo `id_protegido`, todo hash de teléfono y todo hash de token se derivan de ellos: cambiarlos deja huérfanos a los beneficiarios y invalida todos los tokens emitidos. Guarda ambos en un gestor de secretos con copia de respaldo segura, fuera del repositorio. Borra `.env.production` al terminar.
@@ -106,7 +106,7 @@ Habilita Email Sending para el dominio del remitente y verifica `CORREO_REMITENT
 
 En la app de Meta, configura el webhook de WhatsApp con:
 
-- URL de callback: `https://<BASE_URL>/webhook/whatsapp`
+- URL de callback: `<BASE_URL>/webhook/whatsapp`
 - Token de verificación: el valor de `WHATSAPP_VERIFY_TOKEN`
 - El **app secret** de la app es el valor de `WHATSAPP_APP_SECRET` (el worker verifica con él `X-Hub-Signature-256`; sin firma válida responde 401).
 
@@ -125,7 +125,7 @@ Antes puedes validar con `npx cf deploy --dry-run` (construye y revisa sin subir
 `POST /admin/tokens` crea un consumidor activo y emite un token (se muestra una sola vez). Scopes válidos: `publico`, `interno`, `admin`.
 
 ```sh
-curl -X POST https://<BASE_URL>/admin/tokens \
+curl -X POST <BASE_URL>/admin/tokens \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{"nombre":"Equipo de datos","correo":"datos@ejemplo.gov.co","organizacion":"Entidad","scopes":["interno"]}'
