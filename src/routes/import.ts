@@ -24,8 +24,8 @@ const importQuery = z.object({
 })
 
 /**
- * Importa entidades, programas, ayudas o contratos desde CSV o JSON. Rechaza columnas con PII y
- * más de 900 filas antes de guardar nada; luego guarda el crudo en R2, marca la fuente como
+ * Importa entidades, programas, ayudas o contratos desde CSV o JSON. Rechaza columnas ajenas a la tabla,
+ * JSON anidado y más de 500 filas antes de guardar nada; luego guarda el crudo en R2, marca la fuente como
  * descargada y hace upsert por PK. Las filas inválidas no abortan.
  */
 importRouter.post('/', ...conTokenInterno(), zValidator('query', importQuery, alFallar()), async (c) => {

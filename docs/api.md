@@ -132,6 +132,13 @@ Todos los errores tienen la forma:
 | 403 | `scope_insuficiente` | El token no tiene permiso para la ruta. |
 | 404 | `no_encontrado` | La ruta, el contrato, el documento o su archivo no existen. |
 | 409 | `consumidor_suspendido` | Solo administración: el consumidor está suspendido. |
+| 400 | `fuente_desconocida` | Solo rutas internas (`POST /import`): la `fuente_id` no existe. |
+| 400 | `columnas_prohibidas` | Solo `POST /import`: el archivo trae columnas con datos personales (`documento`, `cedula`, `nombre` fuera de entidades y programas, `telefono`, `nombre_normalizado`, `telefono_hash`; sin importar mayúsculas ni acentos). No se guarda ni se importa nada. |
+| 400 | `columnas_desconocidas` | Solo `POST /import`: el archivo trae columnas que no son de la tabla (o el CSV no tiene encabezado). No se guarda ni se importa nada. |
+| 400 | `formato_invalido` | Solo `POST /import`: un objeto del JSON tiene valores anidados (objetos o arreglos). No se guarda ni se importa nada. |
+| 413 | `cuerpo_demasiado_grande` | Solo `POST /import`: el cuerpo supera 5 MB. |
+| 413 | `demasiadas_filas` | Solo `POST /import`: más de 500 filas de datos; divide el archivo. |
+| 415 | `tipo_de_contenido_no_soportado` | Solo `POST /import`: el cuerpo no es `text/csv` ni `application/json`. |
 | 429 | `limite_ip` | Más de 100 solicitudes por minuto desde la IP (o el /64). |
 | 429 | `limite_token` | Más de 300 solicitudes por minuto con el token. |
 | 429 | `cuota_agotada` | Se agotó la cuota diaria; se reinicia a las 00:00 UTC. |

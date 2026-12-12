@@ -9,8 +9,11 @@ import { guardarCrudo } from './archivos.ts'
 
 export const MAX_CUERPO = 5 * 1024 * 1024
 export const MAX_ERRORES = 100
-/** Tope de filas por petición: ~2 consultas D1 por lote de 50 quedan bajo el límite por invocación. */
-export const MAX_FILAS = 900
+/**
+ * Tope de filas por petición. Con ~2 consultas D1 por lote de 50, y aun si todos los lotes caen al
+ * reintento fila por fila, queda margen bajo el límite de consultas D1 por invocación.
+ */
+export const MAX_FILAS = 500
 const LOTE = 50
 
 export const TIPOS_IMPORT = ['entidades', 'programas', 'ayudas', 'contratos'] as const
@@ -104,6 +107,14 @@ export function parsearCuerpo(contentType: string | undefined, cuerpo: ArrayBuff
   }
   if (!Array.isArray(datos) || !datos.every(esObjeto)) {
     throw invalida('El cuerpo JSON debe ser un arreglo de objetos.')
+  }
+  // Solo valores planos: un objeto o arreglo anidado podría esconder columnas (p. ej. `meta.cedula`).
+  if (datos.some((d) => Object.values(d).some((v) => typeof v === 'object' && v !== null))) {
+    throw new ApiError(
+      400,
+      'formato_invalido',
+      'Cada objeto del JSON debe tener solo valores planos (texto, número o null), sin objetos ni arreglos anidados.'
+    )
   }
   const columnas = [...new Set(datos.flatMap((d) => Object.keys(d)))]
   return { ext, columnas, filas: datos, errores: [] }
@@ -232,9 +243,23 @@ const COLUMNAS_PII = [
 export type FilaValida = { ok: true; pk: string; valores: Record<string, unknown> }
 export type FilaInvalida = { ok: false; mensaje: string }
 
+/** Sin acentos (NFD sin marcas combinantes), sin espacios alrededor y en minúsculas. */
+const canonica = (c: string) =>
+  c.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
+
 /**
- * Guardas que van antes de archivar el crudo: con PII en claro o demasiadas filas no se guarda ni
- * se importa nada. `nombre` solo se permite donde la tabla tiene esa columna (entidades, programas).
+ * Nombre de una columna desconocida apto para el mensaje: solo si parece un identificador
+ * (empieza por letra; así no se repiten documentos ni teléfonos de un CSV sin encabezado),
+ * truncado a 20 caracteres.
+ */
+const nombreSeguro = (c: string) =>
+  /^[a-z][a-z0-9_]*$/.test(c) ? c.slice(0, 20) : '(nombre no válido)'
+
+/**
+ * Guardas que van antes de archivar el crudo; si fallan no se guarda ni se importa nada.
+ * Allowlist: toda columna (sin espacios alrededor) debe ser una columna de la tabla. Una columna
+ * ajena cuyo nombre canónico es de PII da `columnas_prohibidas`; cualquier otra,
+ * `columnas_desconocidas`. Los mensajes no repiten nombres que podrían ser datos.
  */
 export function revisarAntesDeArchivar(
   tipo: TipoImport,
@@ -242,15 +267,23 @@ export function revisarAntesDeArchivar(
   filas: readonly unknown[]
 ): void {
   const propias = COLUMNAS[tipo]
-  const prohibidas = columnas.filter((c) => {
-    const n = c.trim().toLowerCase()
-    return COLUMNAS_PII.includes(n) && !propias.has(n)
-  })
+  const ajenas = columnas.map((c) => c.trim()).filter((c) => !propias.has(c))
+  const prohibidas = [
+    ...new Set(ajenas.map(canonica).filter((n) => COLUMNAS_PII.includes(n) && !propias.has(n)))
+  ]
   if (prohibidas.length > 0) {
     throw new ApiError(
       400,
       'columnas_prohibidas',
-      `Columnas no permitidas (datos personales): ${prohibidas.map((c) => c.trim()).join(', ')}. Los beneficiarios se registran por /beneficiarios.`
+      `Columnas no permitidas (datos personales): ${prohibidas.join(', ')}. Los beneficiarios se registran por /beneficiarios.`
+    )
+  }
+  if (ajenas.length > 0) {
+    const muestra = ajenas.slice(0, 3).map(nombreSeguro).join(', ')
+    throw new ApiError(
+      400,
+      'columnas_desconocidas',
+      `${ajenas.length} columnas desconocidas para ${tipo} (${muestra}). Usa los nombres de las columnas de la tabla, en snake_case, con fila de encabezado.`
     )
   }
   if (filas.length > MAX_FILAS) {
@@ -277,7 +310,8 @@ export function validarFila(tipo: TipoImport, fila: Fila, fuenteId: string): Fil
   const r = ESQUEMAS[tipo].safeParse(limpia)
   if (!r.success) {
     const mensajes = r.error.issues.map((i) => {
-      if (i.code === 'unrecognized_keys') return `columnas desconocidas: ${i.keys.join(', ')}`
+      // Inalcanzable tras `revisarAntesDeArchivar`; sin repetir los nombres por si son datos.
+      if (i.code === 'unrecognized_keys') return 'columnas desconocidas'
       const col = String(i.path[0] ?? '')
       return limpia[col] === undefined || limpia[col] === null
         ? `${col}: obligatoria`
