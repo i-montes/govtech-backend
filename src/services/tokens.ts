@@ -1,0 +1,103 @@
+import { hmacHex, randomToken, timingSafeEqual } from '../lib/crypto.ts'
+import { insertarToken, marcarTokenRevocado, obtenerTokenConConsumidor } from '../db/queries.ts'
+
+export type Scope = 'publico' | 'interno' | 'admin'
+
+export type TokenValido = {
+  tokenId: string
+  consumidorId: string
+  scopes: Scope[]
+  cuotaDiaria: number
+}
+
+type TokenCacheado = {
+  hash: string
+  consumidorId: string
+  scopes: Scope[]
+  cuotaDiaria: number
+  estado: string
+  revocado: boolean
+  expiraEn: string | null
+}
+
+const TOKEN_RE = /^vrd_([a-z0-9]{16})_([A-Za-z0-9_-]{43})$/
+const ALFABETO = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
+export function formatoToken(tokenId: string, secreto: string): string {
+  return `vrd_${tokenId}_${secreto}`
+}
+
+export function parsearToken(raw: string): { tokenId: string; secreto: string } | null {
+  const m = TOKEN_RE.exec(raw)
+  return m ? { tokenId: m[1]!, secreto: m[2]! } : null
+}
+
+/** 16 caracteres [a-z0-9], con rechazo para no sesgar el módulo. */
+function nuevoTokenId(): string {
+  let id = ''
+  while (id.length < 16) {
+    for (const b of crypto.getRandomValues(new Uint8Array(32))) {
+      if (b < 252 && id.length < 16) id += ALFABETO[b % 36]
+    }
+  }
+  return id
+}
+
+/** D1 guarda CURRENT_TIMESTAMP como "YYYY-MM-DD HH:MM:SS" en UTC. */
+function expirado(expiraEn: string | null): boolean {
+  if (!expiraEn) return false
+  const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(expiraEn) ? expiraEn : `${expiraEn.replace(' ', 'T')}Z`
+  const t = Date.parse(iso)
+  return Number.isNaN(t) || t <= Date.now()
+}
+
+export async function emitirToken(
+  env: Env,
+  consumidorId: string,
+  scopes: Scope[],
+  nombre?: string
+): Promise<{ token: string; tokenId: string }> {
+  const tokenId = nuevoTokenId()
+  const secreto = randomToken(32)
+  const hash = await hmacHex(env.TOKEN_PEPPER, secreto)
+  await insertarToken(env, { id: tokenId, consumidorId, hash, scopes, nombre })
+  return { token: formatoToken(tokenId, secreto), tokenId }
+}
+
+export async function verificarToken(env: Env, raw: string): Promise<TokenValido | null> {
+  const parsed = parsearToken(raw)
+  if (!parsed) return null
+  const { tokenId, secreto } = parsed
+  const clave = `tok:${tokenId}`
+
+  let datos = await env.CACHE.get<TokenCacheado>(clave, 'json')
+  if (!datos) {
+    const fila = await obtenerTokenConConsumidor(env, tokenId)
+    if (!fila) return null
+    datos = {
+      hash: fila.hash,
+      consumidorId: fila.consumidorId,
+      scopes: JSON.parse(fila.scopes) as Scope[],
+      cuotaDiaria: fila.cuotaDiaria ?? Number(env.CUOTA_DIARIA_DEFAULT),
+      estado: fila.estado,
+      revocado: fila.revocadoEn !== null,
+      expiraEn: fila.expiraEn
+    }
+    await env.CACHE.put(clave, JSON.stringify(datos), { expirationTtl: 300 })
+  }
+
+  const hash = await hmacHex(env.TOKEN_PEPPER, secreto)
+  if (!timingSafeEqual(hash, datos.hash)) return null
+  if (datos.revocado || datos.estado !== 'activo' || expirado(datos.expiraEn)) return null
+  return {
+    tokenId,
+    consumidorId: datos.consumidorId,
+    scopes: datos.scopes,
+    cuotaDiaria: datos.cuotaDiaria
+  }
+}
+
+export async function revocarToken(env: Env, tokenId: string): Promise<void> {
+  await marcarTokenRevocado(env, tokenId)
+  await env.CACHE.delete(`tok:${tokenId}`)
+}
