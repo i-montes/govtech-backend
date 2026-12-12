@@ -1,7 +1,16 @@
 import { bindings, defineConfig, exports } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 
-export default defineConfig({
+// IDs de los recursos remotos (cuenta de Cloudflare). Solo se usan al construir para producción:
+// en desarrollo y en pruebas, Vite usa las simulaciones locales con los IDs por defecto
+// (`DB-veridia`, `ARCHIVOS-veridia`), que es lo que espera scripts/db-local.ts.
+const D1_ID = '4d7624ce-b41c-4266-b70a-675b660af9c2'
+const KV_ID = '01885ea23a11429aa58aeb265e242e87'
+const R2_BUCKET = 'veridia-archivos'
+
+export default defineConfig(({ mode }) => {
+  const produccion = mode === 'production'
+  return {
   worker: {
     name: 'veridia',
     compatibilityDate: '2026-12-08',
@@ -11,9 +20,9 @@ export default defineConfig({
       CuotaToken: exports.durableObject({ storage: 'sqlite' })
     },
     env: {
-      DB: bindings.d1(),
-      CACHE: bindings.kv(),
-      ARCHIVOS: bindings.r2(),
+      DB: produccion ? bindings.d1({ id: D1_ID }) : bindings.d1(),
+      CACHE: produccion ? bindings.kv({ id: KV_ID }) : bindings.kv(),
+      ARCHIVOS: produccion ? bindings.r2({ name: R2_BUCKET }) : bindings.r2(),
       RL_IP: bindings.rateLimit({ namespace: '1001', simple: { limit: 100, period: 60 } }),
       RL_TOKEN: bindings.rateLimit({ namespace: '1002', simple: { limit: 300, period: 60 } }),
       RL_REGISTRO: bindings.rateLimit({ namespace: '1003', simple: { limit: 5, period: 60 } }),
@@ -30,8 +39,11 @@ export default defineConfig({
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),
       CORREO_REMITENTE: bindings.text('no-responder@veridia.example'),
-      BASE_URL: bindings.text('http://localhost:5173'),
-      CUOTA_DIARIA_DEFAULT: bindings.text('10000')
+      BASE_URL: bindings.text('https://veridia.i-montes.workers.dev'),
+      CUOTA_DIARIA_DEFAULT: bindings.text('10000'),
+      // En local los enlaces de verificación se escriben en el log en vez de enviarse.
+      ...(produccion ? {} : { BASE_URL: bindings.text('http://localhost:5173') })
     }
+  }
   }
 })
