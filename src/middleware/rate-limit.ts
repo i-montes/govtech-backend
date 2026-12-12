@@ -154,9 +154,10 @@ export const cuota: MiddlewareHandler<AppEnv> = async (c, next) => {
 /** Cadena para rutas con token, tras `rateLimitIp`: auth → límite por token → cuota diaria. */
 export const conToken = (scope: Scope) => [requireToken(scope), rateLimitToken, cuota] as const
 
-/** `/v1/*` con límite por IP, salvo el registro (tiene su propio límite) y el OpenAPI. */
+/**
+ * `/v1/*` con límite por IP, salvo exactamente `POST /v1/registro` (tiene su propio límite) y el
+ * OpenAPI. `/v1/registro/verificar` sí pasa por el límite por IP.
+ */
 export function excluidaDeLimiteIp(path: string): boolean {
-  return (
-    path === '/v1/registro' || path.startsWith('/v1/registro/') || path === '/v1/openapi.json'
-  )
+  return path === '/v1/registro' || path === '/v1/openapi.json'
 }

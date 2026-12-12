@@ -19,6 +19,10 @@ INSERT INTO programas (id, nombre, entidad_id, operador_id, municipio, tipo_apoy
   ('prog_cali', 'Fondo Solidario Sintético Cali', 'ent_cali', 'ent_operador', 'Cali', 'transferencia', 'informales', 'fuente_sintetica_api'),
   ('prog_jamundi', 'Apoyo Sintético Jamundí', 'ent_jamundi', NULL, 'Jamundí', 'transferencia', 'damnificados', 'fuente_sintetica_api');
 
+-- Beneficiario sintético con campos PII: la API pública nunca debe exponer estos valores.
+INSERT INTO beneficiarios (id_protegido, nombre_normalizado, municipio, comuna, telefono_hash) VALUES
+  ('bnf_sintetico_pii_1', 'persona sintetica pii', 'Cali', '15', 'telhash_sintetico_pii_1');
+
 -- Celda de 8 beneficiarios en Cali (visible en v_publico_ayudas).
 INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
   ('ayuda_cali_1', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
@@ -46,10 +50,18 @@ INSERT INTO pagos (contrato_id, id_pago, numero_factura, fecha_factura, valor_to
   ('CO1.PCCNTR.9000002', 'pago_1', 'F-101', '2026-09-15', 20000000, 20000000, 'Pagada', 1, '2026-09-25');
 
 INSERT INTO documentos (id_documento, contrato_id, proceso, nombre_archivo, extension, tamano, fecha_carga, etapa, categoria, periodo, cuota, ruta_local, sha256, paginas, tiene_texto) VALUES
-  ('doc_sintetico_1', 'CO1.PCCNTR.9000001', 'CO1.BDOS.9000001', 'informe_contratista_2026-09.pdf', 'pdf', 12345, '2026-09-30', 'ejecucion', 'informe_contratista', '2026-09', 1, 'documentos/CO1.PCCNTR.9000001/doc_sintetico_1.pdf', 'aa00000000000000000000000000000000000000000000000000000000000000', 3, 1);
+  ('doc_sintetico_1', 'CO1.PCCNTR.9000001', 'CO1.BDOS.9000001', 'informe_contratista_2026-09.pdf', 'pdf', 12345, '2026-09-30', 'ejecucion', 'informe_contratista', '2026-09', 1, 'documentos/CO1.PCCNTR.9000001/doc_sintetico_1.pdf', 'aa00000000000000000000000000000000000000000000000000000000000000', 3, 1),
+  -- Sin objeto en R2: /v1/documentos/doc_sintetico_2/archivo responde 404.
+  ('doc_sintetico_2', 'CO1.PCCNTR.9000002', 'CO1.BDOS.9000002', 'cronograma.xlsx', 'xlsx', 2048, '2026-09-30', 'ejecucion', 'otro', '2026-09', NULL, NULL, NULL, NULL, 0);
+
+UPDATE ayudas SET id_protegido = 'bnf_sintetico_pii_1' WHERE id = 'ayuda_cali_1';
 
 INSERT INTO alertas (contrato_id, tipo, severidad, estado, detalle) VALUES
   ('CO1.PCCNTR.9000001', 'pago_sin_informe', 'media', 'abierta', 'Alerta sintética: pago 2 sin informe del contratista');
+
+-- Alerta sobre una ayuda (no un contrato): nunca sale por /v1/alertas ni cuenta en /public/alertas.
+INSERT INTO alertas (ayuda_id, tipo, severidad, estado, detalle) VALUES
+  ('ayuda_cali_1', 'ayuda_no_recibida', 'alta', 'abierta', 'Alerta sintética de ayuda: detalle_alerta_ayuda');
 
 INSERT INTO api_consumidores (id, nombre, correo, organizacion, uso_declarado, estado, cuota_diaria, verificado_en) VALUES
   ('cons_test_0001', 'Consumidor de prueba (cuota baja)', 'cuota-baja@example.org', 'Pruebas', 'Prueba de rate limit', 'activo', 3, '2026-09-01 00:00:00'),

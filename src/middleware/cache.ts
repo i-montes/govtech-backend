@@ -11,16 +11,30 @@ export function claveCache(url: URL): string {
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
 
-/** Caché KV para respuestas GET 200 JSON. Si KV falla, sirve sin caché. */
+/**
+ * Caché KV para respuestas GET 200 JSON. Si KV falla, sirve sin caché.
+ *
+ * Solo para rutas `/public` agregadas y sin autenticación: la llave no incluye al consumidor, así
+ * que una respuesta por usuario quedaría servida a otros. Por eso, si la petición trae
+ * `Authorization`, no lee ni escribe la caché (`X-Cache: BYPASS`). Montarla después de `cors()`
+ * para que un HIT también lleve los headers CORS, y después de validar los parámetros de la
+ * query contra una lista cerrada, para que parámetros basura no llenen KV.
+ */
 export function kvCache(ttlSeg: number): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (c.req.method !== 'GET') return next()
+    if (c.req.header('authorization') !== undefined) {
+      await next()
+      c.res.headers.set('X-Cache', 'BYPASS')
+      return
+    }
     const key = claveCache(new URL(c.req.url))
 
     try {
       const hit = await c.env.CACHE.get(key)
       if (hit !== null) {
-        return new Response(hit, { headers: { ...JSON_HEADERS, 'X-Cache': 'HIT' } })
+        // `c.body` conserva los headers que ya pusieron los middleware anteriores (CORS).
+        return c.body(hit, 200, { ...JSON_HEADERS, 'X-Cache': 'HIT' })
       }
     } catch (err) {
       console.error('kvCache: lectura fallida', err)

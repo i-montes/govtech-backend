@@ -33,3 +33,29 @@ export async function guardarCrudo(
   }
   return { llave, sha256 }
 }
+
+/**
+ * Llave R2 del archivo de un documento. Usa `ruta_local` si sigue el formato de `llaveDocumento`
+ * (`documentos/<id>.<ext>`); si no, la arma con el id y la extensión. Lanza `ApiError` 400 si
+ * el id o la extensión no son segmentos válidos, aunque `ruta_local` lo sea: el id y la extensión
+ * también van en el nombre del adjunto.
+ */
+export function llaveArchivoDocumento(id: string, ext: string, rutaLocal?: string | null): string {
+  const derivada = llaveDocumento(id, ext)
+  if (rutaLocal) {
+    const m = /^documentos\/([^/]+)\.([^./]+)$/.exec(rutaLocal)
+    if (m) {
+      try {
+        if (llaveDocumento(m[1]!, m[2]!) === rutaLocal) return rutaLocal
+      } catch {
+        // ruta_local no válida: se usa la llave derivada.
+      }
+    }
+  }
+  return derivada
+}
+
+/** `content-type` según la extensión: solo PDF se declara; el resto va como binario opaco. */
+export function tipoContenido(ext: string): string {
+  return ext.toLowerCase() === 'pdf' ? 'application/pdf' : 'application/octet-stream'
+}

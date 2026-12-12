@@ -5,21 +5,32 @@ import { join } from 'node:path'
  * `hono batch` solo compara status y cuerpo. Para comprobar headers, una línea guarda el header
  * con `"save":{"x":"header:nombre"}` y declara `"expectSaved":{"x":"valor"}`: batch ignora esa
  * llave y este script compara lo guardado. `{{var}}` en el valor esperado usa lo guardado antes.
+ *
+ * `"expectNotContains":["a","b"]` falla si el cuerpo de la respuesta (texto, o el JSON serializado)
+ * contiene alguna de esas cadenas. batch solo sabe comprobar lo que sí está.
  */
-function esperadosGuardados(texto: string): (Record<string, string> | undefined)[] {
+type Extras = { expectSaved?: Record<string, string>; expectNotContains?: string[] }
+
+function extrasPorLinea(texto: string): Extras[] {
   return texto
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l !== '')
-    .map((l) => JSON.parse(l).expectSaved)
+    .map((l) => JSON.parse(l))
 }
 
-function compararGuardados(pasos: any[], esperados: (Record<string, string> | undefined)[]) {
+function compararExtras(pasos: any[], extras: Extras[]) {
   const vars: Record<string, unknown> = {}
   const errores: string[] = []
   pasos.forEach((paso, i) => {
     Object.assign(vars, paso.saved ?? {})
-    for (const [k, v] of Object.entries(esperados[i] ?? {})) {
+    const cuerpo = typeof paso.body === 'string' ? paso.body : JSON.stringify(paso.body ?? '')
+    for (const prohibida of extras[i]?.expectNotContains ?? []) {
+      if (cuerpo.includes(prohibida)) {
+        errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> el cuerpo contiene ${JSON.stringify(prohibida)}`)
+      }
+    }
+    for (const [k, v] of Object.entries(extras[i]?.expectSaved ?? {})) {
       const esperado = v.replace(/\{\{(\w+)\}\}/g, (_, n) => String(vars[n]))
       const real = paso.saved?.[k]
       if (real !== esperado) {
@@ -30,7 +41,7 @@ function compararGuardados(pasos: any[], esperados: (Record<string, string> | un
   return errores
 }
 
-const dir = 'test/http'
+const dir = process.argv[2] ?? 'test/http'
 const files = readdirSync(dir)
   .filter((f) => f.endsWith('.jsonl'))
   .sort()
@@ -66,7 +77,7 @@ for (const f of files) {
     fallo = true
     continue
   }
-  const erroresGuardados = compararGuardados(res.data.steps ?? [], esperadosGuardados(texto))
+  const erroresGuardados = compararExtras(res.data.steps ?? [], extrasPorLinea(texto))
   const malo = resumen.failed > 0 || erroresGuardados.length > 0
   console.log(`${malo ? 'FAIL' : 'ok'} ${ruta}: ${resumen.passed}/${resumen.total}`)
   for (const e of erroresGuardados) console.log(e)

@@ -6,13 +6,17 @@
 // fijar IDs en cloudflare.config.ts, este script abre ese mismo D1 con Miniflare sobre
 // el mismo directorio de estado (.cloudflare/state/v3).
 //
+// En `seed` también sube a R2 local los objetos de `seed/r2/` (llave = ruta relativa), con el
+// mismo ID por defecto del bucket (`ARCHIVOS-veridia`).
+//
 // Uso: bun scripts/db-local.ts migrate | seed
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import { Miniflare } from 'miniflare'
 
 const WORKER = 'veridia'
 const BINDING = 'DB'
+const R2 = 'ARCHIVOS'
 const raiz = resolve(import.meta.dirname, '..')
 
 function sentencias(sql: string, separador: RegExp): string[] {
@@ -51,7 +55,10 @@ const mf = new Miniflare({
             }
           }
         },
-        env: { [BINDING]: { type: 'd1', id: `${BINDING}-${WORKER}` } }
+        env: {
+          [BINDING]: { type: 'd1', id: `${BINDING}-${WORKER}` },
+          [R2]: { type: 'r2', name: `${R2}-${WORKER}` }
+        }
       }
     }
   ]
@@ -90,6 +97,17 @@ try {
       const stmts = sentencias(readFileSync(join(dir, f), 'utf8'), /;\s*(?:\n|$)/)
       await db.batch(stmts.map((s) => db.prepare(s)))
       console.log(`seed aplicado: ${f} (${stmts.length} sentencias)`)
+    }
+    const r2dir = join(raiz, 'seed/r2')
+    if (existsSync(r2dir)) {
+      const bucket = await mf.getR2Bucket(R2)
+      for (const rel of readdirSync(r2dir, { recursive: true, encoding: 'utf8' })) {
+        const ruta = join(r2dir, rel)
+        if (!statSync(ruta).isFile()) continue
+        const llave = rel.split(sep).join('/')
+        await bucket.put(llave, readFileSync(ruta))
+        console.log(`r2 local: ${llave}`)
+      }
     }
   }
 } finally {

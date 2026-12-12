@@ -5,24 +5,35 @@ import { errorHandler } from './lib/errors.ts'
 import { conToken, excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
 import { cuenta } from './routes/cuenta.ts'
+import { datos } from './routes/datos.ts'
+import { docs } from './routes/docs.ts'
+import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
 
 const app = new Hono<AppEnv>()
 
-app.use('/v1/*', cors())
-app.use('/public/*', cors())
+// CORS primero: envuelve al resto, así también un HIT de la caché KV lleva sus headers.
+const corsApi = cors({
+  exposeHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset', 'Retry-After']
+})
+app.use('/v1/*', corsApi)
+app.use('/public/*', corsApi)
 
 app.get('/health', (c) => c.json({ servicio: 'Verídia', ok: true }))
 
 // Capa 1 (IP) antes que cualquier otra cosa; el resto de la cadena va en cada ruta con `conToken`.
 app.use('/v1/*', (c, next) => (excluidaDeLimiteIp(c.req.path) ? next() : rateLimitIp(c, next)))
 app.use('/admin/*', rateLimitIp)
+app.use('/public/*', rateLimitIp)
 
 app.route('/v1/registro', registro)
 app.route('/v1/cuenta', cuenta)
 app.route('/admin', admin)
+app.route('/public', publico)
+app.route('/', docs)
+app.route('/', datos)
 
 // Sonda mínima del scope `interno` hasta que la Fase B agregue rutas que lo exijan.
 app.get('/v1/interno/ping', ...conToken('interno'), (c) => c.json({ ok: true }))

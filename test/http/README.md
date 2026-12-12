@@ -17,3 +17,23 @@ Ambos consumidores están `activo` y sus tokens tienen scopes `["publico"]`.
 `POST /admin/tokens` (con `ADMIN_TOKEN` de `.dev.vars.example`), para no revocar los del seed.
 `registro.jsonl` hace 5 `POST /v1/registro`, justo el límite de `RL_REGISTRO` (5 por minuto e IP);
 ese contador persiste en `.cloudflare/state` entre corridas de `hono batch`.
+
+`datos.jsonl` emite su propio token por `POST /admin/tokens` (cuota por defecto, 10000) y cubre
+`/v1` (datos), `/public`, `/v1/openapi.json` y `/docs`. El seed sube a R2 local los archivos de
+`seed/r2/` (llave = ruta relativa); `doc_sintetico_1` tiene archivo y `doc_sintetico_2` no.
+
+## Llaves extra del runner
+
+`scripts/test-http.ts` añade dos llaves que `hono batch` ignora:
+
+- `expectSaved`: compara valores guardados con `save` (p. ej. headers).
+- `expectNotContains`: lista de cadenas que el cuerpo de la respuesta no debe contener. Se usa
+  para comprobar que no salen PII (`id_protegido`, `nombre_normalizado`, `telefono_hash` y los
+  valores sintéticos del beneficiario del seed).
+
+## Presupuesto del límite por IP
+
+Todas las peticiones salen de la misma IP local y `RL_IP` permite 100 por minuto; el contador
+persiste entre archivos. La suite completa hace 68 peticiones limitadas por IP (auth 24, datos 27,
+rate-limit 10, registro 7), así que quedan 32 de margen. Al agregar escenarios, mantener el total
+por debajo de 100.
