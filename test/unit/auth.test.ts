@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { extraerBearer } from '../../src/middleware/auth.ts'
-import { esUrlLocal } from '../../src/services/correo.ts'
 import { filtrarScopes } from '../../src/services/tokens.ts'
 
 describe('extraerBearer', () => {
@@ -28,11 +27,3 @@ describe('filtrarScopes', () => {
   })
 })
 
-describe('esUrlLocal', () => {
-  it('detecta localhost', () => {
-    expect(esUrlLocal('http://localhost:5173')).toBe(true)
-    expect(esUrlLocal('http://127.0.0.1:8787')).toBe(true)
-    expect(esUrlLocal('https://api.veridia.example')).toBe(false)
-    expect(esUrlLocal('no es url')).toBe(true)
-  })
-})

@@ -1,37 +1,38 @@
-/** BASE_URL apunta a esta máquina (o no es una URL): los enlaces no sirven fuera de ella. */
-export function esUrlLocal(url: string): boolean {
-  let host: string
-  try {
-    host = new URL(url).hostname
-  } catch {
-    return true
-  }
-  return (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host === '127.0.0.1' ||
-    host === '[::1]' ||
-    host === '::1'
-  )
-}
+const HOSTS_LOCALES = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+
+export type ModoCorreo = 'log' | 'enviar' | 'error'
 
 /**
- * Modo local: el correo se escribe con `console.log` en lugar de enviarse.
- * Se activa si `CORREO_REMITENTE` está vacío o si `BASE_URL` es local. Los bindings de texto
- * de `cloudflare.config.ts` no se pueden sobrescribir desde `.dev.vars`, y en local
- * `BASE_URL` vale `http://localhost:5173`.
+ * Decide qué hacer con un correo. Solo se escribe en el log (con el enlace) ante prueba positiva
+ * de entorno local: BASE_URL se puede interpretar y su host es localhost, 127.0.0.1 o ::1. En
+ * local BASE_URL vale `http://localhost:5173` (los bindings de texto no se sobrescriben desde
+ * `.dev.vars`). Con una URL real y remitente se envía; cualquier otro caso es un error de
+ * configuración y no se escribe el enlace en ninguna parte.
  */
-export function modoLocal(env: Env): boolean {
-  return !env.CORREO_REMITENTE?.trim() || esUrlLocal(env.BASE_URL)
+export function modoCorreo(env: { BASE_URL: string; CORREO_REMITENTE: string }): ModoCorreo {
+  let host: string
+  try {
+    host = new URL(env.BASE_URL).hostname
+  } catch {
+    return 'error'
+  }
+  if (HOSTS_LOCALES.has(host)) return 'log'
+  return env.CORREO_REMITENTE?.trim() ? 'enviar' : 'error'
 }
 
 export async function enviarCorreo(
   env: Env,
   m: { para: string; asunto: string; texto: string }
 ): Promise<void> {
-  if (modoLocal(env)) {
+  const modo = modoCorreo(env)
+  if (modo === 'log') {
     console.log(`[correo local] para: ${m.para}\nasunto: ${m.asunto}\n\n${m.texto}`)
     return
+  }
+  if (modo === 'error') {
+    // Sin el texto: contiene el enlace con el código de verificación.
+    console.error('correo: configuración inválida (BASE_URL o CORREO_REMITENTE); no se envió')
+    throw new Error('correo: configuración inválida')
   }
   await env.CORREO.send({
     from: { name: 'Verídia', email: env.CORREO_REMITENTE },

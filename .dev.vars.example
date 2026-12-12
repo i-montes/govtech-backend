@@ -5,6 +5,7 @@ ADMIN_TOKEN=dev-admin-token
 WHATSAPP_TOKEN=dev-whatsapp-token
 WHATSAPP_VERIFY_TOKEN=dev-whatsapp-verify
 # Correo en local: CORREO_REMITENTE y BASE_URL son bindings de texto de cloudflare.config.ts y
-# .dev.vars no los sobrescribe. src/services/correo.ts escribe el correo (con el enlace de
-# verificación) con console.log en vez de enviarlo si CORREO_REMITENTE está vacío o si BASE_URL
-# apunta a localhost, que es su valor por defecto. En producción BASE_URL debe ser la URL pública.
+# .dev.vars no los sobrescribe. src/services/correo.ts (modoCorreo) escribe el correo, con el
+# enlace de verificación, con console.log solo si BASE_URL apunta a localhost, 127.0.0.1 o ::1,
+# que es su valor por defecto. Con una URL real y remitente, envía. Con remitente vacío o una
+# BASE_URL inválida no envía ni escribe el enlace: registra un error y la respuesta sigue en 202.
