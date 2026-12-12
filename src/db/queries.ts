@@ -295,6 +295,12 @@ export async function existeContrato(env: Env, id: string): Promise<boolean> {
   return rows.length > 0
 }
 
+/**
+ * Condición de toda alerta publicada (R11): ligada a un contrato y a ninguna ayuda. Una alerta
+ * mixta puede describir a un beneficiario en `detalle`.
+ */
+const alertaPublica = () => [isNotNull(alertas.contratoId), isNull(alertas.ayudaId)] as const
+
 const columnasAlerta = {
   id: alertas.id,
   contrato_id: alertas.contratoId,
@@ -339,7 +345,7 @@ export async function obtenerContrato(env: Env, id: string) {
     db
       .select(columnasAlerta)
       .from(alertas)
-      .where(eq(alertas.contratoId, id))
+      .where(and(eq(alertas.contratoId, id), ...alertaPublica()))
       .orderBy(alertas.id)
   ])
   const contrato = filas[0]
@@ -519,14 +525,14 @@ export async function listarFuentes(env: Env, p: Paginacion) {
   return { datos, total }
 }
 
-/** Solo alertas de contratos: las de ayudas pueden apuntar a una persona. */
+/** Solo alertas de contratos sin ayuda ligada: las de ayudas pueden apuntar a una persona. */
 export async function listarAlertasContratos(
   env: Env,
   f: { estado?: string; severidad?: string; tipo?: string },
   p: Paginacion
 ) {
   const where = and(
-    isNotNull(alertas.contratoId),
+    ...alertaPublica(),
     f.estado !== undefined ? eq(alertas.estado, f.estado) : undefined,
     f.severidad !== undefined ? eq(alertas.severidad, f.severidad) : undefined,
     f.tipo !== undefined ? eq(alertas.tipo, f.tipo) : undefined
@@ -597,7 +603,7 @@ export async function conteoAlertasPublicas(env: Env) {
   return getDb(env)
     .select({ tipo: alertas.tipo, severidad: alertas.severidad, total: count() })
     .from(alertas)
-    .where(and(isNotNull(alertas.contratoId), eq(alertas.estado, 'abierta')))
+    .where(and(...alertaPublica(), eq(alertas.estado, 'abierta')))
     .groupBy(alertas.tipo, alertas.severidad)
     .orderBy(alertas.tipo, alertas.severidad)
 }

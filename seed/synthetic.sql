@@ -63,6 +63,10 @@ INSERT INTO alertas (contrato_id, tipo, severidad, estado, detalle) VALUES
 INSERT INTO alertas (ayuda_id, tipo, severidad, estado, detalle) VALUES
   ('ayuda_cali_1', 'ayuda_no_recibida', 'alta', 'abierta', 'Alerta sintética de ayuda: detalle_alerta_ayuda');
 
+-- Alerta mixta (contrato y ayuda): tampoco se publica (R11), ni en /v1 ni en /public.
+INSERT INTO alertas (contrato_id, ayuda_id, tipo, severidad, estado, detalle) VALUES
+  ('CO1.PCCNTR.9000001', 'ayuda_cali_2', 'alerta_mixta', 'baja', 'abierta', 'Alerta sintética mixta: PII-ALERTA-MIXTA');
+
 INSERT INTO api_consumidores (id, nombre, correo, organizacion, uso_declarado, estado, cuota_diaria, verificado_en) VALUES
   ('cons_test_0001', 'Consumidor de prueba (cuota baja)', 'cuota-baja@example.org', 'Pruebas', 'Prueba de rate limit', 'activo', 3, '2026-09-01 00:00:00'),
   ('cons_test_0002', 'Consumidor de prueba (cuota alta)', 'cuota-alta@example.org', 'Pruebas', 'Pruebas de auth y datos', 'activo', 100000, '2026-09-01 00:00:00');
