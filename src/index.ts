@@ -2,11 +2,12 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { AppEnv } from './types.ts'
 import { errorHandler } from './lib/errors.ts'
-import { conToken, excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
+import { excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
 import { cuenta } from './routes/cuenta.ts'
 import { datos } from './routes/datos.ts'
 import { docs } from './routes/docs.ts'
+import { importRouter } from './routes/import.ts'
 import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 
@@ -27,6 +28,9 @@ app.get('/health', (c) => c.json({ servicio: 'Verídia', ok: true }))
 app.use('/v1/*', (c, next) => (excluidaDeLimiteIp(c.req.path) ? next() : rateLimitIp(c, next)))
 app.use('/admin/*', rateLimitIp)
 app.use('/public/*', rateLimitIp)
+// Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
+// global en `/*`: contaría dos veces `/v1`.
+for (const ruta of ['/import']) app.use(`${ruta}/*`, rateLimitIp)
 
 app.route('/v1/registro', registro)
 app.route('/v1/cuenta', cuenta)
@@ -34,9 +38,7 @@ app.route('/admin', admin)
 app.route('/public', publico)
 app.route('/', docs)
 app.route('/', datos)
-
-// Sonda mínima del scope `interno` hasta que la Fase B agregue rutas que lo exijan.
-app.get('/v1/interno/ping', ...conToken('interno'), (c) => c.json({ ok: true }))
+app.route('/import', importRouter)
 
 app.notFound((c) =>
   c.json({ error: { codigo: 'no_encontrado', mensaje: 'Recurso no encontrado.' } }, 404)

@@ -13,12 +13,11 @@
 {"method":"POST","path":"/admin/tokens","headers":{"authorization":"Bearer dev-admin-token"},"body":{"nombre":"Funcionaria","correo":"no-es-correo","scopes":["interno"]},"expect":{"status":400,"body":{"error":{"codigo":"solicitud_invalida"}}}}
 {"method":"POST","path":"/admin/tokens","headers":{"authorization":"Bearer dev-admin-token"},"body":{"nombre":"Funcionaria","correo":"funcionaria@example.org","scopes":["superusuario"]},"expect":{"status":400,"body":{"error":{"codigo":"solicitud_invalida"}}}}
 {"method":"POST","path":"/admin/tokens","headers":{"authorization":"Bearer dev-admin-token"},"body":{"nombre":"Funcionaria de prueba","correo":" Funcionaria@Example.org ","scopes":["publico","interno"]},"expect":{"status":201,"body":{"aviso":"Guárdalo: no se volverá a mostrar."}},"save":{"tokFunc":".token"}}
-{"method":"GET","path":"/v1/interno/ping","headers":{"authorization":"Bearer vrd_testtoken0000002_FAKE-secret-dos-000000000000000000000000000"},"expect":{"status":403,"body":{"error":{"codigo":"scope_insuficiente"}}}}
-{"method":"GET","path":"/v1/interno/ping","headers":{"authorization":"Bearer {{tokFunc}}"},"expect":{"status":200,"body":{"ok":true}}}
+{"method":"POST","path":"/import","headers":{"authorization":"Bearer {{tokFunc}}","content-type":"text/csv"},"body":"id\n","expect":{"status":400,"body":{"error":{"codigo":"solicitud_invalida"}}}}
 {"method":"GET","path":"/v1/cuenta","headers":{"authorization":"Bearer {{tokFunc}}"},"expect":{"status":200,"body":{"nombre":"Funcionaria de prueba","correo":"funcionaria@example.org"}}}
 {"method":"POST","path":"/v1/cuenta/tokens/rotar","headers":{"authorization":"Bearer {{tokFunc}}"},"expect":{"status":200,"body":{"aviso":"Guárdalo: no se volverá a mostrar."}},"save":{"tokRotado":".token"}}
 {"method":"GET","path":"/v1/cuenta","headers":{"authorization":"Bearer {{tokFunc}}"},"expect":{"status":401,"body":{"error":{"codigo":"token_invalido","mensaje":"Token ausente o inválido."}}}}
 {"method":"POST","path":"/v1/cuenta/tokens/rotar","headers":{"authorization":"Bearer {{tokFunc}}"},"expect":{"status":401,"body":{"error":{"codigo":"token_invalido"}}}}
 {"method":"GET","path":"/v1/cuenta","headers":{"authorization":"Bearer {{tokRotado}}"},"expect":{"status":200,"body":{"correo":"funcionaria@example.org"}}}
-{"method":"GET","path":"/v1/interno/ping","headers":{"authorization":"Bearer {{tokRotado}}"},"expect":{"status":200,"body":{"ok":true}}}
+{"method":"POST","path":"/import","headers":{"authorization":"Bearer {{tokRotado}}","content-type":"text/csv"},"body":"id\n","expect":{"status":400,"body":{"error":{"codigo":"solicitud_invalida"}}}}
 {"method":"GET","path":"/v1/cuenta","headers":{"authorization":"Bearer vrd_testtoken0000002_FAKE-secret-dos-000000000000000000000000000"},"expect":{"status":200,"body":{"correo":"cuota-alta@example.org"}}}

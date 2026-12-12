@@ -22,6 +22,13 @@ ese contador persiste en `.cloudflare/state` entre corridas de `hono batch`.
 `/v1` (datos), `/public`, `/v1/openapi.json` y `/docs`. El seed sube a R2 local los archivos de
 `seed/r2/` (llave = ruta relativa); `doc_sintetico_1` tiene archivo y `doc_sintetico_2` no.
 
+`import.jsonl` emite un token `interno` y uno `publico` por `POST /admin/tokens` y prueba
+`POST /import`: el 403 `scope_insuficiente` con el token `publico`, validaciones (400, 415), un CSV
+con una fila inválida, un JSON que actualiza y una importación de ayudas que rechaza columnas con
+PII, un `id_protegido` mal formado y una llave foránea inexistente. Corre después de `datos.jsonl`
+(orden alfabético), así que las entidades que agrega no cambian sus conteos. El 413 por tamaño se
+prueba en `test/unit/importar.test.ts`: `hono batch` recalcula `content-length`.
+
 ## Llaves extra del runner
 
 `scripts/test-http.ts` añade dos llaves que `hono batch` ignora:
@@ -34,6 +41,6 @@ ese contador persiste en `.cloudflare/state` entre corridas de `hono batch`.
 ## Presupuesto del límite por IP
 
 Todas las peticiones salen de la misma IP local y `RL_IP` permite 100 por minuto; el contador
-persiste entre archivos. La suite completa hace 68 peticiones limitadas por IP (auth 24, datos 27,
-rate-limit 10, registro 7), así que quedan 32 de margen. Al agregar escenarios, mantener el total
+persiste entre archivos. La suite completa hace 78 peticiones limitadas por IP (auth 23, datos 27,
+import 11, rate-limit 10, registro 7), así que quedan 22 de margen. Al agregar escenarios, mantener el total
 por debajo de 100.
