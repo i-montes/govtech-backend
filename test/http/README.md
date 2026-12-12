@@ -32,6 +32,14 @@ valores) y comprueba que el `sha256` de la fuente no cambió tras esos rechazos.
 prueba en `test/unit/importar.test.ts`: `hono batch` recalcula `content-length`. Ahí también
 están el tope de 500 filas (413 `demasiadas_filas`) y que ninguna guarda toca R2 ni D1.
 
+`beneficiarios.jsonl` emite un token `interno` por `POST /admin/tokens` y usa el token 2 del seed
+(`publico`) para los 403 `scope_insuficiente` de `POST /beneficiarios` y `GET /semaforo/:id`.
+Registra dos beneficiarios con el mismo teléfono en distinto formato (`+57 300 555 0101` y
+`573005550101`): el segundo da un posible duplicado. Repetir el primer documento con puntos da el
+mismo `id_protegido`, 200 y sigue habiendo un solo duplicado pendiente. Luego crea una entrega de
+hace más de 30 días y comprueba el semáforo (`amarillo`) y `GET /beneficiarios/:id/estado`. El hash
+que `expectNotContains` busca en ese paso es `hmac(HMAC_SECRET de .dev.vars.example, "tel:573005550101")`.
+
 ## Llaves extra del runner
 
 `scripts/test-http.ts` añade dos llaves que `hono batch` ignora:
@@ -44,6 +52,6 @@ están el tope de 500 filas (413 `demasiadas_filas`) y que ninguna guarda toca R
 ## Presupuesto del límite por IP
 
 Todas las peticiones salen de la misma IP local y `RL_IP` permite 100 por minuto; el contador
-persiste entre archivos. La suite completa hace 80 peticiones limitadas por IP (auth 23, datos 27,
-import 13, rate-limit 10, registro 7), así que quedan 20 de margen. Al agregar escenarios, mantener el total
+persiste entre archivos. La suite completa hace 94 peticiones limitadas por IP (auth 23, beneficiarios 14,
+datos 27, import 13, rate-limit 10, registro 7), así que quedan 6 de margen. Al agregar escenarios, mantener el total
 por debajo de 100.

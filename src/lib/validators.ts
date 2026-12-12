@@ -46,3 +46,62 @@ export function alFallar(porCampo: Record<string, [codigo: string, mensaje: stri
     throw new ApiError(400, 'solicitud_invalida', 'La solicitud no es válida.')
   }
 }
+
+// ------------------------------------------------------------ rutas internas (Fase B)
+
+/** `id_protegido`: HMAC-SHA256 en hex minúscula. */
+export const ID_PROTEGIDO = /^[0-9a-f]{64}$/
+
+export const TIPOS_DOC = ['CC', 'CE', 'TI', 'PEP', 'PPT', 'NIT', 'PA'] as const
+
+/** Teléfono: dígitos con `+ ( ) - .` o espacios; entre 7 y 15 dígitos. */
+const telefono = z
+  .string()
+  .regex(/^[0-9+().\- ]{7,30}$/)
+  .refine((t) => {
+    const n = t.replace(/\D/g, '').length
+    return n >= 7 && n <= 15
+  })
+
+export const beneficiarioSchema = z.object({
+  tipo_doc: z.enum(TIPOS_DOC),
+  documento: z.string().regex(/^[0-9A-Za-z.\- ]{3,20}$/),
+  nombre: z.string().trim().min(2).max(120),
+  municipio: z.string().trim().min(2).max(80),
+  comuna: texto(40).optional(),
+  telefono: telefono.optional()
+})
+
+/** `YYYY-MM-DD` que además sea una fecha real (no `2026-02-30`). */
+const fecha = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((f) => {
+    const d = new Date(`${f}T00:00:00Z`)
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f
+  })
+
+export const FUENTES_AYUDA = ['resolucion', 'csv', 'api', 'secop', 'agregado', 'whatsapp'] as const
+
+export const entregaSchema = z
+  .object({
+    id_protegido: z.string().regex(ID_PROTEGIDO).optional(),
+    entidad_id: texto(100),
+    programa_id: texto(100).optional(),
+    monto: z.number().finite().min(0),
+    tipo: texto(60),
+    fecha,
+    fuente: z.enum(FUENTES_AYUDA),
+    municipio: texto(80).optional(),
+    comuna: texto(40).optional(),
+    es_agregada: z.union([z.literal(0), z.literal(1)]).default(0),
+    n_beneficiarios: z.number().int().min(1).max(1_000_000).optional()
+  })
+  .superRefine((e, ctx) => {
+    // Agregada: cuenta personas sin identificarlas. Individual: siempre de un beneficiario.
+    const ok =
+      e.es_agregada === 1
+        ? e.n_beneficiarios !== undefined && e.id_protegido === undefined
+        : e.id_protegido !== undefined && e.n_beneficiarios === undefined
+    if (!ok) ctx.addIssue({ code: 'custom', message: 'es_agregada', path: ['es_agregada'] })
+  })

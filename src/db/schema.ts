@@ -7,7 +7,8 @@ import {
   real,
   sqliteTable,
   sqliteView,
-  text
+  text,
+  uniqueIndex
 } from 'drizzle-orm/sqlite-core'
 
 // ------------------------------------------------------------ catálogos
@@ -69,14 +70,22 @@ export const programas = sqliteTable('programas', {
 
 // ------------------------------------------------------------ personas (sin PII en claro)
 
-export const beneficiarios = sqliteTable('beneficiarios', {
-  idProtegido: text('id_protegido').primaryKey(),
-  nombreNormalizado: text('nombre_normalizado'),
-  municipio: text('municipio').notNull(),
-  comuna: text('comuna'),
-  telefonoHash: text('telefono_hash'),
-  creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`)
-})
+export const beneficiarios = sqliteTable(
+  'beneficiarios',
+  {
+    idProtegido: text('id_protegido').primaryKey(),
+    nombreNormalizado: text('nombre_normalizado'),
+    municipio: text('municipio').notNull(),
+    comuna: text('comuna'),
+    telefonoHash: text('telefono_hash'),
+    creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`)
+  },
+  // Candidatos a duplicado: mismo municipio o mismo teléfono, sin recorrer la tabla.
+  (t) => [
+    index('ix_benef_municipio').on(t.municipio),
+    index('ix_benef_telefono').on(t.telefonoHash)
+  ]
+)
 
 export const unidadesProductivas = sqliteTable('unidades_productivas', {
   id: text('id').primaryKey(),
@@ -108,7 +117,10 @@ export const posiblesDuplicados = sqliteTable(
     check(
       'posibles_duplicados_estado_check',
       sql`${t.estado} IN ('pendiente','confirmado','descartado')`
-    )
+    ),
+    // Un par se guarda una sola vez, ordenado (a < b); el par invertido se descarta al insertar.
+    uniqueIndex('ux_dup_par').on(t.idProtegidoA, t.idProtegidoB),
+    index('ix_dup_b').on(t.idProtegidoB)
   ]
 )
 
@@ -144,7 +156,8 @@ export const ayudas = sqliteTable(
       'ayudas_estado_check',
       sql`${t.estado} IN ('reportada','confirmada','verificada','en_disputa')`
     ),
-    index('ix_ayuda_programa').on(t.programaId)
+    index('ix_ayuda_programa').on(t.programaId),
+    index('ix_ayuda_beneficiario').on(t.idProtegido)
   ]
 )
 
@@ -162,7 +175,8 @@ export const confirmaciones = sqliteTable(
   },
   (t) => [
     check('confirmaciones_canal_check', sql`${t.canal} IN ('whatsapp','sms','ivr','web','presencial')`),
-    check('confirmaciones_respuesta_check', sql`${t.respuesta} IN ('todo','menos','nada')`)
+    check('confirmaciones_respuesta_check', sql`${t.respuesta} IN ('todo','menos','nada')`),
+    index('ix_confirmacion_ayuda').on(t.ayudaId)
   ]
 )
 
@@ -285,7 +299,8 @@ export const alertas = sqliteTable(
       sql`${t.estado} IN ('abierta','en_revision','resuelta','descartada')`
     ),
     check('alertas_referencia_check', sql`${t.ayudaId} IS NOT NULL OR ${t.contratoId} IS NOT NULL`),
-    index('ix_alerta_contrato').on(t.contratoId)
+    index('ix_alerta_contrato').on(t.contratoId),
+    index('ix_alerta_ayuda').on(t.ayudaId)
   ]
 )
 

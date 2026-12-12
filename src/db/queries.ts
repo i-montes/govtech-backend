@@ -1,4 +1,4 @@
-import { and, count, eq, gt, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, gt, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import type { SQLiteTable, SQLiteView } from 'drizzle-orm/sqlite-core'
 import { getDb } from './client.ts'
 import {
@@ -6,11 +6,15 @@ import {
   apiConsumidores,
   apiTokens,
   apiVerificaciones,
+  ayudas,
+  beneficiarios,
+  confirmaciones,
   contratos,
   documentos,
   entidades,
   fuentes,
   pagos,
+  posiblesDuplicados,
   programas,
   verificaciones,
   vPublicoAyudas,
@@ -606,4 +610,186 @@ export async function conteoAlertasPublicas(env: Env) {
     .where(and(...alertaPublica(), eq(alertas.estado, 'abierta')))
     .groupBy(alertas.tipo, alertas.severidad)
     .orderBy(alertas.tipo, alertas.severidad)
+}
+
+// ------------------------------------------------------------ rutas internas: beneficiarios
+//
+// Bóveda interna (scope `interno`). `nombre_normalizado` y `telefono_hash` se leen solo para el
+// cruce de duplicados y nunca se devuelven al cliente.
+
+export type PerfilBeneficiario = {
+  idProtegido: string
+  nombreNormalizado: string | null
+  municipio: string
+  telefonoHash: string | null
+}
+
+const columnasPerfil = {
+  idProtegido: beneficiarios.idProtegido,
+  nombreNormalizado: beneficiarios.nombreNormalizado,
+  municipio: beneficiarios.municipio,
+  telefonoHash: beneficiarios.telefonoHash
+}
+
+/**
+ * Crea el beneficiario o, si ya existe, actualiza `municipio` y, solo si vienen, `comuna` y
+ * `telefono_hash`. `nombre_normalizado` no se toca al repetir. Devuelve el perfil guardado.
+ */
+export async function guardarBeneficiario(
+  env: Env,
+  b: PerfilBeneficiario & { comuna: string | null }
+): Promise<{ creado: boolean; perfil: PerfilBeneficiario }> {
+  const db = getDb(env)
+  const insertado = await db
+    .insert(beneficiarios)
+    .values(b)
+    .onConflictDoNothing({ target: beneficiarios.idProtegido })
+    .returning(columnasPerfil)
+  if (insertado[0]) return { creado: true, perfil: insertado[0] }
+
+  const cambios: Partial<typeof beneficiarios.$inferInsert> = { municipio: b.municipio }
+  if (b.comuna !== null) cambios.comuna = b.comuna
+  if (b.telefonoHash !== null) cambios.telefonoHash = b.telefonoHash
+  const actualizado = await db
+    .update(beneficiarios)
+    .set(cambios)
+    .where(eq(beneficiarios.idProtegido, b.idProtegido))
+    .returning(columnasPerfil)
+  if (!actualizado[0]) throw new Error('guardarBeneficiario: la fila desapareció entre insert y update')
+  return { creado: false, perfil: actualizado[0] }
+}
+
+/**
+ * Beneficiarios con los que comparar: los del mismo municipio y los del mismo teléfono en
+ * cualquier municipio. Dos consultas por índice (`ix_benef_municipio`, `ix_benef_telefono`).
+ */
+export async function vecinosParaDuplicado(env: Env, p: PerfilBeneficiario): Promise<PerfilBeneficiario[]> {
+  const db = getDb(env)
+  const mismoMunicipio = db
+    .select(columnasPerfil)
+    .from(beneficiarios)
+    .where(and(eq(beneficiarios.municipio, p.municipio), ne(beneficiarios.idProtegido, p.idProtegido)))
+  if (!p.telefonoHash) return await mismoMunicipio
+  const [porMunicipio, porTelefono] = await db.batch([
+    mismoMunicipio,
+    db
+      .select(columnasPerfil)
+      .from(beneficiarios)
+      .where(
+        and(eq(beneficiarios.telefonoHash, p.telefonoHash), ne(beneficiarios.idProtegido, p.idProtegido))
+      )
+  ])
+  const vistos = new Map(porMunicipio.map((r) => [r.idProtegido, r]))
+  for (const r of porTelefono) vistos.set(r.idProtegido, r)
+  return [...vistos.values()]
+}
+
+const delBeneficiario = (id: string) =>
+  or(eq(posiblesDuplicados.idProtegidoA, id), eq(posiblesDuplicados.idProtegidoB, id))
+
+/**
+ * Registra pares `pendiente` (a < b). Omite los pares que ya existen en cualquier orden, y el
+ * índice único `ux_dup_par` cubre una carrera entre dos registros simultáneos.
+ */
+export async function registrarPosiblesDuplicados(
+  env: Env,
+  id: string,
+  candidatos: { idProtegido: string; metodo: string; score: number }[]
+): Promise<void> {
+  if (candidatos.length === 0) return
+  const db = getDb(env)
+  const existentes = await db
+    .select({ a: posiblesDuplicados.idProtegidoA, b: posiblesDuplicados.idProtegidoB })
+    .from(posiblesDuplicados)
+    .where(delBeneficiario(id))
+  const yaEstan = new Set(existentes.map((r) => (r.a === id ? r.b : r.a)))
+  const nuevos = candidatos
+    .filter((c) => !yaEstan.has(c.idProtegido))
+    .map((c) => {
+      const [a, b] = id < c.idProtegido ? [id, c.idProtegido] : [c.idProtegido, id]
+      return { idProtegidoA: a, idProtegidoB: b, metodo: c.metodo, score: c.score, estado: 'pendiente' }
+    })
+  // Lotes chicos: D1 admite como máximo 100 parámetros por sentencia (5 columnas por fila).
+  for (let i = 0; i < nuevos.length; i += 15) {
+    await db.insert(posiblesDuplicados).values(nuevos.slice(i, i + 15)).onConflictDoNothing()
+  }
+}
+
+const duplicadosPendientesDe = (env: Env, id: string) =>
+  getDb(env)
+    .select({ n: count() })
+    .from(posiblesDuplicados)
+    .where(and(delBeneficiario(id), eq(posiblesDuplicados.estado, 'pendiente')))
+
+export async function contarDuplicadosPendientes(env: Env, id: string): Promise<number> {
+  return (await duplicadosPendientesDe(env, id))[0]?.n ?? 0
+}
+
+/** Municipio y comuna del beneficiario, o null si no existe. Sin nombre ni teléfono. */
+export async function obtenerBeneficiario(env: Env, id: string) {
+  const rows = await getDb(env)
+    .select({ municipio: beneficiarios.municipio, comuna: beneficiarios.comuna })
+    .from(beneficiarios)
+    .where(eq(beneficiarios.idProtegido, id))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+/** Ayudas, confirmaciones, alertas y duplicados pendientes de un beneficiario, en un solo batch. */
+export async function datosSemaforo(env: Env, id: string) {
+  const db = getDb(env)
+  const [lista, confs, alerts, dups] = await db.batch([
+    db
+      .select({
+        id: ayudas.id,
+        entidad_id: ayudas.entidadId,
+        programa_id: ayudas.programaId,
+        monto: ayudas.monto,
+        fecha: ayudas.fecha,
+        estado: ayudas.estado
+      })
+      .from(ayudas)
+      .where(eq(ayudas.idProtegido, id))
+      .orderBy(desc(ayudas.fecha), ayudas.id),
+    db
+      .select({ ayudaId: confirmaciones.ayudaId, respuesta: confirmaciones.respuesta })
+      .from(confirmaciones)
+      .innerJoin(ayudas, eq(confirmaciones.ayudaId, ayudas.id))
+      .where(eq(ayudas.idProtegido, id)),
+    db
+      .select({ severidad: alertas.severidad, estado: alertas.estado })
+      .from(alertas)
+      .innerJoin(ayudas, eq(alertas.ayudaId, ayudas.id))
+      .where(eq(ayudas.idProtegido, id)),
+    duplicadosPendientesDe(env, id)
+  ])
+  return { ayudas: lista, confirmaciones: confs, alertas: alerts, duplicadosPendientes: dups[0]?.n ?? 0 }
+}
+
+// ------------------------------------------------------------ rutas internas: entregas
+
+/** true si existen la entidad y, cuando vienen, el programa y el beneficiario. */
+export async function referenciasEntregaValidas(
+  env: Env,
+  r: { entidadId: string; programaId?: string; idProtegido?: string }
+): Promise<boolean> {
+  const db = getDb(env)
+  const [ent, prog, benef] = await db.batch([
+    db.select({ id: entidades.id }).from(entidades).where(eq(entidades.id, r.entidadId)).limit(1),
+    db.select({ id: programas.id }).from(programas).where(eq(programas.id, r.programaId ?? '')).limit(1),
+    db
+      .select({ id: beneficiarios.idProtegido })
+      .from(beneficiarios)
+      .where(eq(beneficiarios.idProtegido, r.idProtegido ?? ''))
+      .limit(1)
+  ])
+  return (
+    ent.length > 0 &&
+    (r.programaId === undefined || prog.length > 0) &&
+    (r.idProtegido === undefined || benef.length > 0)
+  )
+}
+
+export async function insertarAyuda(env: Env, a: typeof ayudas.$inferInsert): Promise<void> {
+  await getDb(env).insert(ayudas).values(a)
 }
