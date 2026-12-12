@@ -23,6 +23,11 @@ INSERT INTO programas (id, nombre, entidad_id, operador_id, municipio, tipo_apoy
 INSERT INTO beneficiarios (id_protegido, nombre_normalizado, municipio, comuna, telefono_hash) VALUES
   ('bnf_sintetico_pii_1', 'persona sintetica pii', 'Cali', '15', 'telhash_sintetico_pii_1');
 
+-- Una sola persona con 5 ayudas en una misma celda (Yumbo): cuenta como 1 beneficiario, así que
+-- v_publico_ayudas debe ocultarla (k-anonimato por personas distintas, no por filas).
+INSERT INTO beneficiarios (id_protegido, nombre_normalizado, municipio, comuna, telefono_hash) VALUES
+  ('bnf_sintetico_yumbo_1', 'persona sintetica yumbo', 'Yumbo', '1', 'telhash_sintetico_yumbo_1');
+
 -- Celda de 8 beneficiarios en Cali (visible en v_publico_ayudas).
 INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
   ('ayuda_cali_1', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
@@ -33,6 +38,14 @@ INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fue
   ('ayuda_cali_6', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-10', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
   ('ayuda_cali_7', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-11', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
   ('ayuda_cali_8', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-12', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali');
+
+-- Celda de Yumbo: 5 ayudas individuales de la misma persona (1 beneficiario distinto; oculta).
+INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
+  ('ayuda_yumbo_1', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-15', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
+  ('ayuda_yumbo_2', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-16', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
+  ('ayuda_yumbo_3', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-17', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
+  ('ayuda_yumbo_4', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-18', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
+  ('ayuda_yumbo_5', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-19', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo');
 
 -- Celda de 3 beneficiarios en Jamundí (debe quedar oculta por k-anonimato).
 INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES

@@ -230,6 +230,26 @@ LEFT JOIN programas p ON p.id = a.programa_id
 GROUP BY 1, 2, 3, 4, 5, 6
 HAVING SUM(COALESCE(a.n_beneficiarios, 1)) >= 5;
 
+-- NOTA: la definición de v_publico_ayudas de arriba queda SUSTITUIDA por la de la migración
+-- migrations/0001_k_anonimato_personas_distintas.sql (k >= 5 personas distintas por celda, no filas).
+-- Definición vigente:
+-- CREATE VIEW v_publico_ayudas AS
+-- SELECT a.municipio,
+--        p.nombre                      AS programa,
+--        e.nombre                      AS entidad,
+--        e.tipo                        AS tipo_entidad,
+--        a.estado,
+--        substr(a.fecha, 1, 7)         AS mes,
+--        COUNT(DISTINCT CASE WHEN a.es_agregada = 0 THEN COALESCE(a.id_protegido, 'ayuda:' || a.id) END)
+--          + COALESCE(SUM(CASE WHEN a.es_agregada = 1 THEN a.n_beneficiarios END), 0) AS beneficiarios,
+--        SUM(a.monto)                  AS monto
+-- FROM ayudas a
+-- JOIN entidades e ON e.id = a.entidad_id
+-- LEFT JOIN programas p ON p.id = a.programa_id
+-- GROUP BY 1, 2, 3, 4, 5, 6
+-- HAVING COUNT(DISTINCT CASE WHEN a.es_agregada = 0 THEN COALESCE(a.id_protegido, 'ayuda:' || a.id) END)
+--          + COALESCE(SUM(CASE WHEN a.es_agregada = 1 THEN a.n_beneficiarios END), 0) >= 5;
+
 CREATE VIEW IF NOT EXISTS v_publico_contratos AS
 SELECT c.municipio, e.nombre AS entidad, e.tipo AS tipo_entidad, c.tipo_contrato,
        COUNT(*) AS contratos, SUM(c.valor) AS valor, SUM(c.valor_pagado) AS pagado,

@@ -7,7 +7,7 @@ import { join } from 'node:path'
  * llave y este script compara lo guardado. `{{var}}` en el valor esperado usa lo guardado antes.
  *
  * `"expectNotContains":["a","b"]` falla si el cuerpo de la respuesta (texto, o el JSON serializado)
- * contiene alguna de esas cadenas. batch solo sabe comprobar lo que sí está.
+ * contiene alguna de esas cadenas; si el paso no trae body, también falla. batch solo sabe comprobar lo que sí está.
  */
 type Extras = { expectSaved?: Record<string, string>; expectNotContains?: string[] }
 
@@ -24,8 +24,12 @@ function compararExtras(pasos: any[], extras: Extras[]) {
   const errores: string[] = []
   pasos.forEach((paso, i) => {
     Object.assign(vars, paso.saved ?? {})
+    const prohibidas = extras[i]?.expectNotContains ?? []
+    if (prohibidas.length > 0 && (paso.body === undefined || paso.body === null)) {
+      errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> sin body para verificar expectNotContains`)
+    }
     const cuerpo = typeof paso.body === 'string' ? paso.body : JSON.stringify(paso.body ?? '')
-    for (const prohibida of extras[i]?.expectNotContains ?? []) {
+    for (const prohibida of prohibidas) {
       if (cuerpo.includes(prohibida)) {
         errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> el cuerpo contiene ${JSON.stringify(prohibida)}`)
       }

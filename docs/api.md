@@ -140,7 +140,7 @@ Todos los errores tienen la forma:
 
 ## Política de datos
 
-- **Ayudas solo agregadas, con k ≥ 5.** Las ayudas se publican por celdas (municipio, programa, entidad, estado y mes). Una celda con menos de 5 beneficiarios no se publica. Los totales de `/public/indicadores` se calculan solo con celdas publicadas, así que **excluyen las celdas suprimidas** y pueden ser menores que el total real.
+- **Ayudas solo agregadas, con k ≥ 5.** Las ayudas se publican por celdas (municipio, programa, entidad, estado y mes). Una celda con menos de 5 beneficiarios no se publica: k ≥ 5 personas distintas por celda (las ayudas agregadas cuentan su número declarado de beneficiarios). Los totales de `/public/indicadores` se calculan solo con celdas publicadas, así que **excluyen las celdas suprimidas** y pueden ser menores que el total real.
 - **Sin datos personales de beneficiarios.** Ninguna ruta devuelve nombres, teléfonos, documentos ni identificadores de beneficiarios, ni ayudas individuales. Las alertas sobre ayudas no se publican; `/v1/alertas` solo trae alertas sobre contratos.
 - **Datos de contratistas.** `contratista` y `documento_contratista` son datos públicos de SECOP sobre quien contrata con el Estado, no datos de beneficiarios, y se publican tal como aparecen allí.
 - Los documentos de los contratos son los publicados en SECOP; se sirven como adjuntos.
