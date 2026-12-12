@@ -149,52 +149,45 @@ describe('revisarAntesDeArchivar', () => {
   const filas = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i) }))
   const pii = ['documento', 'cedula', 'nombre', 'telefono', 'nombre_normalizado', 'telefono_hash']
 
-  it('400 columnas_prohibidas en cualquier tipo, sin distinguir mayúsculas ni espacios', () => {
+  const err = (tipo: 'entidades' | 'programas' | 'ayudas' | 'contratos', cols: string[]) => {
+    try {
+      revisarAntesDeArchivar(tipo, cols, filas(1))
+    } catch (e) {
+      return e as { status: number; codigo: string; mensaje: string }
+    }
+    throw new Error('no lanzó')
+  }
+
+  it('400 columnas_prohibidas en cualquier tipo, sin distinguir mayúsculas ni espacios, sin nombrarlas', () => {
     for (const tipo of ['entidades', 'programas', 'ayudas', 'contratos'] as const)
       for (const col of pii.filter((c) => !(c === 'nombre' && (tipo === 'entidades' || tipo === 'programas'))))
-        for (const variante of [col, col.toUpperCase(), ` ${col} `])
-          expect(() => revisarAntesDeArchivar(tipo, ['id', variante], filas(1))).toThrow(
-            expect.objectContaining({
-              status: 400,
-              codigo: 'columnas_prohibidas',
-              mensaje: expect.stringContaining(col)
-            })
-          )
+        for (const variante of [col, col.toUpperCase(), ` ${col} `]) {
+          const e = err(tipo, ['id', variante])
+          expect(e).toMatchObject({ status: 400, codigo: 'columnas_prohibidas' })
+          expect(e.mensaje).toContain('1 columnas contienen datos personales')
+          expect(e.mensaje.toLowerCase()).not.toContain(col)
+        }
   })
-  it('lista las columnas prohibidas por su nombre canónico (sin acentos, en minúsculas)', () => {
-    expect(() => revisarAntesDeArchivar('ayudas', ['id', 'Cédula', ' TELÉFONO '], [])).toThrow(
-      expect.objectContaining({ codigo: 'columnas_prohibidas', mensaje: expect.stringMatching(/cedula, telefono/) })
-    )
+  it('columnas_prohibidas da el conteo, con acentos normalizados', () => {
+    const e = err('ayudas', ['id', 'Cédula', ' TELÉFONO '])
+    expect(e.codigo).toBe('columnas_prohibidas')
+    expect(e.mensaje).toContain('2 columnas contienen datos personales')
+    for (const v of ['cedula', 'cédula', 'telefono', 'teléfono']) expect(e.mensaje.toLowerCase()).not.toContain(v)
   })
   it('allowlist: cualquier columna fuera de la tabla es 400 columnas_desconocidas', () => {
     for (const col of ['nombres', 'apellidos', 'celular', 'documento_identidad', 'cc', 'número_documento'])
-      expect(() => revisarAntesDeArchivar('ayudas', ['id', col], filas(1))).toThrow(
-        expect.objectContaining({ status: 400, codigo: 'columnas_desconocidas' })
-      )
-    expect(() => revisarAntesDeArchivar('ayudas', ['id', 'teléfono'], filas(1))).toThrow(
-      expect.objectContaining({ codigo: 'columnas_prohibidas' })
-    )
+      expect(err('ayudas', ['id', col])).toMatchObject({ status: 400, codigo: 'columnas_desconocidas' })
+    expect(err('ayudas', ['id', 'teléfono']).codigo).toBe('columnas_prohibidas')
   })
-  it('columnas_desconocidas no repite nombres que no sean identificadores, y como máximo 3', () => {
-    const err = (cols: string[]) => {
-      try {
-        revisarAntesDeArchivar('ayudas', cols, filas(1))
-      } catch (e) {
-        return e as { codigo: string; mensaje: string }
-      }
-      throw new Error('no lanzó')
-    }
-    const e1 = err(['1234567890', 'Juan Pérez', '3001234567'])
+  it('columnas_desconocidas nunca repite los nombres: conteo y columnas permitidas del tipo', () => {
+    const e1 = err('ayudas', ['1234567890', 'Juan Pérez', '3001234567'])
     expect(e1.codigo).toBe('columnas_desconocidas')
     for (const v of ['1234567890', 'Juan', 'Pérez', '3001234567']) expect(e1.mensaje).not.toContain(v)
-    expect(e1.mensaje).toContain('3 columnas desconocidas')
-    expect(e1.mensaje).toContain('(nombre no válido)')
-    const e2 = err(['nitt', 'una_columna_con_nombre_largo', 'b', 'c', 'd'])
-    expect(e2.mensaje).toContain('5 columnas desconocidas')
-    expect(e2.mensaje).toContain('nitt')
-    expect(e2.mensaje).toContain('una_columna_con_nomb')
-    expect(e2.mensaje).not.toContain('una_columna_con_nombr')
-    expect(e2.mensaje).not.toMatch(/\bc\b|\bd\b/)
+    expect(e1.mensaje).toMatch(/^3 columnas no reconocidas\. Columnas permitidas para ayudas: id, id_protegido, entidad_id, /)
+    const e2 = err('entidades', ['id', 'nitt', 'juan', 'perez'])
+    expect(e2.mensaje).toBe(
+      '3 columnas no reconocidas. Columnas permitidas para entidades: id, nombre, tipo, nit, municipio, departamento, orden.'
+    )
   })
   it('nombre es válido en entidades y programas, no en ayudas ni contratos', () => {
     expect(() => revisarAntesDeArchivar('entidades', ['id', 'nombre'], filas(1))).not.toThrow()

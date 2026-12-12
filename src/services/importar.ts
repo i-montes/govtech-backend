@@ -248,18 +248,11 @@ const canonica = (c: string) =>
   c.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
 
 /**
- * Nombre de una columna desconocida apto para el mensaje: solo si parece un identificador
- * (empieza por letra; así no se repiten documentos ni teléfonos de un CSV sin encabezado),
- * truncado a 20 caracteres.
- */
-const nombreSeguro = (c: string) =>
-  /^[a-z][a-z0-9_]*$/.test(c) ? c.slice(0, 20) : '(nombre no válido)'
-
-/**
  * Guardas que van antes de archivar el crudo; si fallan no se guarda ni se importa nada.
  * Allowlist: toda columna (sin espacios alrededor) debe ser una columna de la tabla. Una columna
  * ajena cuyo nombre canónico es de PII da `columnas_prohibidas`; cualquier otra,
- * `columnas_desconocidas`. Los mensajes no repiten nombres que podrían ser datos.
+ * `columnas_desconocidas`. Los mensajes dan conteos y las columnas permitidas, nunca los nombres
+ * recibidos.
  */
 export function revisarAntesDeArchivar(
   tipo: TipoImport,
@@ -268,22 +261,23 @@ export function revisarAntesDeArchivar(
 ): void {
   const propias = COLUMNAS[tipo]
   const ajenas = columnas.map((c) => c.trim()).filter((c) => !propias.has(c))
-  const prohibidas = [
-    ...new Set(ajenas.map(canonica).filter((n) => COLUMNAS_PII.includes(n) && !propias.has(n)))
-  ]
+  const prohibidas = ajenas.filter((c) => {
+    const n = canonica(c)
+    return COLUMNAS_PII.includes(n) && !propias.has(n)
+  })
+  // Los mensajes nunca nombran las columnas recibidas: en un CSV sin encabezado son datos.
   if (prohibidas.length > 0) {
     throw new ApiError(
       400,
       'columnas_prohibidas',
-      `Columnas no permitidas (datos personales): ${prohibidas.join(', ')}. Los beneficiarios se registran por /beneficiarios.`
+      `${prohibidas.length} columnas contienen datos personales y no se aceptan. Los beneficiarios se registran por /beneficiarios.`
     )
   }
   if (ajenas.length > 0) {
-    const muestra = ajenas.slice(0, 3).map(nombreSeguro).join(', ')
     throw new ApiError(
       400,
       'columnas_desconocidas',
-      `${ajenas.length} columnas desconocidas para ${tipo} (${muestra}). Usa los nombres de las columnas de la tabla, en snake_case, con fila de encabezado.`
+      `${ajenas.length} columnas no reconocidas. Columnas permitidas para ${tipo}: ${[...propias.keys()].join(', ')}.`
     )
   }
   if (filas.length > MAX_FILAS) {
