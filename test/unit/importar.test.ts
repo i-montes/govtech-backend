@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../src/lib/errors.ts'
 import {
   MAX_CUERPO,
+  MAX_FILAS,
+  importarCuerpo,
   leerCuerpo,
   parsearCuerpo,
+  revisarAntesDeArchivar,
   validarFila
 } from '../../src/services/importar.ts'
 
@@ -104,17 +107,6 @@ describe('validarFila', () => {
         mensaje: expect.stringContaining('id_protegido')
       })
   })
-  it('ayudas: rechaza columnas con PII en claro', () => {
-    const base = { id: 'a', entidad_id: 'e', fuente: 'csv' }
-    for (const col of ['documento', 'cedula', 'nombre', 'telefono', 'nombre_normalizado', 'telefono_hash']) {
-      const r = validarFila('ayudas', { ...base, [col]: '' }, 'f')
-      expect(r).toMatchObject({ ok: false, mensaje: expect.stringContaining(col) })
-    }
-  })
-  it('contratos y entidades tampoco aceptan documento ni cedula', () => {
-    const r = validarFila('contratos', { id_contrato: 'c', origen: 'x', cedula: '1' }, 'f')
-    expect(r).toMatchObject({ ok: false, mensaje: expect.stringContaining('cedula') })
-  })
   it('contratos: PK id_contrato', () => {
     const r = validarFila('contratos', { id_contrato: 'c', origen: 'palabra_clave', valor: 10 }, 'f')
     expect(r).toEqual({
@@ -128,5 +120,96 @@ describe('validarFila', () => {
       ok: false,
       mensaje: expect.stringContaining('nombre')
     })
+  })
+})
+
+describe('parsearCuerpo: columnas', () => {
+  const enc = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer
+  it('CSV: el encabezado; JSON: la unión de llaves', () => {
+    expect(parsearCuerpo('text/csv', enc('id, Nombre \n1,x')).columnas).toEqual(['id', 'Nombre'])
+    expect(parsearCuerpo('application/json', enc('[{"id":1},{"id":2,"cedula":"x"}]')).columnas).toEqual([
+      'id',
+      'cedula'
+    ])
+  })
+})
+
+describe('revisarAntesDeArchivar', () => {
+  const filas = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i) }))
+  const pii = ['documento', 'cedula', 'nombre', 'telefono', 'nombre_normalizado', 'telefono_hash']
+
+  it('400 columnas_prohibidas en cualquier tipo, sin distinguir mayúsculas ni espacios', () => {
+    for (const tipo of ['entidades', 'programas', 'ayudas', 'contratos'] as const)
+      for (const col of pii.filter((c) => !(c === 'nombre' && (tipo === 'entidades' || tipo === 'programas'))))
+        for (const variante of [col, col.toUpperCase(), ` ${col} `])
+          expect(() => revisarAntesDeArchivar(tipo, ['id', variante], filas(1))).toThrow(
+            expect.objectContaining({
+              status: 400,
+              codigo: 'columnas_prohibidas',
+              mensaje: expect.stringContaining(variante.trim())
+            })
+          )
+  })
+  it('lista todas las columnas prohibidas en el mensaje', () => {
+    expect(() => revisarAntesDeArchivar('ayudas', ['id', 'Cedula', 'telefono'], [])).toThrow(
+      expect.objectContaining({ mensaje: expect.stringMatching(/Cedula.*telefono/) })
+    )
+  })
+  it('nombre es válido en entidades y programas, no en ayudas ni contratos', () => {
+    expect(() => revisarAntesDeArchivar('entidades', ['id', 'nombre'], filas(1))).not.toThrow()
+    expect(() => revisarAntesDeArchivar('programas', ['id', 'Nombre'], filas(1))).not.toThrow()
+    expect(() => revisarAntesDeArchivar('ayudas', ['id', 'nombre'], filas(1))).toThrow(
+      expect.objectContaining({ codigo: 'columnas_prohibidas' })
+    )
+    expect(() => revisarAntesDeArchivar('contratos', ['nombre'], filas(1))).toThrow(
+      expect.objectContaining({ codigo: 'columnas_prohibidas' })
+    )
+  })
+  it(`413 demasiadas_filas con más de ${900} filas de datos`, () => {
+    expect(MAX_FILAS).toBe(900)
+    expect(() => revisarAntesDeArchivar('entidades', ['id'], filas(900))).not.toThrow()
+    expect(() => revisarAntesDeArchivar('entidades', ['id'], [...filas(900), null])).toThrow(
+      expect.objectContaining({
+        status: 413,
+        codigo: 'demasiadas_filas',
+        mensaje: expect.stringContaining('Divide')
+      })
+    )
+  })
+})
+
+describe('importarCuerpo: las guardas van antes de archivar', () => {
+  const enc = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer
+  const envEspia = () => {
+    const llamadas: string[] = []
+    const prohibido = (nombre: string) =>
+      new Proxy({}, {
+        get(_t, prop) {
+          llamadas.push(`${nombre}.${String(prop)}`)
+          throw new Error(`no debía tocar ${nombre}`)
+        }
+      })
+    return { env: { ARCHIVOS: prohibido('ARCHIVOS'), DB: prohibido('DB') } as unknown as Env, llamadas }
+  }
+
+  it('con columnas prohibidas no toca R2 ni D1', async () => {
+    const { env, llamadas } = envEspia()
+    await expect(
+      importarCuerpo(env, {
+        tipo: 'ayudas',
+        fuenteId: 'f',
+        contentType: 'text/csv',
+        cuerpo: enc('id,entidad_id,fuente,documento\na1,e,csv,1234567890\n')
+      })
+    ).rejects.toMatchObject({ status: 400, codigo: 'columnas_prohibidas' })
+    expect(llamadas).toEqual([])
+  })
+  it('con más de 900 filas no toca R2 ni D1', async () => {
+    const { env, llamadas } = envEspia()
+    const csv = 'id,nombre,tipo\n' + Array.from({ length: 901 }, (_, i) => `e${i},E,alcaldia`).join('\n')
+    await expect(
+      importarCuerpo(env, { tipo: 'entidades', fuenteId: 'f', contentType: 'text/csv', cuerpo: enc(csv) })
+    ).rejects.toMatchObject({ status: 413, codigo: 'demasiadas_filas' })
+    expect(llamadas).toEqual([])
   })
 })

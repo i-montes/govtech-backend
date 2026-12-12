@@ -1,13 +1,16 @@
-import { getTableColumns, inArray } from 'drizzle-orm'
+import { eq, getTableColumns, inArray } from 'drizzle-orm'
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { getDb } from '../db/client.ts'
-import { ayudas, contratos, entidades, programas } from '../db/schema.ts'
+import { ayudas, contratos, entidades, fuentes, programas } from '../db/schema.ts'
 import { CsvError, csvAFilas, type ErrorFila } from '../lib/csv.ts'
 import { ApiError } from '../lib/errors.ts'
+import { guardarCrudo } from './archivos.ts'
 
 export const MAX_CUERPO = 5 * 1024 * 1024
 export const MAX_ERRORES = 100
+/** Tope de filas por petición: ~2 consultas D1 por lote de 50 quedan bajo el límite por invocación. */
+export const MAX_FILAS = 900
 const LOTE = 50
 
 export const TIPOS_IMPORT = ['entidades', 'programas', 'ayudas', 'contratos'] as const
@@ -66,11 +69,16 @@ const invalida = (mensaje: string) => new ApiError(400, 'solicitud_invalida', me
 const esObjeto = (v: unknown): v is Fila =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
+export type CuerpoParseado = {
+  ext: 'csv' | 'json'
+  /** Encabezado del CSV, o la unión de llaves de los objetos JSON. */
+  columnas: string[]
+  filas: (Fila | null)[]
+  errores: ErrorFila[]
+}
+
 /** Cuerpo → filas (null = fila ya descartada, con su error en `errores`). */
-export function parsearCuerpo(
-  contentType: string | undefined,
-  cuerpo: ArrayBuffer
-): { ext: 'csv' | 'json'; filas: (Fila | null)[]; errores: ErrorFila[] } {
+export function parsearCuerpo(contentType: string | undefined, cuerpo: ArrayBuffer): CuerpoParseado {
   const ext = extDeContenido(contentType)
   let texto: string
   try {
@@ -97,7 +105,8 @@ export function parsearCuerpo(
   if (!Array.isArray(datos) || !datos.every(esObjeto)) {
     throw invalida('El cuerpo JSON debe ser un arreglo de objetos.')
   }
-  return { ext, filas: datos, errores: [] }
+  const columnas = [...new Set(datos.flatMap((d) => Object.keys(d)))]
+  return { ext, columnas, filas: datos, errores: [] }
 }
 
 // ------------------------------------------------------------ validación por tipo
@@ -208,8 +217,8 @@ const COLUMNAS: Record<TipoImport, Map<string, string>> = Object.fromEntries(
 ) as Record<TipoImport, Map<string, string>>
 
 /**
- * Columnas con PII en claro. La importación nunca las acepta: los datos personales solo entran
- * por el registro de beneficiarios. `nombre` es legítimo en entidades y programas.
+ * Columnas con PII en claro (en minúsculas). La importación nunca las acepta: los datos personales
+ * solo entran por el registro de beneficiarios. `nombre` es legítimo en entidades y programas.
  */
 const COLUMNAS_PII = [
   'documento',
@@ -224,6 +233,36 @@ export type FilaValida = { ok: true; pk: string; valores: Record<string, unknown
 export type FilaInvalida = { ok: false; mensaje: string }
 
 /**
+ * Guardas que van antes de archivar el crudo: con PII en claro o demasiadas filas no se guarda ni
+ * se importa nada. `nombre` solo se permite donde la tabla tiene esa columna (entidades, programas).
+ */
+export function revisarAntesDeArchivar(
+  tipo: TipoImport,
+  columnas: string[],
+  filas: readonly unknown[]
+): void {
+  const propias = COLUMNAS[tipo]
+  const prohibidas = columnas.filter((c) => {
+    const n = c.trim().toLowerCase()
+    return COLUMNAS_PII.includes(n) && !propias.has(n)
+  })
+  if (prohibidas.length > 0) {
+    throw new ApiError(
+      400,
+      'columnas_prohibidas',
+      `Columnas no permitidas (datos personales): ${prohibidas.map((c) => c.trim()).join(', ')}. Los beneficiarios se registran por /beneficiarios.`
+    )
+  }
+  if (filas.length > MAX_FILAS) {
+    throw new ApiError(
+      413,
+      'demasiadas_filas',
+      `El archivo tiene ${filas.length} filas y el máximo es ${MAX_FILAS}. Divide el archivo en partes de hasta ${MAX_FILAS} filas.`
+    )
+  }
+}
+
+/**
  * Valida una fila (columnas en snake_case, como la tabla) y la pasa a propiedades Drizzle.
  * Las celdas vacías se omiten (no se actualizan); `null` en JSON sí limpia la columna. Si la tabla
  * tiene `fuente_id` y la fila no lo trae, se usa la fuente del import. Los mensajes nombran
@@ -231,13 +270,6 @@ export type FilaInvalida = { ok: false; mensaje: string }
  */
 export function validarFila(tipo: TipoImport, fila: Fila, fuenteId: string): FilaValida | FilaInvalida {
   const columnas = COLUMNAS[tipo]
-  const pii = Object.keys(fila).filter((k) => COLUMNAS_PII.includes(k) && !columnas.has(k))
-  if (pii.length > 0) {
-    return {
-      ok: false,
-      mensaje: `Columnas no permitidas (datos personales): ${pii.join(', ')}. Los beneficiarios se registran por /beneficiarios.`
-    }
-  }
 
   const limpia = Object.fromEntries(Object.entries(fila).filter(([, v]) => v !== ''))
   if (columnas.has('fuente_id') && limpia.fuente_id === undefined) limpia.fuente_id = fuenteId
@@ -343,4 +375,25 @@ export async function upsertFilas(
     errores: errores.slice(0, MAX_ERRORES),
     errores_total: errores.length
   }
+}
+
+/**
+ * Import completo de un cuerpo ya leído: parsea, aplica las guardas, guarda el crudo en R2,
+ * marca la fuente como descargada y hace el upsert. Las guardas no tocan R2 ni D1.
+ */
+export async function importarCuerpo(
+  env: Env,
+  p: { tipo: TipoImport; fuenteId: string; contentType: string | undefined; cuerpo: ArrayBuffer }
+): Promise<ResultadoImport & { fuente: { id: string; sha256: string; llave: string } }> {
+  const { ext, columnas, filas, errores } = parsearCuerpo(p.contentType, p.cuerpo)
+  revisarAntesDeArchivar(p.tipo, columnas, filas)
+
+  const { llave, sha256 } = await guardarCrudo(env, p.fuenteId, p.cuerpo, ext)
+  await getDb(env)
+    .update(fuentes)
+    .set({ sha256, descargadaEn: new Date().toISOString() })
+    .where(eq(fuentes.id, p.fuenteId))
+
+  const r = await upsertFilas(env, p.tipo, filas, errores, p.fuenteId)
+  return { ...r, fuente: { id: p.fuenteId, sha256, llave } }
 }

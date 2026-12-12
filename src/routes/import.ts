@@ -7,14 +7,12 @@ import { fuentes } from '../db/schema.ts'
 import { ApiError } from '../lib/errors.ts'
 import { alFallar } from '../lib/validators.ts'
 import { conTokenInterno } from '../middleware/rate-limit.ts'
-import { guardarCrudo } from '../services/archivos.ts'
 import {
   MAX_CUERPO,
   TIPOS_IMPORT,
   extDeContenido,
-  leerCuerpo,
-  parsearCuerpo,
-  upsertFilas
+  importarCuerpo,
+  leerCuerpo
 } from '../services/importar.ts'
 import type { AppEnv } from '../types.ts'
 
@@ -26,8 +24,9 @@ const importQuery = z.object({
 })
 
 /**
- * Importa entidades, programas, ayudas o contratos desde CSV o JSON. Guarda el crudo en R2,
- * marca la fuente como descargada y hace upsert por PK. Las filas inválidas no abortan.
+ * Importa entidades, programas, ayudas o contratos desde CSV o JSON. Rechaza columnas con PII y
+ * más de 900 filas antes de guardar nada; luego guarda el crudo en R2, marca la fuente como
+ * descargada y hace upsert por PK. Las filas inválidas no abortan.
  */
 importRouter.post('/', ...conTokenInterno(), zValidator('query', importQuery, alFallar()), async (c) => {
   const { tipo, fuente_id: fuenteId } = c.req.valid('query')
@@ -39,14 +38,5 @@ importRouter.post('/', ...conTokenInterno(), zValidator('query', importQuery, al
   if (!fuente) throw new ApiError(400, 'fuente_desconocida', 'La fuente indicada no existe.')
 
   const cuerpo = await leerCuerpo(c.req.raw, MAX_CUERPO)
-  const { ext, filas, errores } = parsearCuerpo(contentType, cuerpo)
-
-  const { llave, sha256 } = await guardarCrudo(c.env, fuenteId, cuerpo, ext)
-  await db
-    .update(fuentes)
-    .set({ sha256, descargadaEn: new Date().toISOString() })
-    .where(eq(fuentes.id, fuenteId))
-
-  const r = await upsertFilas(c.env, tipo, filas, errores, fuenteId)
-  return c.json({ ...r, fuente: { id: fuenteId, sha256, llave } }, 200)
+  return c.json(await importarCuerpo(c.env, { tipo, fuenteId, contentType, cuerpo }), 200)
 })

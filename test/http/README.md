@@ -24,10 +24,12 @@ ese contador persiste en `.cloudflare/state` entre corridas de `hono batch`.
 
 `import.jsonl` emite un token `interno` y uno `publico` por `POST /admin/tokens` y prueba
 `POST /import`: el 403 `scope_insuficiente` con el token `publico`, validaciones (400, 415), un CSV
-con una fila inválida, un JSON que actualiza y una importación de ayudas que rechaza columnas con
-PII, un `id_protegido` mal formado y una llave foránea inexistente. Corre después de `datos.jsonl`
+con una fila inválida, un JSON que actualiza, una importación de ayudas con un `id_protegido` mal
+formado y una llave foránea inexistente, y un CSV con columna `Documento` que se rechaza entero
+(400 `columnas_prohibidas`; el `sha256` de la fuente no cambia). Corre después de `datos.jsonl`
 (orden alfabético), así que las entidades que agrega no cambian sus conteos. El 413 por tamaño se
-prueba en `test/unit/importar.test.ts`: `hono batch` recalcula `content-length`.
+prueba en `test/unit/importar.test.ts`: `hono batch` recalcula `content-length`. Ahí también
+están el tope de 900 filas (413 `demasiadas_filas`) y que ninguna guarda toca R2 ni D1.
 
 ## Llaves extra del runner
 
@@ -41,6 +43,6 @@ prueba en `test/unit/importar.test.ts`: `hono batch` recalcula `content-length`.
 ## Presupuesto del límite por IP
 
 Todas las peticiones salen de la misma IP local y `RL_IP` permite 100 por minuto; el contador
-persiste entre archivos. La suite completa hace 78 peticiones limitadas por IP (auth 23, datos 27,
-import 11, rate-limit 10, registro 7), así que quedan 22 de margen. Al agregar escenarios, mantener el total
+persiste entre archivos. La suite completa hace 79 peticiones limitadas por IP (auth 23, datos 27,
+import 12, rate-limit 10, registro 7), así que quedan 21 de margen. Al agregar escenarios, mantener el total
 por debajo de 100.

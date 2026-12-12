@@ -74,6 +74,7 @@ export type ErrorFila = { fila: number; mensaje: string }
  * de columnas quedan en `null` y su error en `errores`.
  */
 export function csvAFilas(texto: string): {
+  columnas: string[]
   filas: (Record<string, string> | null)[]
   errores: ErrorFila[]
 } {
@@ -98,5 +99,5 @@ export function csvAFilas(texto: string): {
     }
     filas.push(Object.fromEntries(columnas.map((c, j) => [c, valores[j]!])))
   })
-  return { filas, errores }
+  return { columnas, filas, errores }
 }
