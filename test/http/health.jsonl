@@ -1,0 +1,2 @@
+{"method":"GET","path":"/health","expect":{"status":200,"body":{"servicio":"Verídia","ok":true}}}
+{"method":"GET","path":"/no-existe","expect":{"status":404,"body":{"error":{"codigo":"no_encontrado"}}}}

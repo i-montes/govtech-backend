@@ -1,0 +1,6 @@
+HMAC_SECRET=dev-hmac-secret-no-usar-en-produccion
+TOKEN_PEPPER=dev-token-pepper-no-usar-en-produccion
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+ADMIN_TOKEN=dev-admin-token
+WHATSAPP_TOKEN=dev-whatsapp-token
+WHATSAPP_VERIFY_TOKEN=dev-whatsapp-verify
