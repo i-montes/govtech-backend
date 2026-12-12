@@ -4,6 +4,7 @@ import type { Context } from 'hono'
 import { html } from 'hono/html'
 import { ApiError } from '../lib/errors.ts'
 import { alFallar, registroSchema } from '../lib/validators.ts'
+import { claveIp } from '../middleware/rate-limit.ts'
 import { AVISO_TOKEN, MENSAJE_REGISTRO, registrar, verificarCodigo } from '../services/registro.ts'
 import { validarTurnstile } from '../services/turnstile.ts'
 import type { AppEnv } from '../types.ts'
@@ -13,9 +14,7 @@ export const registro = new Hono<AppEnv>()
 registro.post(
   '/',
   async (c, next) => {
-    // Solo cf-connecting-ip: X-Forwarded-For lo controla el cliente.
-    const ip = c.req.header('cf-connecting-ip') ?? 'desconocida'
-    const { success } = await c.env.RL_REGISTRO.limit({ key: ip })
+    const { success } = await c.env.RL_REGISTRO.limit({ key: claveIp(c) })
     if (!success) {
       throw new ApiError(
         429,

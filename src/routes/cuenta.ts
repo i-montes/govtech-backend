@@ -1,13 +1,14 @@
 import { Hono } from 'hono'
 import { listarTokensActivos, obtenerCuenta, obtenerToken } from '../db/queries.ts'
-import { requireToken, tokenInvalido } from '../middleware/auth.ts'
+import { tokenInvalido } from '../middleware/auth.ts'
+import { conToken, cuotaDe } from '../middleware/rate-limit.ts'
 import { AVISO_TOKEN } from '../services/registro.ts'
 import { emitirToken, revocarToken } from '../services/tokens.ts'
 import type { AppEnv } from '../types.ts'
 
 export const cuenta = new Hono<AppEnv>()
 
-cuenta.use('*', requireToken('publico'))
+cuenta.use('*', ...conToken('publico'))
 
 cuenta.get('/', async (c) => {
   const { id } = c.get('consumidor')!
@@ -31,4 +32,10 @@ cuenta.post('/tokens/rotar', async (c) => {
   }
   c.header('Cache-Control', 'no-store')
   return c.json({ token: nuevo.token, aviso: AVISO_TOKEN }, 200)
+})
+
+/** Uso diario del token actual (hasta 7 días atrás), leído del Durable Object de cuota. */
+cuenta.get('/uso', async (c) => {
+  const dias = await cuotaDe(c, c.get('tokenId')!).uso()
+  return c.json({ dias })
 })

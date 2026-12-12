@@ -1,6 +1,35 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
+/**
+ * `hono batch` solo compara status y cuerpo. Para comprobar headers, una línea guarda el header
+ * con `"save":{"x":"header:nombre"}` y declara `"expectSaved":{"x":"valor"}`: batch ignora esa
+ * llave y este script compara lo guardado. `{{var}}` en el valor esperado usa lo guardado antes.
+ */
+function esperadosGuardados(texto: string): (Record<string, string> | undefined)[] {
+  return texto
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '')
+    .map((l) => JSON.parse(l).expectSaved)
+}
+
+function compararGuardados(pasos: any[], esperados: (Record<string, string> | undefined)[]) {
+  const vars: Record<string, unknown> = {}
+  const errores: string[] = []
+  pasos.forEach((paso, i) => {
+    Object.assign(vars, paso.saved ?? {})
+    for (const [k, v] of Object.entries(esperados[i] ?? {})) {
+      const esperado = v.replace(/\{\{(\w+)\}\}/g, (_, n) => String(vars[n]))
+      const real = paso.saved?.[k]
+      if (real !== esperado) {
+        errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> ${k}: esperado ${JSON.stringify(esperado)}, obtenido ${JSON.stringify(real)}`)
+      }
+    }
+  })
+  return errores
+}
+
 const dir = 'test/http'
 const files = readdirSync(dir)
   .filter((f) => f.endsWith('.jsonl'))
@@ -10,8 +39,9 @@ let fallo = false
 
 for (const f of files) {
   const ruta = join(dir, f)
+  const texto = await Bun.file(ruta).text()
   const proc = Bun.spawn(['bunx', 'hono', 'batch', '-'], {
-    stdin: Bun.file(ruta),
+    stdin: new Blob([texto]),
     stdout: 'pipe',
     stderr: 'pipe'
   })
@@ -36,12 +66,14 @@ for (const f of files) {
     fallo = true
     continue
   }
-  const malo = resumen.failed > 0
+  const erroresGuardados = compararGuardados(res.data.steps ?? [], esperadosGuardados(texto))
+  const malo = resumen.failed > 0 || erroresGuardados.length > 0
   console.log(`${malo ? 'FAIL' : 'ok'} ${ruta}: ${resumen.passed}/${resumen.total}`)
+  for (const e of erroresGuardados) console.log(e)
   for (const s of res.data.steps ?? []) {
     if (!s.pass) {
       console.log(`  ${s.method} ${s.path} -> ${s.status}`)
-      console.log(`  ${JSON.stringify(s.diff)}`)
+      console.log(`  ${JSON.stringify(s.diff ?? s.error)}`)
     }
   }
   if (malo) fallo = true
