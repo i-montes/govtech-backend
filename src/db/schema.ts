@@ -420,12 +420,15 @@ export const usuarios = sqliteTable(
     tipoDocumento: text('tipo_documento').notNull(),
     fechaExpedicionHash: text('fecha_expedicion_hash').notNull(),
     telefono: text('telefono').notNull().unique(),
+    /** Correo normalizado (trim + minúsculas) del login del panel; NULL para quien no entra al panel. */
+    correo: text('correo'),
     estado: text('estado').notNull().default('activo'),
     bloqueadoHasta: text('bloqueado_hasta'),
     esDemo: integer('es_demo').notNull().default(0),
     creadoEn: text('creado_en').notNull()
   },
   (t) => [
+    uniqueIndex('usuarios_correo_uq').on(t.correo).where(sql`${t.correo} IS NOT NULL`),
     check('usuarios_rol_check', sql`${t.rol} IN ('operador','funcionario','veeduria')`),
     check('usuarios_tipo_documento_check', sql`${t.tipoDocumento} IN ('CC','PPT','PA')`),
     check('usuarios_estado_check', sql`${t.estado} IN ('activo','desactivado')`),
@@ -506,6 +509,65 @@ export const sesiones = sqliteTable(
     creadoEn: text('creado_en').notNull()
   },
   (t) => [index('sesiones_usuario_idx').on(t.usuarioId)]
+)
+
+// ------------------------------------------------------------ panel (admin de entidad y veeduría)
+
+export const codigosPanel = sqliteTable(
+  'codigos_panel',
+  {
+    id: text('id').primaryKey(),
+    usuarioId: text('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    codigoHash: text('codigo_hash').notNull(),
+    expiraEn: text('expira_en').notNull(),
+    intentos: integer('intentos').notNull().default(0),
+    usadoEn: text('usado_en'),
+    creadoEn: text('creado_en').notNull(),
+    /** Hash de la IP agrupada. */
+    origen: text('origen')
+  },
+  (t) => [
+    index('codigos_panel_usuario_creado_idx').on(t.usuarioId, t.creadoEn),
+    check('codigos_panel_intentos_check', sql`${t.intentos} BETWEEN 0 AND 3`)
+  ]
+)
+
+export const sesionesPanel = sqliteTable(
+  'sesiones_panel',
+  {
+    id: text('id').primaryKey(),
+    usuarioId: text('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    hash: text('hash').notNull(),
+    expiraEn: text('expira_en').notNull(),
+    revocadaEn: text('revocada_en'),
+    creadoEn: text('creado_en').notNull()
+  },
+  (t) => [index('sesiones_panel_usuario_idx').on(t.usuarioId)]
+)
+
+export const bitacoraAccesos = sqliteTable(
+  'bitacora_accesos',
+  {
+    id: text('id').primaryKey(),
+    /** NULL cuando no hay cuenta. */
+    usuarioId: text('usuario_id').references(() => usuarios.id),
+    evento: text('evento').notNull(),
+    /** hmac de la IP agrupada; nunca sale por la API. */
+    origen: text('origen').notNull(),
+    creadoEn: text('creado_en').notNull()
+  },
+  (t) => [
+    index('bitacora_accesos_creado_idx').on(t.creadoEn),
+    index('bitacora_accesos_usuario_idx').on(t.usuarioId),
+    check(
+      'bitacora_accesos_evento_check',
+      sql`${t.evento} IN ('codigo_solicitado','codigo_fallido','ingreso','bloqueo','cierre')`
+    )
+  ]
 )
 
 export const puntos = sqliteTable('puntos', {

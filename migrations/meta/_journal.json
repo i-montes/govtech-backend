@@ -36,6 +36,13 @@
       "when": 1797123191642,
       "tag": "0004_operador",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797125011247,
+      "tag": "0005_panel",
+      "breakpoints": true
     }
   ]
 }
