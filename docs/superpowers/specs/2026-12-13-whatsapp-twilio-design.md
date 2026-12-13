@@ -1,0 +1,143 @@
+# WhatsApp con Twilio: aviso de pagos, confirmación, recordatorios y consulta de ayudas
+
+Fecha: 2026-12-13
+
+## Intención
+
+Cuando una entidad registra un pago a un beneficiario, Verídia le avisa por WhatsApp y le pregunta si lo recibió.
+Su respuesta (recibió todo, recibió menos, no recibió) queda guardada como confirmación. Si no responde, se le
+recuerda cada 24 horas hasta un tope; al llegar al tope la ayuda queda marcada «sin respuesta». Aparte, cualquier
+persona puede consultar sus ayudas por WhatsApp desde el botón «Continuar en WhatsApp» del portal; la consulta y el
+mensaje que se le envía también se guardan.
+
+Hoy el backend tiene un webhook de WhatsApp escrito para la Graph API de Meta que sólo recibe mensajes. Este diseño
+lo reemplaza por **Twilio**, que ya tiene el número y la cuenta de WhatsApp Business configurados.
+
+## Lo que hay en Twilio (revisado con la API)
+
+| | Estado |
+|---|---|
+| Credencial | API Key maestra (`SK…`) de una cuenta completa (no de prueba) |
+| Remitente WhatsApp | `whatsapp:+18555077533`, **ONLINE**, con cuenta de WhatsApp Business; nombre visible «Aleph co» |
+| Límite del remitente | 250 personas distintas por 24 h (nivel inicial de Meta; sube con el uso y la calidad) |
+| Webhook del remitente | **ninguno**: hay que configurarlo hacia Verídia |
+| Plantillas (Content API) | **ninguna** |
+| Auth Token | la API Key no lo puede leer, así que la firma `X-Twilio-Signature` no se puede verificar con lo que tenemos |
+
+Dos consecuencias:
+
+1. **Plantillas aprobadas por Meta.** WhatsApp sólo deja que el negocio *inicie* una conversación con una plantilla
+   aprobada (categoría *utility*). El aviso de pago y los recordatorios las necesitan; dentro de las 24 h siguientes a
+   un mensaje de la persona (la consulta, la respuesta) se puede escribir texto libre. Se crean por la Content API y
+   Meta las revisa (de minutos a horas).
+2. **Autenticación del webhook.** Sin el Auth Token, el webhook se protege con usuario y clave en la URL que se
+   configura en Twilio (`https://twilio:<TWILIO_WEBHOOK_CLAVE>@…/webhook/twilio`), que Twilio envía como HTTP Basic.
+   Si después se tiene el Auth Token, se agrega la verificación de `X-Twilio-Signature` sin cambiar nada más.
+
+## Flujos
+
+### A. Aviso de pago
+
+1. Una ayuda individual entra por `POST /entregas` o por `POST /import?tipo=ayudas` (o el pipeline) con `id_protegido`.
+2. Si el beneficiario tiene teléfono cifrado y **consentimiento vigente** para «seguimiento de apoyos», se encola el
+   aviso (`notificaciones`, estado `en_cola`) en `waitUntil`, sin demorar la respuesta de la API.
+3. Se envía la plantilla `pago_registrado`: programa, monto y fecha, con tres botones de respuesta rápida
+   (**Recibí todo**, **Recibí menos**, **No lo recibí**). La ayuda queda en `seguimiento_confirmacion` como `pendiente`.
+4. Twilio informa el estado del mensaje (`sent`, `delivered`, `read`, `failed`) en el webhook de estado.
+
+### B. Respuesta del beneficiario
+
+1. Llega por `POST /webhook/twilio` (formulario de Twilio: `From`, `Body`, `ButtonPayload`, `MessageSid`).
+2. Se identifica al beneficiario por el HMAC del teléfono (como hoy) y se busca su ayuda pendiente más reciente.
+3. Botón o texto `todo` / `menos [monto]` / `nada` → `confirmaciones` (canal `whatsapp`), la ayuda pasa a
+   `confirmada` o `en_disputa`, se reevalúan sus alertas y se cierra `seguimiento_confirmacion`.
+   Si dice «menos» sin monto, se le pregunta cuánto recibió (texto libre, dentro de las 24 h).
+4. Se le responde con un acuse corto. Lo que no sea una respuesta queda como reporte ciudadano (como hoy).
+
+### C. Recordatorios cada 24 horas
+
+Un cron diario (14:00 UTC, 9:00 a. m. de Colombia) toma las ayudas `pendiente` cuyo último aviso fue hace 24 h o más:
+
+- con menos de `MAX_RECORDATORIOS` (propuesta: 3) envía la plantilla `recordatorio_confirmacion` y suma uno;
+- al llegar al tope la marca `sin_respuesta` y genera la alerta `sin_confirmar` (la regla ya existe en el modelo).
+
+Todo queda contado en `seguimiento_confirmacion` (avisos, último aviso, estado) para el portal y el panel.
+
+### D. Consulta de ayudas («Continuar en WhatsApp»)
+
+1. El portal abre `https://wa.me/18555077533?text=Consultar%20mis%20ayudas` (lo da `GET /public/whatsapp`).
+2. Al recibir «Consultar…», el bot pide tipo y número de documento. El documento sólo se usa para calcular el
+   `id_protegido` (HMAC, como en el registro) y **no se guarda ni se registra**.
+3. Sólo se responde con las ayudas si el teléfono que escribe es el registrado para ese beneficiario (mismo HMAC):
+   programa, monto, fecha y estado de cada ayuda, y si hay alguna por confirmar. Si no coincide, un mensaje genérico
+   que no dice si la persona existe.
+4. Se guarda la consulta (`consultas_whatsapp`: resultado y fecha, sin documento ni teléfono) y el mensaje enviado
+   (`notificaciones`, tipo `respuesta_consulta`). El estado de la conversación vive en KV con 30 min de vida.
+
+El detalle de este flujo (pasos y textos) se ajusta a la página que envía el equipo de diseño.
+
+## Datos
+
+| Tabla / columna | Para qué |
+|---|---|
+| `beneficiarios.telefono_cifrado` | El número cifrado con AES-GCM y la clave `TELEFONO_CLAVE`; sólo se descifra para enviar. El `telefono_hash` sigue sirviendo para reconocer a quien escribe. |
+| `notificaciones` | Cada mensaje enviado: `ayuda_id`, `id_protegido`, `tipo` (`pago_registrado`, `recordatorio`, `acuse`, `respuesta_consulta`), `plantilla`, `twilio_sid`, `estado` (`en_cola`, `enviado`, `entregado`, `leido`, `fallido`), `error`, fechas. Sin teléfono ni texto. |
+| `seguimiento_confirmacion` | Una fila por ayuda avisada: `estado` (`pendiente`, `confirmada`, `sin_respuesta`), `avisos`, `ultimo_aviso_en`, `cerrada_en`. |
+| `consultas_whatsapp` | Cada consulta: `telefono_hash`, `id_protegido` si se identificó, `resultado` (`respondida`, `no_coincide`, `datos_invalidos`), fecha. |
+| `confirmaciones` | Ya existe: la respuesta `todo` / `menos` / `nada` y el monto que dice haber recibido. |
+
+## Rutas
+
+| Ruta | Acceso | Qué hace |
+|---|---|---|
+| `POST /webhook/twilio` | Basic (`TWILIO_WEBHOOK_CLAVE`) | Mensajes entrantes: respuestas, consulta y reportes. Responde 200 de inmediato; el trabajo sigue en `waitUntil`. Idempotente por `MessageSid`. |
+| `POST /webhook/twilio/estado` | Basic | Estado de cada mensaje enviado → `notificaciones.estado`. |
+| `GET /public/whatsapp` | público | Número y enlace `wa.me` del botón «Continuar en WhatsApp» (sin datos de personas). |
+| `POST /notificaciones/ayudas/{id}` | interno | Envía (o reenvía) el aviso de una ayuda. |
+| `GET /notificaciones` | interno | Mensajes por ayuda, tipo o estado; paginado. |
+| `GET /confirmaciones/seguimiento` | interno | Ayudas avisadas por estado (`pendiente`, `confirmada`, `sin_respuesta`) con sus avisos. |
+| `POST /beneficiarios` | interno | Ya existe; además guarda el teléfono cifrado. |
+
+El portal ya muestra lo confirmado en `/public/panorama` y en la `confirmacion` del panel por ciudad; con esto se
+suma cuántos avisos se enviaron y cuántos siguen sin respuesta (agregado, k ≥ 5).
+
+## Configuración
+
+| Binding | Tipo | Valor |
+|---|---|---|
+| `TWILIO_ACCOUNT_SID` | texto | `AC…` de la cuenta (no es secreto) |
+| `TWILIO_API_KEY_SID` | secreto | el `SK…` |
+| `TWILIO_API_KEY_SECRET` | secreto | el secreto de la API Key |
+| `TWILIO_WHATSAPP_FROM` | texto | `whatsapp:+18555077533` |
+| `TWILIO_WEBHOOK_CLAVE` | secreto | clave del Basic del webhook (aleatoria) |
+| `TELEFONO_CLAVE` | secreto | clave AES-256 del teléfono (aleatoria, 32 bytes en base64) |
+| `TWILIO_PLANTILLA_PAGO`, `TWILIO_PLANTILLA_RECORDATORIO` | texto | `HX…` de las plantillas aprobadas |
+
+`bun run desplegar` ya exige que el worker tenga cada `bindings.secret()`: los nuevos entran solos al chequeo, y
+`--secretos` los sube validados (se agrega un validador que pida la cuenta a Twilio con la API Key).
+`TELEFONO_CLAVE` se trata como `HMAC_SECRET`: cambiarla deja ilegibles los teléfonos guardados.
+
+Los bindings `WHATSAPP_*` de Meta se retiran cuando Twilio quede andando.
+
+## Privacidad (Ley 1581 de 2012)
+
+- Sin consentimiento vigente no se envía nada. El teléfono se guarda cifrado y nunca sale por la API.
+- Ningún log, tabla ni bitácora guarda teléfonos, documentos ni el texto de los mensajes; sólo ids, tipos y estados.
+- La consulta sólo devuelve ayudas al teléfono registrado del beneficiario.
+- Los datos sintéticos no reciben mensajes: la demo usa números de prueba del equipo, registrados a propósito.
+
+## Pruebas
+
+- Unitarias: interpretar respuestas y botones, cifrado del teléfono, armado de la petición a Twilio (con `fetch`
+  simulado), cálculo de recordatorios y tope, autenticación del webhook.
+- HTTP (`hono batch`): webhook con y sin clave, respuesta que crea la confirmación, consulta que coincide y que no,
+  estados de mensaje, rutas internas con y sin scope.
+- Manual en producción: un número de prueba del equipo registrado con consentimiento recibe el aviso, responde y
+  aparece la confirmación.
+
+## Pendiente de decidir
+
+1. **Textos de las plantillas** y autorización para enviarlas a revisión de Meta desde la cuenta de Twilio.
+2. **Tope de recordatorios** (propuesta: 3, uno cada 24 h) y hora del cron (propuesta: 9:00 a. m.).
+3. **Consentimiento obligatorio** para avisar (propuesta: sí; en la demo se registra con `POST /consentimientos`).
+4. **Flujo de consulta**: se ajusta a la página que envía el equipo.
