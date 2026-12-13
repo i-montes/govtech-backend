@@ -85,6 +85,20 @@
       "when": 1797164789384,
       "tag": "0011_ayudas_territorio",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797167071818,
+      "tag": "0012_alertas_veridia",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797170821654,
+      "tag": "0013_divipola",
+      "breakpoints": true
     }
   ]
 }

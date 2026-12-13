@@ -78,22 +78,75 @@ const conTerritorio = (t: Territorio) => !!(t.ciudad || t.departamento)
 const territorioDe = (t: Territorio) => ({ departamento: t.departamento ?? null, ciudad: t.ciudad ?? null })
 
 /** Departamentos y municipios con contratos, para el selector de la cabecera. */
+/** Nombre de lugar comparable: sin tildes, en mayúsculas, sin signos ni espacios («Santafé De Antioquia» y
+ * «SANTA FÉ DE ANTIOQUIA» quedan iguales). */
+export const llaveLugar = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+
+/** Nombres de SECOP que no coinciden con los del DANE ni sin tildes ni espacios. Cada uno, verificado en la DIVIPOLA. */
+const ALIAS_DEPARTAMENTO: Record<string, string> = {
+  DISTRITOCAPITALDEBOGOTA: 'BOGOTADC',
+  SANANDRESPROVIDENCIAYSANTACATALINA: 'ARCHIPIELAGODESANANDRESPROVIDENCIAYSANTACATALINA'
+}
+const ALIAS_MUNICIPIO: Record<string, string> = {
+  BOGOTA: 'BOGOTADC', // 11001
+  CALI: 'SANTIAGODECALI', // 76001
+  CUCUTA: 'SANJOSEDECUCUTA', // 54001
+  PIENDAMO: 'PIENDAMOTUNIA', // 19548
+  ELESPINAL: 'ESPINAL', // 73268
+  MEDIOSANJUANANDAGOYA: 'MEDIOSANJUAN' // 27450
+}
+
+/** Código DIVIPOLA de un municipio dado por nombre, o null si no coincide con uno solo de la lista del DANE. */
+export async function buscadorDivipola(db: D1Database) {
+  const filas = await todas(db, 'SELECT codigo, cod_departamento, departamento, municipio FROM divipola')
+  const deps = new Map<string, string>()
+  const muns = new Map<string, string>()
+  for (const f of filas) {
+    const d = llaveLugar(String(f.departamento))
+    deps.set(d, String(f.cod_departamento))
+    muns.set(`${d}|${llaveLugar(String(f.municipio))}`, String(f.codigo))
+  }
+  const dep = (nombre: string) => {
+    const k = llaveLugar(nombre)
+    return ALIAS_DEPARTAMENTO[k] ?? k
+  }
+  return {
+    departamento: (nombre: string) => deps.get(dep(nombre)) ?? null,
+    municipio: (departamento: string, municipio: string) => {
+      const k = llaveLugar(municipio)
+      return muns.get(`${dep(departamento)}|${ALIAS_MUNICIPIO[k] ?? k}`) ?? null
+    }
+  }
+}
+
 export async function territorios(db: D1Database) {
-  const filas = await todas(
-    db,
-    `SELECT departamento, municipio, COUNT(*) AS contratos FROM contratos
-     WHERE departamento IS NOT NULL AND municipio IS NOT NULL AND municipio <> 'No Definido'
-     GROUP BY departamento, municipio ORDER BY departamento, contratos DESC, municipio`
-  )
-  const deps = new Map<string, { departamento: string; contratos: number; municipios: { municipio: string; contratos: number }[] }>()
+  const [filas, codigos] = await Promise.all([
+    todas(
+      db,
+      `SELECT departamento, municipio, COUNT(*) AS contratos FROM contratos
+       WHERE departamento IS NOT NULL AND municipio IS NOT NULL AND municipio <> 'No Definido'
+       GROUP BY departamento, municipio ORDER BY departamento, contratos DESC, municipio`
+    ),
+    buscadorDivipola(db)
+  ])
+  type Municipio = { municipio: string; divipola: string | null; contratos: number }
+  const deps = new Map<string, { departamento: string; cod_departamento: string | null; contratos: number; municipios: Municipio[] }>()
   for (const f of filas) {
     const d = String(f.departamento)
     let dep = deps.get(d)
-    if (!dep) deps.set(d, (dep = { departamento: d, contratos: 0, municipios: [] }))
+    if (!dep) deps.set(d, (dep = { departamento: d, cod_departamento: codigos.departamento(d), contratos: 0, municipios: [] }))
     dep.contratos += n(f.contratos)
-    dep.municipios.push({ municipio: String(f.municipio), contratos: n(f.contratos) })
+    dep.municipios.push({ municipio: String(f.municipio), divipola: codigos.municipio(d, String(f.municipio)), contratos: n(f.contratos) })
   }
-  return { departamentos: [...deps.values()].sort((a, b) => b.contratos - a.contratos) }
+  return {
+    fuente_divipola: 'DANE, DIVIPOLA (datos.gov.co gdxc-w37w)',
+    departamentos: [...deps.values()].sort((a, b) => b.contratos - a.contratos)
+  }
 }
 
 // ------------------------------------------------------------ cadena de 11 eslabones
@@ -206,12 +259,15 @@ export async function fechaCorte(db: D1Database): Promise<string | null> {
   return max === null ? null : fechaCo(max)
 }
 
+/** Alertas que cuentan para un contrato: las de sus reglas y las de Verídia (las de ayudas individuales, no). */
+const ALERTA_DE_CONTRATO = `(al.ayuda_id IS NULL OR al.alertado_por = 'veridia')`
+
 async function alertasAbiertas(db: D1Database, t: Territorio) {
   const c = dondeContratos(t)
   const filas = await todas(
     db,
     `SELECT al.severidad, COUNT(*) AS total FROM alertas al JOIN contratos c ON c.id_contrato = al.contrato_id
-     WHERE al.ayuda_id IS NULL AND al.estado = 'abierta' AND ${c.sql} GROUP BY al.severidad`,
+     WHERE ${ALERTA_DE_CONTRATO} AND al.estado = 'abierta' AND ${c.sql} GROUP BY al.severidad`,
     c.args
   )
   const por = { alta: 0, media: 0, baja: 0 } as Record<string, number>
@@ -355,7 +411,7 @@ export async function programa(db: D1Database, id: string) {
     `SELECT c.id_contrato, cp.relacion, e.nombre AS entidad, c.contratista, c.documento_contratista, c.objeto, c.tipo_contrato,
        c.valor, c.valor_pagado, c.fecha_firma, c.fecha_inicio, c.fecha_fin, c.estado, c.url_proceso, a.alcance,
        (SELECT COUNT(*) FROM documentos d WHERE d.contrato_id = c.id_contrato) AS documentos,
-       (SELECT COUNT(*) FROM alertas al WHERE al.contrato_id = c.id_contrato AND al.ayuda_id IS NULL AND al.estado = 'abierta') AS alertas_abiertas
+       (SELECT COUNT(*) FROM alertas al WHERE al.contrato_id = c.id_contrato AND ${ALERTA_DE_CONTRATO} AND al.estado = 'abierta') AS alertas_abiertas
      FROM contrato_programa cp JOIN contratos c ON c.id_contrato = cp.contrato_id
      LEFT JOIN entidades e ON e.id = c.entidad_id LEFT JOIN contrato_alcance a ON a.contrato_id = c.id_contrato
      WHERE cp.programa_id = ? ORDER BY cp.relacion IN ('ejecuta','constituye') DESC, c.valor DESC`,
@@ -525,31 +581,36 @@ export async function territorioComunas(db: D1Database, ciudad: string | undefin
   const args: Args = [demo ? 1 : 0]
   if (ciudad) args.push(ciudad)
   const donde = `a.sintetico = ? AND a.municipio IS NOT NULL ${ciudad ? 'AND upper(a.municipio) = upper(?)' : ''}`
-  const [filas, agregados] = await Promise.all([
+  const metricasSql = `COUNT(DISTINCT a.id_protegido) AS personas,
+         COUNT(DISTINCT CASE WHEN pa.unidad_beneficiaria = 'negocio' THEN a.id_protegido END) AS negocios,
+         COUNT(*) AS ayudas, COALESCE(SUM(a.monto), 0) AS monto, MAX(a.fecha) AS fecha_corte`
+  const desde = `FROM ayudas a LEFT JOIN programa_atributos pa ON pa.programa_id = a.programa_id`
+  const [filas, porMunicipio, agregados] = await Promise.all([
     todas(
       db,
-      `SELECT a.municipio, a.comuna, COUNT(DISTINCT a.id_protegido) AS personas,
-         COUNT(DISTINCT CASE WHEN pa.unidad_beneficiaria = 'negocio' THEN a.id_protegido END) AS negocios,
-         COUNT(*) AS ayudas, COALESCE(SUM(a.monto), 0) AS monto
-       FROM ayudas a LEFT JOIN programa_atributos pa ON pa.programa_id = a.programa_id
-       WHERE ${donde} AND a.es_agregada = 0 GROUP BY a.municipio, a.comuna`,
+      `SELECT a.municipio, MAX(a.divipola) AS divipola, a.comuna, ${metricasSql}
+       ${desde} WHERE ${donde} AND a.es_agregada = 0 GROUP BY a.municipio, a.comuna`,
       args
     ),
     todas(
       db,
-      `SELECT a.municipio, COALESCE(SUM(a.n_beneficiarios), 0) AS registros_de_pago, COALESCE(SUM(a.monto), 0) AS monto
+      `SELECT a.municipio, MAX(a.departamento) AS departamento, MAX(a.divipola) AS divipola, ${metricasSql}
+       ${desde} WHERE ${donde} AND a.es_agregada = 0 GROUP BY a.municipio ORDER BY a.municipio`,
+      args
+    ),
+    todas(
+      db,
+      `SELECT a.municipio, MAX(a.departamento) AS departamento, MAX(a.divipola) AS divipola,
+         COALESCE(SUM(a.n_beneficiarios), 0) AS registros_de_pago, COALESCE(SUM(a.monto), 0) AS monto, MAX(a.fecha) AS fecha_corte
        FROM ayudas a WHERE ${donde} AND a.es_agregada = 1 GROUP BY a.municipio ORDER BY a.municipio`,
       args
     )
   ])
-  filas.sort((x, y) => String(x.municipio).localeCompare(String(y.municipio), 'es') || ordenComuna(x.comuna) - ordenComuna(y.comuna))
-  const comunas = filas.map((f) => {
-    const fuera = esFuera(f.comuna)
-    const base = { municipio: String(f.municipio), comuna: fuera ? null : (f.comuna as string), fuera_de_comunas: fuera }
+  /** Personas distintas por debajo de k: la celda sale suprimida entera, sin ceros ni restas posibles. */
+  const metricas = (f: Fila) => {
     const personas = n(f.personas)
-    if (personas < K) return { ...base, suprimido: true as const }
+    if (personas < K) return { suprimido: true as const }
     return {
-      ...base,
       suprimido: false as const,
       personas,
       negocios: celda(n(f.negocios)),
@@ -557,23 +618,62 @@ export async function territorioComunas(db: D1Database, ciudad: string | undefin
       monto: n(f.monto),
       promedio_por_persona: Math.round(n(f.monto) / personas)
     }
+  }
+  filas.sort((x, y) => String(x.municipio).localeCompare(String(y.municipio), 'es') || ordenComuna(x.comuna) - ordenComuna(y.comuna))
+  const comunas = filas.map((f) => {
+    const fuera = esFuera(f.comuna)
+    return {
+      municipio: String(f.municipio),
+      divipola: (f.divipola as string | null) ?? null,
+      comuna: fuera ? null : (f.comuna as string),
+      fuera_de_comunas: fuera,
+      ...metricas(f)
+    }
   })
+  const municipios = porMunicipio.map((f) => ({
+    municipio: String(f.municipio),
+    departamento: (f.departamento as string | null) ?? null,
+    divipola: (f.divipola as string | null) ?? null,
+    fecha_corte: (f.fecha_corte as string | null) ?? null,
+    ...metricas(f)
+  }))
   const visibles = comunas.filter((c): c is Extract<typeof c, { suprimido: false }> => !c.suprimido)
   const mayor = visibles.reduce<(typeof visibles)[number] | null>((m, c) => (m === null || c.personas > m.personas ? c : m), null)
+  const fechas = [...porMunicipio, ...agregados].map((f) => f.fecha_corte).filter((f): f is string => typeof f === 'string')
   return {
     origen_datos: demo ? 'sinteticos' : 'reales',
     ciudad: ciudad ?? null,
+    fecha_corte: fechas.length ? fechas.sort().at(-1)! : null,
     agrupaciones: comunas.length,
     celdas_suprimidas: comunas.length - visibles.length,
     mayor_grupo: mayor ? { municipio: mayor.municipio, comuna: mayor.comuna, personas: mayor.personas, monto: mayor.monto } : null,
+    metricas: METRICAS_TERRITORIO,
+    municipios,
     comunas,
     agregados_publicados: agregados.map((a) => ({
       municipio: a.municipio,
+      departamento: (a.departamento as string | null) ?? null,
+      divipola: (a.divipola as string | null) ?? null,
+      fecha_corte: (a.fecha_corte as string | null) ?? null,
       registros_de_pago: n(a.registros_de_pago),
       monto: n(a.monto)
     }))
   }
 }
+
+/** Contrato de las métricas del mapa: qué mide cada una y cómo se agrega entre comunas. */
+export const METRICAS_TERRITORIO = [
+  { id: 'personas', etiqueta: 'Personas', tipo: 'conteo', unidad: 'personas distintas', agregacion: 'distintas',
+    nota: 'No se suman comunas: una persona puede tener ayudas en más de una. El total es la fila del municipio.' },
+  { id: 'negocios', etiqueta: 'Negocios', tipo: 'conteo', unidad: 'negocios distintos', agregacion: 'distintas',
+    nota: 'Igual que personas: el total es la fila del municipio.' },
+  { id: 'ayudas', etiqueta: 'Ayudas', tipo: 'conteo', unidad: 'registros de apoyo', agregacion: 'suma',
+    nota: 'Suma de comunas publicadas ≤ total del municipio: las celdas suprimidas no se publican.' },
+  { id: 'monto', etiqueta: 'Monto', tipo: 'dinero', unidad: 'COP', agregacion: 'suma',
+    nota: 'Suma de comunas publicadas ≤ total del municipio: las celdas suprimidas no se publican.' },
+  { id: 'promedio_por_persona', etiqueta: 'Promedio por persona', tipo: 'dinero', unidad: 'COP por persona',
+    agregacion: 'ninguna', nota: 'Monto / personas de la misma fila; no se promedia entre filas.' }
+] as const
 
 // ------------------------------------------------------------ 05 · beneficiarios y combinaciones
 
@@ -655,8 +755,8 @@ export async function contratos(db: D1Database, t: Territorio) {
     una(
       db,
       `SELECT COUNT(*) AS contratos, SUM(c.valor) AS valor, SUM(c.valor_pagado) AS pagado,
-         SUM(CASE WHEN EXISTS (SELECT 1 FROM alertas al WHERE al.contrato_id = c.id_contrato AND al.ayuda_id IS NULL
-           AND al.estado NOT IN ('resuelta', 'descartada')) THEN 1 ELSE 0 END) AS con_alertas
+         SUM(CASE WHEN EXISTS (SELECT 1 FROM alertas al WHERE al.contrato_id = c.id_contrato
+           AND ${ALERTA_DE_CONTRATO} AND al.estado NOT IN ('resuelta', 'descartada')) THEN 1 ELSE 0 END) AS con_alertas
        FROM contratos c WHERE ${c.sql}`,
       c.args
     ),
@@ -695,6 +795,162 @@ export async function contratos(db: D1Database, t: Territorio) {
   }
 }
 
+/** Filtros de la lista de contratos individuales. */
+export type FiltrosContratos = Territorio & {
+  alcance?: string
+  programa?: string
+  conAlertas?: boolean
+  pagina: number
+  porPagina: number
+}
+
+const COLS_CONTRATO = `c.id_contrato, e.nombre AS entidad, c.contratista, c.documento_contratista, c.objeto, c.tipo_contrato,
+  c.modalidad, c.valor, c.valor_pagado, c.fecha_firma, c.fecha_inicio, c.fecha_fin, c.estado, c.municipio, c.departamento,
+  c.url_proceso, COALESCE(ca.alcance, 'sin_clasificar') AS alcance,
+  (SELECT group_concat(cp.programa_id, ';') FROM contrato_programa cp WHERE cp.contrato_id = c.id_contrato) AS programas,
+  (SELECT COUNT(*) FROM alertas al WHERE al.contrato_id = c.id_contrato AND ${ALERTA_DE_CONTRATO}
+     AND al.estado NOT IN ('resuelta', 'descartada')) AS alertas_abiertas`
+const FROM_CONTRATO = `FROM contratos c LEFT JOIN entidades e ON e.id = c.entidad_id
+  LEFT JOIN contrato_alcance ca ON ca.contrato_id = c.id_contrato`
+
+const filaContrato = (c: Fila) => ({
+  id_contrato: String(c.id_contrato),
+  entidad: c.entidad,
+  // persona natural: ni nombre ni documento (Ley 1581); empresa: el nombre
+  contratista:
+    contratistaPublico(c.contratista, c.documento_contratista) ??
+    (typeof c.documento_contratista === 'string' && esCedula(c.documento_contratista) ? 'Persona natural' : null),
+  objeto: c.objeto,
+  tipo_contrato: c.tipo_contrato,
+  modalidad: c.modalidad,
+  valor: num(c.valor),
+  valor_pagado: num(c.valor_pagado),
+  fecha_firma: c.fecha_firma,
+  fecha_inicio: c.fecha_inicio,
+  fecha_fin: c.fecha_fin,
+  estado: c.estado,
+  municipio: c.municipio,
+  departamento: c.departamento,
+  alcance: c.alcance,
+  programas: c.programas ? String(c.programas).split(';') : [],
+  alertas_abiertas: n(c.alertas_abiertas),
+  url_secop: c.url_proceso
+})
+
+/** Contratos uno por uno, paginados: los de apoyos primero y, dentro, los de mayor valor. */
+export async function listaContratos(db: D1Database, f: FiltrosContratos) {
+  const c = dondeContratos(f)
+  const w = [c.sql]
+  const args: Args = [...c.args]
+  if (f.alcance) (w.push(`COALESCE(ca.alcance, 'sin_clasificar') = ?`), args.push(f.alcance))
+  if (f.programa) (w.push('EXISTS (SELECT 1 FROM contrato_programa cp WHERE cp.contrato_id = c.id_contrato AND cp.programa_id = ?)'), args.push(f.programa))
+  if (f.conAlertas) {
+    w.push(`EXISTS (SELECT 1 FROM alertas al WHERE al.contrato_id = c.id_contrato AND ${ALERTA_DE_CONTRATO}
+      AND al.estado NOT IN ('resuelta', 'descartada'))`)
+  }
+  const donde = `${FROM_CONTRATO} WHERE ${w.join(' AND ')}`
+  const [total, filas] = await Promise.all([
+    una(db, `SELECT COUNT(*) AS n ${donde}`, args),
+    todas(
+      db,
+      `SELECT ${COLS_CONTRATO} ${donde}
+       ORDER BY COALESCE(ca.alcance, 'sin_clasificar') = 'no_entrega_apoyos', c.valor DESC, c.id_contrato
+       LIMIT ? OFFSET ?`,
+      [...args, f.porPagina, (f.pagina - 1) * f.porPagina]
+    )
+  ])
+  return {
+    territorio: territorioDe(f),
+    pagina: f.pagina,
+    por_pagina: f.porPagina,
+    total: n(total?.n),
+    datos: filas.map(filaContrato)
+  }
+}
+
+/**
+ * Un contrato con sus alertas (las de sus reglas y las de Verídia, con su fuente). El `detalle` interno nunca sale;
+ * título y descripción sólo si la alerta está publicada. null si no existe.
+ */
+export async function detalleContrato(db: D1Database, id: string) {
+  const c = await una(db, `SELECT ${COLS_CONTRATO} ${FROM_CONTRATO} WHERE c.id_contrato = ?`, [id])
+  if (!c) return null
+  const alertas = await todas(
+    db,
+    `SELECT al.tipo, al.severidad, al.estado, substr(al.creada, 1, 10) AS fecha, al.referencia_publica AS referencia,
+       CASE WHEN al.referencia_publica IS NOT NULL THEN al.titulo END AS titulo,
+       CASE WHEN al.referencia_publica IS NOT NULL AND al.detalle_disponible = 1 THEN al.descripcion_publica END AS descripcion_publica,
+       al.alertado_por, al.fuente_nombre, al.fuente_url, al.fuente_fecha
+     FROM alertas al WHERE al.contrato_id = ? AND ${ALERTA_DE_CONTRATO} ORDER BY al.creada DESC, al.id DESC`,
+    [id]
+  )
+  return { ...filaContrato(c), alertas }
+}
+
+/**
+ * Lo que Verídia encontró en fuentes oficiales, junto a nuestra cifra de la misma ciudad. Regla fija para la nuestra:
+ * el agregado que reportó la entidad u operador y, si un programa no tiene, la suma de los registros individuales
+ * (personas distintas, k ≥ 5). Sin `demo` sólo lo real; con `demo=1` sólo los registros sintéticos.
+ */
+export async function cifrasOficiales(db: D1Database, ciudad: string | undefined, demo: boolean) {
+  const w = ciudad ? 'WHERE upper(o.municipio) = upper(?)' : ''
+  const args: Args = ciudad ? [ciudad] : []
+  const enCiudad = ciudad ? 'AND upper(a.municipio) = upper(?)' : ''
+  const [oficiales, agregadas, individuales] = await Promise.all([
+    todas(
+      db,
+      `SELECT o.municipio, o.divipola, o.programa_id, o.programa_nombre AS programa, o.indicador, o.valor, o.fecha_dato,
+         o.fuente_nombre, o.fuente_url, o.cita, o.revisada_en FROM cifras_oficiales o ${w}
+       ORDER BY o.municipio, o.programa_nombre, o.indicador`,
+      args
+    ),
+    demo
+      ? Promise.resolve([] as Fila[])
+      : todas(
+          db,
+          `SELECT a.municipio, a.divipola, a.programa_id, COALESCE(p.nombre, c.objeto) AS descripcion, a.n_beneficiarios AS beneficiarios,
+             a.monto, a.fecha, f.nombre AS fuente, f.url AS fuente_url
+           FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id LEFT JOIN fuentes f ON f.id = a.fuente_id
+           LEFT JOIN contratos c ON c.id_contrato = substr(a.id, 5) AND a.id LIKE 'inf\\_%' ESCAPE '\\'
+           WHERE a.sintetico = 0 AND a.es_agregada = 1 ${enCiudad}
+           ORDER BY a.municipio, a.id`,
+          args
+        ),
+    todas(
+      db,
+      `SELECT a.municipio, a.divipola, a.programa_id, p.nombre AS descripcion, COUNT(DISTINCT a.id_protegido) AS beneficiarios,
+         SUM(a.monto) AS monto, MAX(a.fecha) AS fecha
+       FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
+       WHERE a.sintetico = ? AND a.es_agregada = 0 AND a.id_protegido IS NOT NULL ${enCiudad}
+         AND NOT EXISTS (SELECT 1 FROM ayudas g WHERE g.sintetico = a.sintetico AND g.es_agregada = 1
+           AND g.municipio = a.municipio AND g.programa_id IS a.programa_id)
+       GROUP BY a.municipio, a.divipola, a.programa_id HAVING COUNT(DISTINCT a.id_protegido) >= ${K}
+       ORDER BY a.municipio, beneficiarios DESC`,
+      [demo ? 1 : 0, ...args]
+    )
+  ])
+  return {
+    origen_datos: demo ? 'sinteticos' : 'reales',
+    ciudad: ciudad ?? null,
+    oficiales: oficiales.map((o) => ({ ...o, valor: num(o.valor) })),
+    reportadas: [
+      ...agregadas.map((r) => ({ ...r, origen: 'agregado', unidad: unidadAgregado(r.fuente), beneficiarios: num(r.beneficiarios), monto: num(r.monto) })),
+      ...individuales.map((r) => ({
+        ...r,
+        origen: 'registros_individuales',
+        unidad: 'personas',
+        fuente: demo ? 'Registros individuales de Verídia (sintéticos, demo)' : 'Registros individuales de Verídia',
+        fuente_url: null,
+        beneficiarios: num(r.beneficiarios),
+        monto: num(r.monto)
+      }))
+    ]
+  }
+}
+
+/** El tablero de Cali cuenta registros de pago (un hogar recibe varios giros); los informes, beneficiarios. */
+const unidadAgregado = (fuente: Valor) => (/tablero/i.test(String(fuente ?? '')) ? 'registros_de_pago' : 'beneficiarios')
+
 // ------------------------------------------------------------ 07 · ruta del dinero
 
 export const ETAPAS_DINERO = [
@@ -718,6 +974,139 @@ const COLUMNA_ETAPA: Record<string, string> = {
 
 /** La asignación de Hacienda se comparte entre líneas (un mismo rubro): sumarla entre programas la duplicaría. */
 const NO_SUMABLE = new Set(['asignado'])
+
+/** Documentos de SECOP que acreditan cada etapa. Los de la persona del contratista (cédula, idoneidad, ARL,
+ * seguridad social) no se enlazan nunca. */
+const DOCUMENTO_ETAPA: Record<string, { etapa: string; titulo: string }> = {
+  cdp: { etapa: 'asignado', titulo: 'Certificado de disponibilidad presupuestal' },
+  registro_presupuestal: { etapa: 'asignado', titulo: 'Registro presupuestal' },
+  ficha_proyecto: { etapa: 'asignado', titulo: 'Ficha del proyecto de inversión' },
+  contrato: { etapa: 'contratado', titulo: 'Contrato' },
+  acta_inicio: { etapa: 'contratado', titulo: 'Acta de inicio' },
+  cuenta_cobro: { etapa: 'pagado', titulo: 'Cuenta de cobro' },
+  orden_pago: { etapa: 'pagado', titulo: 'Orden de pago' },
+  informe_supervision: { etapa: 'recibido', titulo: 'Informe de supervisión' },
+  informe_tecnico: { etapa: 'recibido', titulo: 'Informe técnico' },
+  informe_contratista: { etapa: 'recibido', titulo: 'Informe del contratista' },
+  acta_cierre: { etapa: 'recibido', titulo: 'Acta de cierre' }
+}
+/** Actos que asignan (los dudosos, los que citan otra norma y los que solo describen el procedimiento, no). */
+const ACTOS_QUE_ASIGNAN: Record<string, string> = {
+  aprueba_linea: 'Acto que aprueba la línea',
+  asigna_a_beneficiarios: 'Acto que asigna a los beneficiarios'
+}
+const MAX_EVIDENCIAS = 10
+
+export type Evidencia = {
+  tipo: 'documento_secop' | 'proceso_secop' | 'acto' | 'proyecto' | 'fuente'
+  titulo: string
+  url: string
+  fecha: string | null
+  fecha_tipo: 'carga' | 'firma' | 'acto' | 'factura' | 'corte' | 'dato' | null
+  contrato_id: string | null
+  nota?: string
+}
+
+const fechaIso = (v: Valor) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null)
+
+/** Documentos publicados que acreditan cada etapa de un programa, con enlace y fecha. Solo lo que existe:
+ * una etapa sin documentos queda con `evidencia_publicada = false`. */
+export async function evidenciasPrograma(db: D1Database, programaId: string) {
+  const cs = `WITH cs AS (SELECT id_contrato AS id FROM contratos WHERE programa_id = ?1
+    UNION SELECT contrato_id FROM contrato_programa WHERE programa_id = ?1 AND relacion IN ('ejecuta','constituye'))`
+  const [prog, contratosP, docs, actos, proyecto, hacienda, giros, ayudasP] = await Promise.all([
+    una(db, `SELECT p.url_referencia, f.nombre AS fuente, f.fecha_corte FROM programas p LEFT JOIN fuentes f ON f.id = p.fuente_id WHERE p.id = ?1`, [programaId]),
+    todas(db, `${cs} SELECT c.id_contrato, c.url_proceso, c.fecha_firma, c.documento_contratista,
+        (SELECT COUNT(*) FROM pagos g WHERE g.contrato_id = c.id_contrato) AS facturas,
+        (SELECT MAX(fecha_factura) FROM pagos g WHERE g.contrato_id = c.id_contrato) AS ultima_factura
+      FROM contratos c JOIN cs ON cs.id = c.id_contrato`, [programaId]),
+    todas(db, `${cs} SELECT d.contrato_id, d.categoria, d.url, d.fecha_carga FROM documentos d JOIN cs ON cs.id = d.contrato_id
+      WHERE d.url IS NOT NULL AND d.categoria IN (${Object.keys(DOCUMENTO_ETAPA).map((k) => `'${k}'`).join(',')})`, [programaId]),
+    todas(db, `SELECT a.acto, a.tipo, a.contrato_id, a.fecha_acto, d.url, d.fecha_carga FROM actos_asignacion a
+      JOIN documentos d ON d.id_documento = a.documento_id
+      WHERE a.programa_id = ?1 AND a.tipo IN (${Object.keys(ACTOS_QUE_ASIGNAN).map((k) => `'${k}'`).join(',')}) AND d.url IS NOT NULL`, [programaId]),
+    todas(db, `SELECT p.bpin, p.nombre, p.mi_url FROM programa_seguimiento s JOIN proyectos p ON p.bpin = s.bpin
+      WHERE s.programa_id = ?1 AND p.mi_url IS NOT NULL`, [programaId]),
+    todas(db, `SELECT DISTINCT f.nombre, f.url, f.fecha_corte FROM programa_seguimiento s
+      JOIN presupuesto_hacienda h ON h.bpin = s.bpin JOIN fuentes f ON f.id = h.fuente_id
+      WHERE s.programa_id = ?1 AND s.hacienda_asignado IS NOT NULL AND f.url IS NOT NULL`, [programaId]),
+    todas(db, `SELECT DISTINCT f.nombre, f.url, f.fecha_corte FROM programa_seguimiento s
+      JOIN flujos fl ON fl.etapa = 'girado' AND fl.evidencia_tipo = 'fuente' JOIN fuentes f ON f.id = fl.evidencia_id
+      WHERE s.programa_id = ?1 AND s.girado_nacion IS NOT NULL AND f.url IS NOT NULL`, [programaId]),
+    todas(db, `${cs} SELECT f.nombre, f.url, MAX(a.fecha) AS fecha, NULL AS contrato_id FROM ayudas a JOIN fuentes f ON f.id = a.fuente_id
+        WHERE a.programa_id = ?1 AND a.sintetico = 0 AND a.es_agregada = 1 AND f.url IS NOT NULL GROUP BY f.id
+      UNION ALL SELECT 'Informe del operador con las entregas', d.url, a.fecha, d.contrato_id FROM ayudas a
+        JOIN cs ON a.id = 'inf_' || cs.id JOIN documentos d ON d.id_documento = a.referencia_origen
+        WHERE a.sintetico = 0 AND d.url IS NOT NULL`, [programaId])
+  ])
+
+  // Contratos de personas naturales: ni su proceso ni sus documentos se enlazan.
+  const publicos = new Map(
+    contratosP
+      .filter((c) => !(typeof c.documento_contratista === 'string' && esCedula(c.documento_contratista)))
+      .map((c) => [String(c.id_contrato), c])
+  )
+  const porEtapa = new Map<string, Evidencia[]>(ETAPAS_DINERO.map((e) => [e.etapa, []]))
+  const poner = (etapa: string, e: Evidencia) => porEtapa.get(etapa)!.push(e)
+  const fuente = (etapa: string, f: Fila, fechaTipo: Evidencia['fecha_tipo']) => {
+    const fecha = fechaIso(f.fecha ?? f.fecha_corte)
+    const corte = typeof f.fecha_corte === 'string' && !fecha ? f.fecha_corte : undefined
+    poner(etapa, {
+      tipo: 'fuente', titulo: String(f.nombre), url: String(f.url), fecha, fecha_tipo: fecha ? fechaTipo : null,
+      contrato_id: (f.contrato_id as string | null) ?? null, ...(corte ? { nota: `Corte: ${corte}` } : {})
+    })
+  }
+
+  if (typeof prog?.url_referencia === 'string') {
+    const fecha = fechaIso(prog.fecha_corte)
+    poner('planeado', { tipo: 'fuente', titulo: 'Anuncio o ficha del programa', url: prog.url_referencia, fecha, fecha_tipo: fecha ? 'corte' : null, contrato_id: null })
+  }
+  for (const a of actos) {
+    if (a.contrato_id && !publicos.has(String(a.contrato_id))) continue
+    const fa = fechaIso(a.fecha_acto)
+    poner('asignado', {
+      tipo: 'acto', titulo: `${ACTOS_QUE_ASIGNAN[String(a.tipo)]}: ${String(a.acto).slice(0, 120)}`, url: String(a.url),
+      fecha: fa ?? fechaIso(a.fecha_carga), fecha_tipo: fa ? 'acto' : fechaIso(a.fecha_carga) ? 'carga' : null,
+      contrato_id: (a.contrato_id as string | null) ?? null
+    })
+  }
+  for (const p of proyecto)
+    poner('asignado', { tipo: 'proyecto', titulo: `Proyecto de inversión BPIN ${p.bpin} (MapaInversiones)`, url: String(p.mi_url), fecha: null, fecha_tipo: null, contrato_id: null })
+  for (const h of hacienda) fuente('asignado', h, 'corte')
+  for (const g of giros) fuente('girado', g, 'corte')
+  for (const c of publicos.values()) {
+    if (typeof c.url_proceso !== 'string') continue
+    poner('contratado', {
+      tipo: 'proceso_secop', titulo: `Proceso ${c.id_contrato} en SECOP`, url: c.url_proceso,
+      fecha: fechaIso(c.fecha_firma), fecha_tipo: fechaIso(c.fecha_firma) ? 'firma' : null, contrato_id: String(c.id_contrato)
+    })
+    if (n(c.facturas) > 0)
+      poner('pagado', {
+        tipo: 'proceso_secop', titulo: `${n(c.facturas)} factura(s) del contrato ${c.id_contrato} en SECOP`, url: c.url_proceso,
+        fecha: fechaIso(c.ultima_factura), fecha_tipo: fechaIso(c.ultima_factura) ? 'factura' : null, contrato_id: String(c.id_contrato)
+      })
+  }
+  for (const d of docs) {
+    if (!publicos.has(String(d.contrato_id))) continue
+    const m = DOCUMENTO_ETAPA[String(d.categoria)]!
+    poner(m.etapa, {
+      tipo: 'documento_secop', titulo: m.titulo, url: String(d.url), fecha: fechaIso(d.fecha_carga),
+      fecha_tipo: fechaIso(d.fecha_carga) ? 'carga' : null, contrato_id: String(d.contrato_id)
+    })
+  }
+  for (const a of ayudasP) {
+    if (a.contrato_id && !publicos.has(String(a.contrato_id))) continue
+    fuente('recibido', a, 'dato')
+  }
+
+  const resultado: Record<string, { evidencia_publicada: boolean; evidencias_total: number; evidencias: Evidencia[] }> = {}
+  for (const [etapa, lista] of porEtapa) {
+    const unicas = [...new Map(lista.map((e) => [`${e.tipo}|${e.url}`, e])).values()]
+    unicas.sort((a, b) => (b.fecha ?? '').localeCompare(a.fecha ?? ''))
+    resultado[etapa] = { evidencia_publicada: unicas.length > 0, evidencias_total: unicas.length, evidencias: unicas.slice(0, MAX_EVIDENCIAS) }
+  }
+  return resultado
+}
 
 export async function rutaDelDinero(db: D1Database, t: Territorio, programaId?: string) {
   const flujos = await todas(
@@ -748,6 +1137,7 @@ export async function rutaDelDinero(db: D1Database, t: Territorio, programaId?: 
       [programaId]
     )
     if (!r) return null
+    const evidencias = await evidenciasPrograma(db, programaId)
     const estados = partirCadena(r.que_se_puede_seguir as string | null)
     const faltas = partirFalta(r.falta as string | null)
     return {
@@ -759,6 +1149,7 @@ export async function rutaDelDinero(db: D1Database, t: Territorio, programaId?: 
         titulo: e.titulo,
         descripcion: e.descripcion,
         evidencia_esperada: e.evidencia_esperada,
+        ...evidencias[e.etapa]!,
         monto: num(r[e.etapa]),
         ...(e.etapa === 'asignado' ? { comprometido: num(r.hacienda_comprometido) } : {}),
         ...(e.etapa === 'pagado' ? { pagado_hacienda: num(r.hacienda_pagado) } : {}),

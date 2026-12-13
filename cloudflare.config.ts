@@ -53,6 +53,8 @@ export default defineConfig(({ mode }) => {
       // Llave de TypeSafe (Jev) para clasificar contratos nuevos. Vacía: los contratos quedan `dudoso` y los
       // clasifica el pipeline histórico.
       TYPESAFE_API_KEY: bindings.secret(),
+      // Llave de Claude para el agente Verídia (contrasta cifras con fuentes oficiales). Vacía: la tarea no corre.
+      ANTHROPIC_API_KEY: bindings.secret(),
       // WhatsApp por Twilio (docs/superpowers/specs/2026-12-13-whatsapp-twilio-design.md). Sin API Key no se envía
       // nada: los avisos quedan como SIMULADO-… (local y pruebas).
       TWILIO_ACCOUNT_SID: bindings.secret(),

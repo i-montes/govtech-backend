@@ -34,6 +34,7 @@ import { procesarAvisos } from './services/avisos.ts'
 import { autorizado } from './services/whatsapp-twilio.ts'
 import { correrSeguimiento } from './workers/seguimiento.ts'
 import { purgarContadoresVencidos } from './db/operador.ts'
+import { publicarAlertasDemo } from './services/alertas-demo.ts'
 import { asegurarDemo } from './services/demo-operador.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
@@ -122,8 +123,10 @@ const CRON_AVISOS = '*/15 * * * *'
 
 /**
  * Dos crons diarios:
- * - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (contratos, documentos y facturas de SECOP);
- * - 05:05 UTC (00:05 de Colombia): deja lista la jornada de ejemplo de hoy y borra los contadores de solicitud
+ * - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (contratos, documentos y facturas de SECOP) y, al
+ *   final, el agente Verídia (contrasta con fuentes oficiales; cada ciudad a lo sumo una vez por semana);
+ * - 05:05 UTC (00:05 de Colombia): deja lista la jornada de ejemplo de hoy, publica las alertas de la demo
+ *   (sólo ayudas sintéticas) y borra los contadores de solicitud
  *   vencidos (en KV los borraba el TTL; en D1 hay que hacerlo).
  */
 function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
@@ -137,7 +140,7 @@ function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionCont
   }
   if (controller.cron === CRON_SEGUIMIENTO) {
     ctx.waitUntil(
-      correrSeguimiento(env, ['contratos', 'documentos', 'facturas'], { limite: LIMITE_DIARIO })
+      correrSeguimiento(env, ['contratos', 'documentos', 'facturas', 'veridia'], { limite: LIMITE_DIARIO })
         .then(() => undefined)
         .catch((err) => console.error('cron seguimiento', resumenError(err)))
     )
@@ -146,6 +149,7 @@ function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionCont
   const ahoraMs = Date.now()
   ctx.waitUntil(
     asegurarDemo(env, ahoraMs)
+      .then(() => publicarAlertasDemo(env.DB))
       .then(() => undefined)
       .catch((err) => console.error('cron demo', resumenError(err)))
   )

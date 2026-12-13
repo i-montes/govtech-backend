@@ -300,13 +300,17 @@ const AlertaPublica = z
     fecha: z.string().nullable(),
     estado_entrega: z.enum(['autorizada', 'con_alerta', 'bloqueada']).nullable(),
     titulo: z.string().nullable(),
-    detalle_disponible: z.number()
+    detalle_disponible: z.number(),
+    alertado_por: z.string().nullable().openapi({ description: '`veridia` si la levantó el agente que contrasta con fuentes oficiales; null si es de una regla.' }),
+    fuente_nombre: z.string().nullable(),
+    fuente_url: z.string().nullable(),
+    fuente_fecha: z.string().nullable()
   })
   .openapi('AlertaPublica')
 publicoPath(
   '/public/alertas/buscar',
   'Buscador de alertas públicas',
-  'Sólo alertas que la entidad publicó (`PATCH /alertas/{id}` con `publicar: true`); nunca el detalle interno ni la ayuda o la persona.',
+  'Alertas publicadas: las que la entidad publicó (`PATCH /alertas/{id}` con `publicar: true`), las del agente Verídia (reales, sobre cifras agregadas) y, con `demo=1`, las de confirmaciones sintéticas. Nunca el detalle interno ni la ayuda o la persona.',
   {
     referencia: z.string().regex(/^REC-\d{1,10}$/).optional().openapi({ param: { description: 'Referencia pública.' }, example: 'REC-0248' }),
     ciudad: q.ciudad,

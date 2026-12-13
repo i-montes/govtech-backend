@@ -23,6 +23,8 @@ import {
   type Vinculo
 } from '../services/seguimiento/contratos.ts'
 import { clasificarNombre, ETAPAS_EJECUCION } from '../services/seguimiento/documentos.ts'
+import { publicarAlertasDemo } from '../services/alertas-demo.ts'
+import { clienteAnthropic, correrVeridia, type ClienteClaude } from '../services/veridia.ts'
 import {
   DS,
   enLista,
@@ -37,7 +39,7 @@ import {
 export const JEV_URL = 'https://api.typesafe.ai/v1/systemone'
 export const JEV_MODELO = 'jev-latest'
 
-type Opciones = { fetcher?: typeof fetch; ahora?: () => string; limite?: number; maxJev?: number }
+type Opciones = { fetcher?: typeof fetch; ahora?: () => string; limite?: number; maxJev?: number; claude?: ClienteClaude; forzar?: boolean }
 
 export type Resultado = { tarea: string; nuevos: number; actualizados: number; errores: number; detalle: string[] }
 
@@ -498,10 +500,27 @@ export async function sincronizarFacturas(env: Env, o: Opciones = {}): Promise<R
   return r
 }
 
+/** Agente Verídia: contrasta lo reportado con fuentes oficiales (va después de contratos, documentos y facturas). */
+async function revisarFuentes(env: Env, o: Opciones): Promise<Resultado> {
+  if (!env.ANTHROPIC_API_KEY) {
+    return { tarea: 'veridia', nuevos: 0, actualizados: 0, errores: 0, detalle: ['Sin ANTHROPIC_API_KEY: no se revisó nada'] }
+  }
+  const r = await correrVeridia(env.DB, o.claude ?? clienteAnthropic(env.ANTHROPIC_API_KEY), { forzar: o.forzar })
+  return { tarea: 'veridia', nuevos: r.nuevas, actualizados: r.actualizadas, errores: r.errores, detalle: [`${r.cifras} cifras oficiales`, ...r.detalle] }
+}
+
+/** Alertas públicas de la demo (sólo ayudas sintéticas; R11 sigue para las reales). */
+async function alertasDemo(env: Env): Promise<Resultado> {
+  const r = await publicarAlertasDemo(env.DB)
+  return { tarea: 'alertas_demo', nuevos: r.nuevas, actualizados: r.publicadas, errores: 0, detalle: [] }
+}
+
 export const TAREAS = {
   contratos: sincronizarContratos,
   documentos: sincronizarDocumentos,
-  facturas: sincronizarFacturas
+  facturas: sincronizarFacturas,
+  veridia: revisarFuentes,
+  alertas_demo: alertasDemo
 } as const
 export type Tarea = keyof typeof TAREAS
 
