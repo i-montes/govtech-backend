@@ -84,3 +84,17 @@ Migración 0012: `alertas` + `alertado_por`, `fuente_nombre`, `fuente_url`, `fue
 Unitarias del contraste, de la lectura de la respuesta del agente (cliente simulado), de las alertas de la
 demo y de las rutas nuevas; pruebas HTTP de las rutas nuevas; una corrida real del agente contra el API con
 la llave del `.env` (sin imprimirla).
+
+## Pedidos del front 2 (`docs/transparency-backend.md`)
+
+- **DIVIPOLA en `territorios`:** tabla `divipola` con la lista oficial del DANE (datos.gov.co `gdxc-w37w`, 1.122 filas), creada y llenada en la migración 0013.
+  - El nombre de SECOP se compara sin tildes, mayúsculas ni espacios, con alias solo para nombres verificados.
+  - Si no coincide, `null`.
+- **`territorio`:**
+  - `fecha_corte` propia y `municipios` (total por municipio, k ≥ 5);
+  - `divipola` en cada fila;
+  - `metricas`: qué mide cada cifra y cómo se agrega.
+- **`ruta-del-dinero?programa=`:** cada etapa con `evidencia_publicada`, `evidencias_total` y hasta 10 `evidencias` (URL, fecha y tipo de fecha).
+  - Salen de documentos de SECOP por categoría, actos de asignación, el proyecto BPIN, las fuentes de Hacienda y del giro, y las fuentes de las entregas.
+  - Nunca se enlazan contratos de personas naturales ni documentos personales.
+- **Comunas de Pereira y Manizales:** no es del backend (faltan geometrías verificadas). Los códigos de comuna ya son numéricos y sin ceros.

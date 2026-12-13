@@ -4,6 +4,7 @@ import { errorHandler } from '../../src/lib/errors.ts'
 import { transparencia } from '../../src/routes/transparencia.ts'
 import {
   beneficiarios,
+  buscadorDivipola,
   celda,
   contarCadena,
   contratistaPublico,
@@ -11,6 +12,7 @@ import {
   control,
   dondeProgramas,
   esCali,
+  evidenciasPrograma,
   fuentes,
   partirCadena,
   partirFalta,
@@ -231,13 +233,23 @@ describe('consultas sobre las migraciones (node:sqlite)', () => {
     expect(demo.origen_datos).toBe('sinteticos')
     expect(demo.agrupaciones).toBe(3)
     expect(demo.celdas_suprimidas).toBe(2)
-    expect(demo.comunas[0]).toEqual({ municipio: 'Cali', comuna: null, fuera_de_comunas: true, suprimido: true })
+    expect(demo.comunas[0]).toEqual({ municipio: 'Cali', divipola: null, comuna: null, fuera_de_comunas: true, suprimido: true })
     expect(demo.comunas[1]).toMatchObject({ comuna: '1', suprimido: false, personas: 6, negocios: 5, ayudas: 11 })
-    expect(demo.comunas[2]).toEqual({ municipio: 'Cali', comuna: '2', fuera_de_comunas: false, suprimido: true })
+    expect(demo.comunas[2]).toEqual({ municipio: 'Cali', divipola: null, comuna: '2', fuera_de_comunas: false, suprimido: true })
     expect(demo.mayor_grupo).toMatchObject({ comuna: '1', personas: 6 })
+    // corte propio, total del municipio (personas distintas, no suma de comunas) y el contrato de métricas del mapa
+    expect(demo.fecha_corte).toBe('2026-10-01')
+    expect(demo.municipios).toHaveLength(1)
+    expect(demo.municipios[0]).toMatchObject({ municipio: 'Cali', fecha_corte: '2026-10-01', suprimido: false })
+    expect(demo.metricas.map((m) => [m.id, m.agregacion])).toEqual([
+      ['personas', 'distintas'], ['negocios', 'distintas'], ['ayudas', 'suma'], ['monto', 'suma'], ['promedio_por_persona', 'ninguna']
+    ])
     const real = await territorioComunas(DB, 'Cali', false)
     expect(real.comunas).toEqual([])
-    expect(real.agregados_publicados).toEqual([{ municipio: 'Cali', registros_de_pago: 37, monto: 900 }])
+    expect(real.municipios).toEqual([])
+    expect(real.agregados_publicados).toEqual([
+      { municipio: 'Cali', departamento: null, divipola: null, fecha_corte: null, registros_de_pago: 37, monto: 900 }
+    ])
     expect(JSON.stringify(demo)).not.toMatch(/"a[1-5]"|b1|c1|id_protegido/)
   })
 
@@ -356,5 +368,57 @@ describe('OpenAPI del observatorio', () => {
     const nombres = (p: string) => doc.paths[p]!.get!.parameters!.map((x) => x.name)
     expect(nombres('/public/transparencia/ruta-del-dinero')).toEqual(expect.arrayContaining(['departamento', 'ciudad', 'programa']))
     expect(nombres('/public/transparencia/programas/{id}')).toContain('id')
+  })
+})
+
+describe('DIVIPOLA del DANE y documentos que acreditan cada etapa', () => {
+  let DB: D1Database
+
+  beforeAll(() => {
+    const db = nuevaBase()
+    db.exec(`
+      INSERT INTO entidades (id, nombre, tipo, municipio, departamento) VALUES ('ent', 'Alcaldía', 'alcaldia', 'Cali', 'Valle del Cauca');
+      INSERT INTO programas (id, nombre, entidad_id, url_referencia) VALUES ('p', 'Arriendo', 'ent', 'https://www.cali.gov.co/arriendo');
+      INSERT INTO contratos (id_contrato, entidad_id, contratista, documento_contratista, valor, url_proceso, fecha_firma, origen) VALUES
+        ('E1', 'ent', 'Operador SAS', '900123456', 100, 'https://community.secop.gov.co/E1', '2026-09-01', 'secop'),
+        ('N1', 'ent', 'Juana Pérez', '1234567', 50, 'https://community.secop.gov.co/N1', '2026-09-02', 'secop');
+      INSERT INTO contrato_programa (contrato_id, programa_id, relacion) VALUES ('E1', 'p', 'ejecuta'), ('N1', 'p', 'ejecuta');
+      INSERT INTO pagos (contrato_id, id_pago, fecha_factura, valor_total) VALUES ('E1', 'f1', '2026-10-20', 10), ('N1', 'f2', '2026-10-21', 5);
+      INSERT INTO documentos (id_documento, contrato_id, categoria, url, fecha_carga) VALUES
+        ('x1', 'E1', 'cuenta_cobro', 'https://community.secop.gov.co/x1', '2026-10-05'),
+        ('x2', 'E1', 'idoneidad', 'https://community.secop.gov.co/x2', '2026-09-01'),
+        ('x3', 'E1', 'informe_supervision', 'https://community.secop.gov.co/x3', '2026-11-01'),
+        ('x4', 'N1', 'informe_supervision', 'https://community.secop.gov.co/x4', '2026-11-02');
+    `)
+    DB = d1Drizzle(db).DB
+  })
+
+  it('da el código por nombre, con los alias verificados, y null si no coincide', async () => {
+    const b = await buscadorDivipola(DB)
+    expect(b.municipio('Valle del Cauca', 'Cali')).toBe('76001')
+    expect(b.municipio('Norte de Santander', 'Cúcuta')).toBe('54001')
+    expect(b.municipio('Distrito Capital de Bogotá', 'Bogotá')).toBe('11001')
+    expect(b.municipio('Bogotá D.C.', 'Bogotá D.C.')).toBe('11001')
+    expect(b.municipio('Antioquia', 'Santafé De Antioquia')).toBe('05042')
+    expect(b.municipio('Quindío', 'Armenia')).toBe('63001')
+    expect(b.municipio('Antioquia', 'Armenia')).toBe('05059')
+    expect(b.municipio('Valle del Cauca', 'No existe')).toBeNull()
+    expect(b.departamento('Quindío')).toBe('63')
+  })
+
+  it('enlaza sólo lo publicado, con fecha; nunca contratos de personas naturales ni documentos personales', async () => {
+    const ev = await evidenciasPrograma(DB, 'p')
+    expect(ev.planeado).toMatchObject({ evidencia_publicada: true, evidencias_total: 1 })
+    expect(ev.contratado!.evidencias).toEqual([
+      { tipo: 'proceso_secop', titulo: 'Proceso E1 en SECOP', url: 'https://community.secop.gov.co/E1', fecha: '2026-09-01', fecha_tipo: 'firma', contrato_id: 'E1' }
+    ])
+    expect(ev.pagado!.evidencias.map((e) => [e.titulo, e.fecha, e.fecha_tipo])).toEqual([
+      ['1 factura(s) del contrato E1 en SECOP', '2026-10-20', 'factura'],
+      ['Cuenta de cobro', '2026-10-05', 'carga']
+    ])
+    expect(ev.recibido!.evidencias.map((e) => e.url)).toEqual(['https://community.secop.gov.co/x3'])
+    expect(ev.girado).toEqual({ evidencia_publicada: false, evidencias_total: 0, evidencias: [] })
+    const texto = JSON.stringify(ev)
+    for (const x of ['N1', 'x2', 'x4', 'Juana', '1234567', '900123456']) expect(texto).not.toContain(x)
   })
 })

@@ -1,6 +1,6 @@
 # Cambios para los fronts: agente Verídia, contratos uno por uno y alertas con fuente
 
-Fecha: 2026-12-13 · Backend: PR «agente Verídia» (incluye #7) · Para: front 1 (portal) y front 2 (transparencia)
+Fecha: 2026-12-13 · Backend: PR #8 «agente Verídia» · Para: front 1 (portal) y front 2 (transparencia)
 
 **No se rehace nada.** Las pantallas y el diseño se quedan como están. Este documento solo trae:
 
@@ -20,6 +20,7 @@ Lo que ya estaba (catálogos con `departamento` y `divipola`, panorama, consulta
 | 4 | Cifras oficiales frente a las nuestras: `/cifras-oficiales` | 2 (y 1, si quieren) | Ruta nueva |
 | 5 | Los conteos de alertas suman las de Verídia | 2 | Mismo campo, otro valor |
 | 6 | Manizales con cifras agregadas reales | 1 | Datos nuevos, misma ruta |
+| 7 | Pendientes de `docs/transparency-backend.md` (Sara): DIVIPOLA, corte y métricas del mapa, documentos por etapa | 2 | Campos nuevos, mismas rutas |
 
 **Qué quitar:** los ejemplos locales que armaron para las alertas de Cali en demo y para los contratos individuales. Ya los devuelve el backend.
 
@@ -195,6 +196,78 @@ Con este PR entran tres cifras agregadas reales de Manizales: beneficiarios y pl
 - **Dónde salen:** `panorama`, `panorama/ciudad/Manizales` y `consulta` sin `demo`.
 - **Qué hay que hacer:** nada; es la misma ruta.
 
+## 7. Lo que pidió `docs/transparency-backend.md` (front 2)
+
+| Pedido | Estado |
+|--------|--------|
+| Alertas sintéticas publicables en `/public/alertas/buscar?demo=1&ciudad=Cali` | Hecho: § 1. Traen `referencia`, `tipo`, `fecha`, `estado_entrega` y `detalle_disponible`. |
+| Enlaces y fechas de los documentos de cada etapa en `ruta-del-dinero` | Hecho: § 7.1. |
+| DIVIPOLA en `territorios` | Hecho: § 7.2. |
+| Fecha de corte y contrato de métricas en `territorio` | Hecho: § 7.3. |
+| Comunas de Pereira y Manizales | Pendiente de geometrías (§ 7.4). |
+
+### 7.1 `GET /public/transparencia/ruta-del-dinero?programa={id}`: documentos que acreditan cada etapa
+
+Cada elemento de `etapas` suma tres campos. `evidencia_esperada` se queda igual: describe lo que *debería* existir.
+
+| Campo | Significado |
+|-------|-------------|
+| `evidencia_publicada` | `true` si hay al menos un documento o fuente publicada para la etapa; `false` si no. |
+| `evidencias_total` | Cuántas hay en total. |
+| `evidencias` | Las 10 más recientes: `{ tipo, titulo, url, fecha, fecha_tipo, contrato_id, nota? }`. |
+
+- `tipo`: `documento_secop`, `proceso_secop`, `acto`, `proyecto` o `fuente`.
+- `fecha_tipo` dice qué es la fecha, porque no siempre es la misma: `carga` (subida a SECOP), `firma` (del contrato), `acto` (fecha del acto), `factura`, `corte` (de la fuente) o `dato` (fecha del dato reportado). `null` si no hay fecha.
+- `nota`: el corte de la fuente cuando viene en texto libre (p. ej. «PAE 05/11/2026; Hacienda 30/11/2026»).
+
+**De dónde sale cada etapa**
+
+| Etapa | Evidencias |
+|-------|------------|
+| planeado | Ficha o anuncio del programa (`programas.url_referencia`). |
+| asignado | CDP, registro presupuestal y ficha del proyecto en SECOP; actos que aprueban la línea o asignan a beneficiarios (p11c); proyecto BPIN en MapaInversiones; fuente de Hacienda. |
+| contratado | Proceso en SECOP (fecha de firma), contrato y acta de inicio. |
+| girado | Fuente del giro de la Nación, si el programa lo tiene. |
+| pagado | Facturas del contrato en SECOP (fecha de la última), cuentas de cobro y órdenes de pago. |
+| recibido | Informes de supervisión, técnicos y del contratista, actas de cierre, la fuente de las entregas agregadas (p. ej. el tablero de Cali) y el informe del operador del que salen (p16). |
+
+Nunca se enlazan contratos de personas naturales ni documentos personales del contratista (cédula, idoneidad, ARL, seguridad social). Las evidencias solo vienen con `?programa=`; la vista sin programa no cambia.
+
+### 7.2 `GET /public/transparencia/territorios`: DIVIPOLA
+
+- `fuente_divipola`: «DANE, DIVIPOLA (datos.gov.co gdxc-w37w)».
+- Cada departamento suma `cod_departamento` (2 dígitos) y cada municipio `divipola` (5 dígitos).
+- **Cómo se construye:** SECOP trae nombres, no códigos. El backend los compara con la lista oficial del DANE (1.122 municipios) sin tildes, mayúsculas ni espacios.
+  - Seis nombres distintos tienen un alias verificado, entre ellos Cali = SANTIAGO DE CALI (76001), Cúcuta = SAN JOSÉ DE CÚCUTA (54001) y Bogotá = 11001.
+  - Si un nombre no coincide, sale `null`: nunca se adivina.
+  - Con los datos de hoy, los 166 pares departamento-municipio tienen código; Armenia sale 63001 (Quindío).
+
+### 7.3 `GET /public/transparencia/territorio`: corte propio y métricas del mapa
+
+| Campo nuevo | Significado |
+|-------------|-------------|
+| `fecha_corte` | La fecha más reciente de los datos de esta respuesta (ayudas individuales y agregadas). No es el corte del observatorio: con esto el mapa y la tabla pueden usar el mismo. |
+| `municipios` | Una fila por municipio: `municipio`, `departamento`, `divipola`, `fecha_corte` y las mismas métricas que las comunas (o `suprimido`). Es el total del municipio. |
+| `comunas[].divipola` | Código del municipio de la comuna. |
+| `agregados_publicados[]` | Ahora con `departamento`, `divipola` y `fecha_corte`. |
+| `metricas` | Contrato de métricas: `{ id, etiqueta, tipo, unidad, agregacion, nota }` para `personas`, `negocios`, `ayudas`, `monto` y `promedio_por_persona`. |
+
+**Cómo usar `agregacion`**
+
+| Valor | Métricas | Regla |
+|-------|----------|-------|
+| `distintas` | `personas`, `negocios` | No se suman comunas; el total es la fila de `municipios`. |
+| `suma` | `ayudas`, `monto` | La suma de las comunas publicadas puede quedar por debajo del total del municipio, porque las celdas suprimidas no se publican. |
+| `ninguna` | `promedio_por_persona` | No se promedia entre filas. |
+
+**Unión con la cartografía:** el municipio va por `divipola` y la comuna por `divipola` + `comuna`. El código de comuna es numérico y sin ceros a la izquierda, como el `code` de `communes/76001.geojson`.
+
+**Cómo se construye:** todo sale de la misma tabla `ayudas`. En modo real solo hay agregados (Cali y Manizales, en `agregados_publicados`); con `demo=1`, las personas sintéticas por comuna.
+
+### 7.4 Comunas de Pereira y Manizales
+
+En el backend, los códigos de comuna ya son compatibles con el formato del mapa: Pereira 1–19, Manizales 1–11, Armenia 1–10. Faltan las geometrías públicas verificadas, que no vienen del backend. Mientras tanto, el nivel municipal está bien.
+
 ## Fuentes de los datos nuevos (para la pantalla de «Fuentes»)
 
 `/public/transparencia/fuentes` ya lista cada fuente con su corte. Las nuevas son:
@@ -204,6 +277,7 @@ Con este PR entran tres cifras agregadas reales de Manizales: beneficiarios y pl
 | Sitios oficiales `.gov.co` (vía agente Verídia) | `cifras_oficiales` y alertas «Alertado por Verídia» | Cada ciudad, a lo sumo semanal (cron 5:00 a. m.) |
 | Informes de ejecución de operadores en SECOP II (p16) | Ayudas agregadas reales de Manizales | Con el pipeline |
 | Confirmaciones sintéticas (demo) | Alertas `confirmacion_nada` / `confirmacion_menos` | Cada noche (00:05) |
+| DIVIPOLA del DANE (datos.gov.co `gdxc-w37w`) | Código de cada municipio en `territorios` | Fija (migración 0013) |
 
 ## Reglas que no cambian
 
