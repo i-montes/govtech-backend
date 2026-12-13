@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import unicodedata
 from datetime import datetime, timezone
+import re
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent
@@ -48,42 +49,133 @@ def cargar_env() -> None:
 cargar_env()
 
 
+EXT_TEXTO = (".pdf", ".zip", ".rar", ".docx", ".docm", ".pptx", ".xlsx", ".xlsm", ".xls")
+MAX_FILAS_HOJA = 400                  # filas por hoja de cálculo
+MAX_CARACTERES = 400_000              # por documento (los modelos sólo leen el comienzo)
+VERSION_TEXTO = 2                     # 2: lee Word, Excel, PowerPoint y RAR, y los de adentro de ZIP/RAR
+
+
+def _texto_ooxml(datos: bytes, ext: str) -> str:
+    """Word y PowerPoint (OOXML): el texto de sus XML, sin dependencias."""
+    import io
+    import re as _re
+    import zipfile
+    import html as _html
+    with zipfile.ZipFile(io.BytesIO(datos)) as z:
+        if ext in (".docx", ".docm"):
+            nombres = [n for n in z.namelist() if _re.match(r"word/(document|header\d*|footer\d*)\.xml$", n)]
+        else:
+            nombres = sorted((n for n in z.namelist() if _re.match(r"ppt/slides/slide\d+\.xml$", n)),
+                             key=lambda n: int(_re.search(r"(\d+)", n.rsplit("/", 1)[1]).group(1)))
+        partes = []
+        for n in nombres:
+            xml = z.read(n).decode("utf-8", "ignore")
+            xml = _re.sub(r"</(w|a):p>", "\n", xml)
+            partes.append(_html.unescape(_re.sub(r"<[^>]+>", "", xml)))
+    return "\n".join(partes)
+
+
+def _texto_hoja(datos: bytes, ext: str) -> str:
+    """Excel: una línea por fila, celdas separadas por « | », hasta MAX_FILAS_HOJA filas por hoja."""
+    import io
+    lineas = []
+    if ext == ".xls":
+        import xlrd
+        libro = xlrd.open_workbook(file_contents=datos, on_demand=True)
+        for h in libro.sheets():
+            lineas.append(f"[{h.name}]")
+            for r in range(min(h.nrows, MAX_FILAS_HOJA)):
+                celdas = [str(v).strip() for v in h.row_values(r) if str(v).strip()]
+                if celdas:
+                    lineas.append(" | ".join(celdas))
+    else:
+        import openpyxl
+        libro = openpyxl.load_workbook(io.BytesIO(datos), read_only=True, data_only=True)
+        for h in libro.worksheets:
+            lineas.append(f"[{h.title}]")
+            for i, fila in enumerate(h.iter_rows(values_only=True)):
+                if i >= MAX_FILAS_HOJA:
+                    break
+                celdas = [str(v).strip() for v in fila if v is not None and str(v).strip()]
+                if celdas:
+                    lineas.append(" | ".join(celdas))
+        libro.close()
+    return "\n".join(lineas)
+
+
+def _texto_de_bytes(nombre: str, datos: bytes, nivel: int = 0) -> tuple[int, list[str]]:
+    """(páginas, partes de texto) de un archivo en memoria. ZIP y RAR se abren hasta dos niveles."""
+    import io
+    import zipfile
+    ext = Path(nombre).suffix.lower()
+    try:
+        if ext == ".pdf":
+            import fitz  # PyMuPDF
+            with fitz.open(stream=datos, filetype="pdf") as doc:
+                return doc.page_count, ["\n".join(doc[i].get_text() for i in range(min(MAX_PAGINAS, doc.page_count)))]
+        if ext in (".docx", ".docm", ".pptx"):
+            return 1, [_texto_ooxml(datos, ext)]
+        if ext in (".xlsx", ".xlsm", ".xls"):
+            return 1, [_texto_hoja(datos, ext)]
+        if ext in (".zip", ".rar") and nivel < 2:
+            miembros = _miembros_zip(datos) if ext == ".zip" else _miembros_rar(datos)
+            paginas, partes = 0, []
+            for n, d in miembros:
+                p, t = _texto_de_bytes(n, d, nivel + 1)
+                paginas += p
+                partes += [f"[{Path(n).name}]\n{x}" for x in t if x.strip()]
+            return paginas, partes
+    except Exception:
+        pass
+    return 0, []
+
+
+def _miembros_zip(datos: bytes) -> list[tuple[str, bytes]]:
+    import io
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(datos)) as z:
+        return [(i.filename, z.read(i)) for i in z.infolist()[:40]
+                if not i.is_dir() and i.file_size <= MAX_MIEMBRO_ZIP and Path(i.filename).suffix.lower() in EXT_TEXTO]
+
+
+def _miembros_rar(datos: bytes) -> list[tuple[str, bytes]]:
+    """RAR con 7-Zip (no hay lector de RAR en Python puro): se descomprime en una carpeta temporal."""
+    import shutil
+    import subprocess
+    import tempfile
+    exe = shutil.which("7z") or next((p for p in (r"C:\Program Files\7-Zip\7z.exe", r"C:\Program Files (x86)\7-Zip\7z.exe")
+                                       if Path(p).exists()), None)
+    if not exe:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        arch = Path(tmp) / "a.rar"
+        arch.write_bytes(datos)
+        subprocess.run([exe, "x", "-y", "-bd", f"-o{tmp}/x", str(arch)], capture_output=True, timeout=120)
+        out = []
+        for f in sorted((Path(tmp) / "x").rglob("*"))[:200]:
+            if f.is_file() and f.suffix.lower() in EXT_TEXTO and f.stat().st_size <= MAX_MIEMBRO_ZIP:
+                out.append((str(f.relative_to(Path(tmp) / "x")), f.read_bytes()))
+            if len(out) >= 40:
+                break
+        return out
+
+
 def extraer_texto(ruta: Path, id_documento: str, refrescar: bool = False) -> tuple[int | None, str]:
-    """Texto de un PDF, o de los PDF dentro de un ZIP (leídos en memoria, sin extraer a disco).
-    Devuelve (páginas, texto) y lo deja en caché en datos/texto/<id>.txt."""
+    """Texto de un PDF, Word, Excel o PowerPoint, o de los que vengan dentro de un ZIP o RAR (en memoria).
+    Devuelve (páginas, texto) y lo deja en caché en datos/texto/<id>.txt. Una caché de una versión anterior que
+    quedó sin texto se vuelve a leer (antes sólo se leían PDF)."""
     cache = TEXTOS / f"{id_documento}.txt"
     if cache.exists() and not refrescar:
         cab, _, cuerpo = cache.read_text(encoding="utf-8").partition("\n")
-        return (int(cab.split("=")[1]) if cab.startswith("#paginas=") else None), cuerpo
-
-    import zipfile
-    import fitz  # PyMuPDF
-
-    partes: list[str] = []
-    paginas = 0
-
-    def de_pdf(**kw):
-        nonlocal paginas
-        with fitz.open(**kw) as doc:
-            paginas += doc.page_count
-            partes.append("\n".join(doc[i].get_text() for i in range(min(MAX_PAGINAS, doc.page_count))))
-
-    suf = ruta.suffix.lower()
-    if suf == ".pdf":
-        de_pdf(filename=str(ruta))
-    elif suf == ".zip":
-        with zipfile.ZipFile(ruta) as z:
-            for info in z.infolist()[:40]:
-                if info.filename.lower().endswith(".pdf") and info.file_size <= MAX_MIEMBRO_ZIP:
-                    try:
-                        de_pdf(stream=z.read(info), filetype="pdf")
-                    except Exception:
-                        continue
-    else:
+        vieja = "#v=" not in cab
+        if not (vieja and not cuerpo.strip() and ruta.suffix.lower() in EXT_TEXTO[1:]):
+            m = re.search(r"#paginas=(\d+)", cab)
+            return (int(m.group(1)) if m else None), cuerpo
+    if ruta.suffix.lower() not in EXT_TEXTO or not ruta.exists():
         return None, ""
-
-    texto = "\n\f\n".join(partes)
-    cache.write_text(f"#paginas={paginas}\n{texto}", encoding="utf-8")
+    paginas, partes = _texto_de_bytes(ruta.name, ruta.read_bytes())
+    texto = "\n\f\n".join(partes)[:MAX_CARACTERES]
+    cache.write_text(f"#paginas={paginas} #v={VERSION_TEXTO}\n{texto}", encoding="utf-8")
     return paginas, texto
 
 

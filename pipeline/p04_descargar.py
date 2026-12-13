@@ -60,6 +60,19 @@ ORDER BY d.contrato_id
 """
 
 
+# Documentos del contrato (contrato, paquete, estudios previos) que faltan para leer las obligaciones de los
+# contratos cuyos informes p09 no pudo partir: p09b los necesita.
+SQL_OBLIGACIONES = """
+SELECT d.id_documento, d.contrato_id, d.nombre_archivo, d.url
+FROM documentos d
+WHERE d.ruta_local IS NULL
+  AND d.categoria IN ('contrato', 'paquete_contractual', 'estudios_previos')
+  AND d.contrato_id IN (SELECT a.contrato_id FROM actividades_informe a WHERE a.resultado = 'sin_obligaciones')
+  AND COALESCE(d.tamano, 0) <= ?
+ORDER BY d.contrato_id
+"""
+
+
 async def bajar_por_url(client, sem, f, carpeta, progreso) -> dict:
     """SECOP I: el conjunto de archivos publica la URL de descarga de cada documento."""
     doc_id = f["id_documento"]
@@ -116,12 +129,17 @@ def main() -> None:
     ap.add_argument("--max", type=int, help="Bajar como máximo N documentos (para probar)")
     ap.add_argument("--dudosos", action="store_true",
                     help="Bajar los documentos que siguen sin categoría ni etapa confiable")
-    ap.add_argument("--max-mb", type=float, default=25, help="Con --dudosos: tamaño máximo por archivo")
+    ap.add_argument("--max-mb", type=float, default=25, help="Con --dudosos u --obligaciones: tamaño máximo por archivo")
+    ap.add_argument("--obligaciones", action="store_true",
+                    help="Bajar contrato, paquete y estudios previos de los contratos cuyos informes quedaron sin obligaciones")
     args = ap.parse_args()
 
     con = conectar()
     if args.dudosos:
         filas = con.execute(SQL_DUDOSOS, (int(args.max_mb * 1024 * 1024),)).fetchall()
+    elif args.obligaciones:
+        hay = {r[0] for r in con.execute("SELECT name FROM sqlite_master")}
+        filas = con.execute(SQL_OBLIGACIONES, (int(args.max_mb * 1024 * 1024),)).fetchall() if "actividades_informe" in hay else []
     else:
         hay = {r[0] for r in con.execute("SELECT name FROM sqlite_master")}
         alcance = SQL_ALCANCE if {"contrato_programa", "contrato_alcance"} <= hay else ""

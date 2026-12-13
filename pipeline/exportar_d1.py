@@ -341,7 +341,10 @@ def main() -> None:
                  [{**r, "id": ID_ALERTAS + r["id"]} for r in filas(con, "SELECT * FROM confirmaciones") if r["ayuda_id"] in ids_sint])
     if hay(con, "posibles_duplicados"):
         ws.tabla("posibles_duplicados", ["id", "id_protegido_a", "id_protegido_b", "metodo", "score", "estado"], ["id"],
-                 [{**r, "id": ID_ALERTAS + r["id"]} for r in filas(con, "SELECT * FROM posibles_duplicados")])
+                 [{**r, "id": ID_ALERTAS + r["id"]} for r in filas(con, "SELECT * FROM posibles_duplicados")],
+                 # p12 vuelve a numerar los pares al regenerar: se reemplazan los del pipeline (ids >= ID_ALERTAS);
+                 # los que crea la API (ids bajos) no se tocan
+                 antes=f"DELETE FROM posibles_duplicados WHERE id >= {ID_ALERTAS}")
 
     for t in ("sint_beneficiarios", "sint_unidades", "sint_ayudas", "confirmaciones_msg", "combinaciones", "concentracion",
               "concentracion_detalle"):

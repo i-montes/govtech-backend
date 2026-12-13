@@ -53,7 +53,10 @@ RX_CAND = re.compile(r"(?:^|(?<=[\s;:.]))(?:\d{1,2}(?:\.\d{1,2}){0,2}[.)]?|[a-z�
 # encabezados detrás de los cuales vienen las obligaciones o el alcance
 RX_ANCLA = re.compile(r"ALCANCE DEL OBJETO|OBLIGACIONES (ESPEC[IÍ]FICAS|DEL (CONTRATISTA|ALIADO|OPERADOR|ASOCIADO|COOPERANTE))|"
                       r"COMPROMISOS DE(L| LAS PARTES)|ACTIVIDADES (A DESARROLLAR|ESPEC[IÍ]FICAS)|ENTREGABLES|PRODUCTOS ESPERADOS", re.I)
-RX_ITEM_NUM = re.compile(r"(?:^|(?<=[\s;:.]))(?:\d{1,2}(?:\.\d{1,2}){0,2}[.)]|[a-zñ]\))\s+[A-ZÁÉÍÓÚÑ¿]", re.M)
+RX_ITEM_NUM = re.compile(r"(?:^|(?<=[\s;:.]))(?:\d{1,2}(?:\.\d{1,2}){0,2}[.)]|[a-zñ]\)|[a-zñ]\.(?=\s)|(?:i{1,3}|iv|vi{0,3}|ix|x)[.)]"
+                         r"|[•·▪●◦■□➢►\-–*])\s+[A-ZÁÉÍÓÚÑ¿a-záéíóúñ]", re.M)
+# después de un encabezado, también los párrafos o ítems separados por «;» que empiezan con un verbo en infinitivo
+RX_VERBO = re.compile(r"^\s*(?:[A-ZÁÉÍÓÚÑ]|[a-záéíóúñ])[a-záéíóúñ]{2,}(?:ar|er|ir)(?:se|le|les|lo|la|los|las)?\b")
 RX_CONSIDERANDO = re.compile(r"(?i)que\b|por (medio|el cual)|art[ií]culo\b|ley\b|decreto\b")
 # documentos de ejecución que no informan actividades
 NO_EJECUCION = ("seguridad_social", "poliza", "registro_presupuestal", "cdp", "designacion_supervisor",
@@ -91,6 +94,10 @@ def candidatos(texto: str) -> list[str]:
     crudos = []
     for m in RX_ANCLA.finditer(t):
         crudos += _items(t, RX_ITEM_NUM, m.end(), min(len(t), m.end() + 6000))
+        # sin numeración: párrafos o ítems con «;» que empiezan con un verbo (Jev decide después si son obligaciones)
+        for trozo in re.split(r"\n\s*\n|;\s*|\n(?=[A-ZÁÉÍÓÚÑ])", t[m.end():min(len(t), m.end() + 6000)]):
+            if RX_VERBO.match(trozo):
+                crudos.append(" ".join(trozo.split())[:700])
     crudos += _items(t, RX_CAND)
     out, vistos = [], set()
     for s in crudos:
@@ -157,6 +164,13 @@ async def correr(args) -> None:
                 """SELECT id_documento, categoria, ruta_local FROM documentos
                    WHERE contrato_id = ? AND ruta_local IS NOT NULL AND categoria IN ('contrato', 'paquete_contractual', 'estudios_previos')
                    ORDER BY CASE categoria WHEN 'contrato' THEN 0 WHEN 'paquete_contractual' THEN 1 ELSE 2 END, fecha_carga""", (cid,))]
+            if not any(candidatos(texto_de(f)) for f in fuentes):
+                # sin documento del contrato legible: los informes suelen repetir las obligaciones (columna o lista)
+                fuentes += [dict(r) for r in con.execute(
+                    """SELECT id_documento, categoria, ruta_local FROM documentos
+                       WHERE contrato_id = ? AND ruta_local IS NOT NULL AND COALESCE(tiene_texto, 1) = 1
+                         AND categoria IN ('informe_supervision', 'informe_contratista')
+                       ORDER BY fecha_carga LIMIT 6""", (cid,))]
             cands, de_doc = [], {}
             for f in fuentes:
                 for s in candidatos(texto_de(f)):
