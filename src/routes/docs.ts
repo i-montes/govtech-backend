@@ -4,6 +4,7 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../types.ts'
 import { datos } from './datos.ts'
 import { ErrorSchema } from './v1/comun.ts'
+import { registrarDocsTransparencia } from './docs-transparencia.ts'
 import { registrarDocsInternas } from './docs-internas.ts'
 import { registrarDocsOperador } from './docs-operador.ts'
 import { registrarDocsPanel } from './docs-panel.ts'
@@ -20,6 +21,8 @@ registro.registerComponent('securitySchemes', 'bearer', {
   description: 'Token `vrd_…` obtenido al verificar el correo. Ver /docs y docs/api.md.'
 })
 
+// transparencia (parte 2) primero: no comparte líneas con los registros que se agregan al final
+registrarDocsTransparencia(registro)
 registrarDocsOperador(registro)
 registrarDocsPanel(registro)
 registrarDocsInternas(registro)

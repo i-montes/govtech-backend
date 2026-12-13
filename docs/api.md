@@ -122,6 +122,29 @@ Cada cifra que cuenta personas es una celda con k ≥ 5: si tiene menos de 5 ben
 | `confirmacion` | Qué dicen los beneficiarios de lo reportado: `cuadra` (recibió todo), `recibio_menos`, `no_recibio` y `no_cuadra` con su `diferencia` (lo reportado menos lo que dicen haber recibido). Cada grupo es `null` si tiene menos de 5 personas. |
 | `entregas_incompatibles_evitadas` | Verificaciones con la entrega bloqueada más duplicados confirmados (`null` si son menos de 5). |
 
+### Observatorio de transparencia (sin token)
+
+Las pantallas de «Verídia Transparencia» (diseño en [docs/superpowers/specs/2026-12-13-diseno-parte-2-transparencia.md](superpowers/specs/2026-12-13-diseno-parte-2-transparencia.md)). Todas son `GET`, sin token, con límite por IP y caché de 5 minutos; aceptan sólo los parámetros de su lista (`400 parametro_invalido` si no).
+
+| Ruta | Parámetros | Contenido |
+| --- | --- | --- |
+| `/public/transparencia/territorios` | — | Departamentos y sus municipios con contratos (para el selector de territorio). |
+| `/public/transparencia/resumen` | `departamento`, `ciudad`, `demo` | Panorama: `documentos` (`total`, `agrupado` en precontractual / contractual / otras y `por_etapa`), `programas` (`inventario`, `en_territorio`), `contratos`, `verificaciones`, `alertas_abiertas` por severidad y `fecha_corte` (hora de Colombia). |
+| `/public/transparencia/programas` | `departamento`, `ciudad`, `foco` | `inventario`, `total`, `por_foco` (con `pct`), `cadena` (los 11 eslabones con cuántos programas están en `si`, `parcial`, `no`, `pendiente`, `no_aplica` o `sin_dato`) y una fila por programa: `a_usuarios_publicado`, `contratado`, `contratos`, `pagado_secop`, `eslabones_con_evidencia` / `eslabones_aplican`. |
+| `/public/transparencia/programas/{id}` | — | Ficha: `cadena` con el `estado` y lo que `falta` en cada eslabón, `dinero` por etapa, `contratos` (entidad, objeto, valor, pagado, enlace SECOP, alcance, n.º de documentos, alertas abiertas, `medidas` y `cumplimiento` como conteo por resultado con su `pct`), `proyectos` BPIN y `actos_asignacion`. `404 no_encontrado` si no existe. |
+| `/public/transparencia/subsidios-contratacion` | `departamento`, `ciudad`, `demo` | Por programa: lo publicado a usuarios frente a lo contratado, n.º de contratos y pagado en SECOP, con `totales`. Con `demo=1`, `a_usuarios_sintetico` (si 5 o más personas) y `coincide_con_simulacion`. |
+| `/public/transparencia/territorio` | `ciudad`, `demo` | Por comuna (`fuera_de_comunas` cuando no tiene): `personas`, `negocios`, `ayudas`, `monto`, `promedio_por_persona`; `agrupaciones`, `celdas_suprimidas`, `mayor_grupo` y `agregados_publicados` (totales del tablero, sin personas). |
+| `/public/transparencia/beneficiarios` | `ciudad`, `demo` | `total_personas`, `por_numero_de_programas` (1, 2, 3 o más, con `pct`), `combinaciones` de dos programas (las 20 mayores) y `subsidios_por_persona` (programas × rango de dinero). |
+| `/public/transparencia/contratos` | `departamento`, `ciudad` | `inventario` (contratos, valor, pagado, con alertas abiertas), `por_alcance`, `relaciones_con_programas`, `programas_con_contratos` y `por_programa`. |
+| `/public/transparencia/ruta-del-dinero` | `departamento`, `ciudad`, `programa` | Las seis `etapas` (planeado, asignado, contratado, girado, pagado, recibido) con su `evidencia_esperada` y `monto`; por programa, el estado de sus eslabones; sin programa, la suma del territorio y `programas_con_dato` (la asignación de Hacienda no se suma: se comparte entre líneas). `indicadores` y `flujos` (el modelo completo por etapa y tipo, con lo que no tiene soporte). `404` si el programa no existe. |
+| `/public/transparencia/control` | `departamento`, `ciudad`, `demo` | `verificaciones`, las 18 `medidas` (M1–M18) con nombre, grupo y `resultados` (`cumple`, `no_cumple`, `sin_info`, `no_aplica`) y `alertas_abiertas`. M16–M18 son de la simulación: `resultados: null` sin `demo=1`. Las alertas una a una están en `/public/alertas/buscar`. |
+| `/public/transparencia/fuentes` | — | Cada fuente (`tipo`, `url`, `fecha_corte`, `descargada_en`, `sintetica`, `registros` que aporta) y la última carga (`actualizacion`). |
+
+- **Territorio:** `ciudad` (municipio) y `departamento` filtran contratos, documentos y verificaciones por el lugar del contrato, y los programas por su `municipio` / `departamento` (los nacionales entran con `departamento`). `ciudad=Cali` también toma las líneas marcadas `en_cali`.
+- **Real o sintético:** programas, contratos y plata son reales. `territorio` y `beneficiarios` cuentan personas: sin `demo` sólo lo real, con `demo=1` sólo lo sintético (`origen_datos`: `reales` o `sinteticos`). En `resumen`, `subsidios-contratacion` y `control`, `demo=1` **agrega** lo sintético en campos propios y `origen_datos` vale `reales_y_sinteticos`; nunca se suma a lo real.
+- **Privacidad:** todo conteo de personas es una celda con k ≥ 5 (también el cero se suprime: `{ "suprimido": true }`). No salen personas, documentos de contratistas (el nombre sólo si es una empresa), textos de informes, `resumen_texto` ni tramos de `flujos` sueltos.
+- **Sin dato:** `null` es «sin información», nunca cero.
+
 ### Paginación
 
 Las listas aceptan `pagina` (entero ≥ 1, por defecto 1) y `por_pagina` (entero de 1 a 200, por defecto 50). Un valor fuera de rango responde `400 solicitud_invalida`. La respuesta tiene esta forma:
@@ -467,6 +490,15 @@ curl 'https://veridia.example/public/consulta?ciudad=Cali&comuna=15&programa=ps_
 
 # Una alerta publicada y su recorrido
 curl https://veridia.example/public/alertas/REC-0248
+
+# Observatorio: programas de Cali, la ficha de uno y su ruta del dinero
+curl 'https://veridia.example/public/transparencia/programas?ciudad=Cali'
+curl https://veridia.example/public/transparencia/programas/cali_capital_semilla
+curl 'https://veridia.example/public/transparencia/ruta-del-dinero?programa=cali_capital_semilla'
+
+# Observatorio: comunas y combinaciones de programas (datos de la demo)
+curl 'https://veridia.example/public/transparencia/territorio?ciudad=Cali&demo=1'
+curl 'https://veridia.example/public/transparencia/beneficiarios?ciudad=Cali&demo=1'
 
 # Funcionario: publicar una alerta (scope interno)
 curl -X PATCH -H "Authorization: Bearer $TOKEN_INTERNO" -H 'Content-Type: application/json' \

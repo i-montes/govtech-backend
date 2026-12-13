@@ -24,6 +24,7 @@ import { panel } from './routes/panel.ts'
 import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
+import { transparencia } from './routes/transparencia.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
 import { LIMITE_DIARIO, seguimientoRouter } from './routes/seguimiento.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
@@ -79,6 +80,8 @@ app.use('/webhook/*', (c, next) =>
 app.route('/v1/registro', registro)
 app.route('/v1/cuenta', cuenta)
 app.route('/admin', admin)
+// Diseño parte 2 (observatorio): antes de `/public`; hereda su CORS y su límite por IP.
+app.route('/public/transparencia', transparencia)
 app.route('/public', publico)
 app.route('/operador', operador)
 app.route('/panel', panel)

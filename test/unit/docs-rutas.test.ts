@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { docs as app } from '../../src/routes/docs.ts'
 
 describe('GET /v1/openapi.json', () => {
-  it('es JSON válido y lista las rutas de administración, internas, webhook y servicio', async () => {
+  it('es JSON válido y lista las rutas de administración, internas, webhook, servicio y transparencia', async () => {
     const res = await app.fetch(new Request('http://x/v1/openapi.json'), { BASE_URL: 'http://x' } as Env, {
       waitUntil() {},
       passThroughOnException() {}
@@ -51,5 +51,31 @@ describe('GET /v1/openapi.json', () => {
     expect(info).toContain('Cómo autenticarse y usuarios de prueba')
     expect(info).toContain('admin.demo@cali.gov.co')
     expect(info).not.toContain('dev-admin-token')
+  })
+})
+
+describe('GET /v1/openapi.json: transparencia (parte 2)', () => {
+  it('lista las rutas del observatorio con la etiqueta Transparencia', async () => {
+    const res = await app.fetch(new Request('http://x/v1/openapi.json'), { BASE_URL: 'http://x' } as Env, {
+      waitUntil() {},
+      passThroughOnException() {}
+    } as unknown as ExecutionContext)
+    const doc = (await res.json()) as { paths: Record<string, Record<string, { tags: string[] }>> }
+    const esperadas: [string, string, string][] = [
+      ['get', '/public/transparencia/territorios', 'Transparencia'],
+      ['get', '/public/transparencia/resumen', 'Transparencia'],
+      ['get', '/public/transparencia/programas', 'Transparencia'],
+      ['get', '/public/transparencia/programas/{id}', 'Transparencia'],
+      ['get', '/public/transparencia/subsidios-contratacion', 'Transparencia'],
+      ['get', '/public/transparencia/territorio', 'Transparencia'],
+      ['get', '/public/transparencia/beneficiarios', 'Transparencia'],
+      ['get', '/public/transparencia/contratos', 'Transparencia'],
+      ['get', '/public/transparencia/ruta-del-dinero', 'Transparencia'],
+      ['get', '/public/transparencia/control', 'Transparencia'],
+      ['get', '/public/transparencia/fuentes', 'Transparencia']
+    ]
+    for (const [metodo, ruta, tag] of esperadas) {
+      expect(doc.paths[ruta]?.[metodo]?.tags, `${metodo} ${ruta}`).toEqual([tag])
+    }
   })
 })

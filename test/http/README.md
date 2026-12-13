@@ -109,6 +109,15 @@ documentación (RFC 5737), y su presupuesto es independiente del resto:
 o repite la IP de otro archivo. Un archivo nuevo toma la siguiente (`203.0.113.10`, …) y debe
 quedarse por debajo de 100 peticiones por sí solo.
 
+`transparencia.jsonl` (IP 203.0.113.14, 23 peticiones) prueba el observatorio de la parte 2 (`/public/transparencia/*`).
+El seed agrega el seguimiento de `prog_cali` (en Cali, con `CO1.PCCNTR.9000001` que lo ejecuta y su alcance) y dos medidas
+(M1 del contrato 1, M8 del contrato 2). Comprueba el resumen (2 documentos de ejecución, 2 contratos, MISS y luego HIT de la
+caché), el filtro `ciudad=cali` (sin distinguir mayúsculas), la lista de programas y la ficha de `prog_cali` (el contratista
+sale `null` porque el seed no trae su NIT; nunca `documento_contratista`), subsidios frente a contratación con y sin `demo`,
+territorio y beneficiarios (sin PII), contratos, la ruta del dinero (del territorio y del programa, 404 si no existe), las 18
+medidas de control y las fuentes, con sus 400 por parámetro no admitido o mal formado. Corre después de `portal.jsonl` y
+`beneficiarios.jsonl`, que agregan ayudas: no compara conteos de personas.
+
 `portal.jsonl` (IP 203.0.113.12) prueba las rutas del portal (Diseño parte 1): `/public/panorama`, el panel de una
 ciudad (Cali visible; Yumbo, con 1 persona, llega `suprimido: true` y sin cifras), `/public/territorio`, `/public/impacto`
 (con `demo=1` el seed no tiene sintéticos: suprimido), los catálogos y `/public/consulta`, con sus 400 por formato o por
