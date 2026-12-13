@@ -1,3 +1,4 @@
+import { normalizarDocumento } from '../lib/documentos.ts'
 import type { contratos } from '../db/schema.ts'
 
 /** Contratos electrónicos de SECOP II en datos.gov.co. */
@@ -117,7 +118,7 @@ export function mapearContrato(row: ContratoSecop): NewContrato {
     referencia: texto(row.referencia_del_contrato),
     proceso: texto(row.proceso_de_compra),
     contratista: texto(row.proveedor_adjudicado),
-    documentoContratista: texto(row.documento_proveedor),
+    documentoContratista: normalizarDocumento(row.documento_proveedor),
     tipoContrato: texto(row.tipo_de_contrato),
     modalidad: texto(row.modalidad_de_contratacion),
     objeto: texto(row.objeto_del_contrato),

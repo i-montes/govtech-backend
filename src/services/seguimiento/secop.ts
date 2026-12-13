@@ -7,6 +7,7 @@
  *  - archivos SECOP II   dmgg-8hin (lista de documentos por proceso)
  *  - facturas SECOP II   ibyt-yi2f
  */
+import { normalizarDocumento } from '../../lib/documentos.ts'
 import { normalizar } from './documentos.ts'
 
 export const DS = {
@@ -115,7 +116,7 @@ export function mapearContratoSecop(c: FilaContratoSecop, origen: string) {
       id: entidadId,
       nombre: txt(c.nombre_entidad) ?? entidadId,
       tipo: tipoEntidad(txt(c.nombre_entidad), txt(c.orden)),
-      nit: txt(c.nit_entidad),
+      nit: normalizarDocumento(c.nit_entidad),
       municipio: txt(c.ciudad),
       departamento: txt(c.departamento),
       orden: txt(c.orden)
@@ -126,7 +127,8 @@ export function mapearContratoSecop(c: FilaContratoSecop, origen: string) {
       proceso: txt(c.proceso_de_compra),
       entidad_id: entidadId,
       contratista: txt(c.proveedor_adjudicado),
-      documento_contratista: txt(c.documento_proveedor),
+      // normalizado; si es de una persona natural no se guarda (seguimiento.ts), pero las reglas de alcance lo usan
+      documento_contratista: normalizarDocumento(c.documento_proveedor),
       tipo_contrato: txt(c.tipo_de_contrato),
       modalidad: txt(c.modalidad_de_contratacion),
       justificacion_modalidad: txt(c.justificacion_modalidad_de),

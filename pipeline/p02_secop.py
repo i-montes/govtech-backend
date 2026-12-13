@@ -28,7 +28,8 @@ from collections import defaultdict
 
 import httpx
 
-from comun import (CRUDOS, FECHA_SISMO, ahora, conectar, consola_utf8, es_persona_natural, fecha, guardar_json, norm, num,
+from comun import (CRUDOS, FECHA_SISMO, ahora, conectar, consola_utf8, es_persona_natural, fecha, guardar_json, norm,
+                   normalizar_documento, num,
                    tipo_entidad, upsert)
 from descargar_contratos import buscar_por_ids, en_lotes, soda, soql_str
 
@@ -169,7 +170,7 @@ def guardar(con, contratos, origen, valor_tablero, facturas, documentos) -> None
         upsert(con, "entidades", {
             "id": ent_id, "nombre": c.get("nombre_entidad"),
             "tipo": tipo_entidad(c.get("nombre_entidad", ""), c.get("orden")),
-            "nit": c.get("nit_entidad"), "municipio": c.get("ciudad"),
+            "nit": normalizar_documento(c.get("nit_entidad")), "municipio": c.get("ciudad"),
             "departamento": c.get("departamento"), "orden": c.get("orden"),
         })
         ref = c.get("referencia_del_contrato")
@@ -177,7 +178,8 @@ def guardar(con, contratos, origen, valor_tablero, facturas, documentos) -> None
         upsert(con, "contratos", {
             "id_contrato": cid, "referencia": ref, "proceso": c.get("proceso_de_compra"),
             "entidad_id": ent_id, "programa_id": None,
-            "contratista": c.get("proveedor_adjudicado"), "documento_contratista": c.get("documento_proveedor"),
+            "contratista": c.get("proveedor_adjudicado"),
+            "documento_contratista": normalizar_documento(c.get("documento_proveedor")),
             "tipo_contrato": c.get("tipo_de_contrato"), "modalidad": c.get("modalidad_de_contratacion"),
             "justificacion_modalidad": c.get("justificacion_modalidad_de"),
             "objeto": c.get("objeto_del_contrato") or c.get("descripcion_del_proceso"),
@@ -247,7 +249,7 @@ def main() -> None:
     guardar(con, contratos, origen, valor_tablero, facturas, documentos)
     for o in otros:
         upsert(con, "otros_contratos", {
-            "id_contrato": o["id_contrato"], "documento_contratista": o.get("documento_proveedor"),
+            "id_contrato": o["id_contrato"], "documento_contratista": normalizar_documento(o.get("documento_proveedor")),
             "entidad": o.get("nombre_entidad"), "tipo_contrato": o.get("tipo_de_contrato"),
             "valor": num(o.get("valor_del_contrato")), "fecha_inicio": fecha(o.get("fecha_de_inicio_del_contrato")),
             "fecha_fin": fecha(o.get("fecha_de_fin_del_contrato")),

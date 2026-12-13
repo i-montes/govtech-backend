@@ -9,6 +9,7 @@
  *  3. Si no, Jev: alcance (Choice) y, si entrega apoyos, a cuál programa del catálogo pertenece (Choice con la
  *     opción «ninguno»: entonces se abre una línea de apoyo nueva identificada por el contrato).
  */
+import { esPersonaNatural, normalizarDocumento } from '../../lib/documentos.ts'
 import { normalizar } from './documentos.ts'
 
 export type Alcance = 'apoyo_afectados_sismo' | 'subsidio_otro' | 'no_entrega_apoyos' | 'dudoso'
@@ -32,11 +33,8 @@ export const INSTRUCCION_ALCANCE =
   'Contrato público firmado después del sismo del 10 de agosto de 2026 en el Valle del Cauca. Según su objeto ' +
   '(`objeto`), ¿qué hace el contrato frente a apoyos directos a la población?'
 
-/** Cédula: hasta 8 dígitos, o 10 que empiezan por 1. Los NIT tienen 9 (mismo criterio que el pipeline). */
-export function esPersonaNatural(doc: string | null | undefined): boolean {
-  const d = (doc ?? '').trim()
-  return /^\d+$/.test(d) && (d.length <= 8 || (d.length === 10 && d[0] === '1'))
-}
+/** Persona natural: todo documento que, normalizado, no es el NIT de una empresa (lib/documentos.ts, como el pipeline). */
+export { esPersonaNatural }
 
 /** Beneficios o colectas para funcionarios de la entidad: no son apoyos a afectados. */
 export const RX_FUNCIONARIOS =
@@ -92,9 +90,9 @@ export function buscarMismoPrograma(c: ContratoParaClasificar, vinculos: Vinculo
     const v = ejecutan.find((x) => x.proceso === c.proceso && x.contratoId !== c.idContrato)
     if (v) return { programaId: v.programaId, relacion: 'ejecuta', evidencia: `mismo proceso de compra que ${v.contratoId}` }
   }
-  const doc = (c.documentoContratista ?? '').trim()
+  const doc = normalizarDocumento(c.documentoContratista)
   if (doc && !esPersonaNatural(doc) && c.entidadId) {
-    const v = ejecutan.find((x) => x.documentoContratista === doc && x.entidadId === c.entidadId && x.contratoId !== c.idContrato)
+    const v = ejecutan.find((x) => normalizarDocumento(x.documentoContratista) === doc && x.entidadId === c.entidadId && x.contratoId !== c.idContrato)
     if (v) {
       return {
         programaId: v.programaId,

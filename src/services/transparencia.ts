@@ -7,7 +7,7 @@
  *   Todo conteo de personas es una celda con k ≥ 5: si no, `{ suprimido: true }` y sin cifras.
  * - Nunca sale una persona, un documento de contratista persona natural ni texto de informes.
  */
-import { esCedula } from '../workers/seguimiento.ts'
+import { esNitPersonaJuridica, esPersonaNatural, normalizarDocumento } from '../lib/documentos.ts'
 import { fechaCo } from '../lib/hora-co.ts'
 import { K } from './portal.ts'
 
@@ -395,7 +395,7 @@ export function porcentajeCumplimiento(c: Partial<Record<string, number>>): numb
 
 /** El nombre del contratista sólo si su documento es de una empresa (NIT). El documento nunca sale. */
 export const contratistaPublico = (nombre: Valor, documento: Valor): string | null =>
-  typeof nombre === 'string' && typeof documento === 'string' && documento.trim() !== '' && !esCedula(documento) ? nombre : null
+  typeof nombre === 'string' && esNitPersonaJuridica(normalizarDocumento(documento)) ? nombre : null
 
 export async function programa(db: D1Database, id: string) {
   const r = await una(
@@ -819,7 +819,7 @@ const filaContrato = (c: Fila) => ({
   // persona natural: ni nombre ni documento (Ley 1581); empresa: el nombre
   contratista:
     contratistaPublico(c.contratista, c.documento_contratista) ??
-    (typeof c.documento_contratista === 'string' && esCedula(c.documento_contratista) ? 'Persona natural' : null),
+    (esPersonaNatural(c.documento_contratista) ? 'Persona natural' : null),
   objeto: c.objeto,
   tipo_contrato: c.tipo_contrato,
   modalidad: c.modalidad,
@@ -1043,7 +1043,7 @@ export async function evidenciasPrograma(db: D1Database, programaId: string) {
   // Contratos de personas naturales: ni su proceso ni sus documentos se enlazan.
   const publicos = new Map(
     contratosP
-      .filter((c) => !(typeof c.documento_contratista === 'string' && esCedula(c.documento_contratista)))
+      .filter((c) => !esPersonaNatural(c.documento_contratista))
       .map((c) => [String(c.id_contrato), c])
   )
   const porEtapa = new Map<string, Evidencia[]>(ETAPAS_DINERO.map((e) => [e.etapa, []]))

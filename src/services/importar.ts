@@ -1,4 +1,5 @@
 import { eq, getTableColumns, inArray } from 'drizzle-orm'
+import { documentoContratistaGuardable, normalizarDocumento } from '../lib/documentos.ts'
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { getDb } from '../db/client.ts'
@@ -145,7 +146,7 @@ const ESQUEMAS = {
       'camara_comercio',
       'otro_publico'
     ]),
-    nit: opt(txt(50)),
+    nit: opt(txt(50).transform(normalizarDocumento)),
     municipio: opt(txt(200)),
     departamento: opt(txt(200)),
     orden: opt(txt(100))
@@ -208,7 +209,8 @@ const ESQUEMAS = {
     entidad_id: opt(txt(200)),
     programa_id: opt(txt(200)),
     contratista: opt(txt()),
-    documento_contratista: opt(txt(50)),
+    // sólo el NIT normalizado de una empresa: el documento de una persona natural no se guarda
+    documento_contratista: opt(txt(50).transform(documentoContratistaGuardable)),
     tipo_contrato: opt(txt(200)),
     modalidad: opt(txt(200)),
     objeto: opt(txt(10000)),

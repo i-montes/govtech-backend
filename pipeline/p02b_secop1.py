@@ -26,7 +26,8 @@ import time
 
 import httpx
 
-from comun import CRUDOS, FECHA_SISMO, ahora, conectar, consola_utf8, es_persona_natural, fecha, guardar_json, norm, num, tipo_entidad, upsert
+from comun import (CRUDOS, FECHA_SISMO, ahora, conectar, consola_utf8, es_persona_natural, fecha, guardar_json, norm,
+                   normalizar_documento, num, tipo_entidad, upsert)
 from p02_secop import RX_APOYOS, RX_NO_APOYOS
 
 DS_CONTRATOS = "f789-7hwg"
@@ -133,11 +134,11 @@ def main() -> None:
         orden = "Nacional" if "NACIONAL" in norm(c.get("orden_entidad") or "") else "Territorial"
         upsert(con, "entidades", {"id": ent_id, "nombre": c.get("nombre_entidad"),
                                   "tipo": tipo_entidad(c.get("nombre_entidad") or "", orden),
-                                  "nit": c.get("nit_de_la_entidad"), "municipio": c.get("municipio_entidad"),
+                                  "nit": normalizar_documento(c.get("nit_de_la_entidad")), "municipio": c.get("municipio_entidad"),
                                   "departamento": c.get("departamento_entidad"), "orden": orden})
         objeto = c.get("detalle_del_objeto_a_contratar") or c.get("objeto_del_contrato_a_la")
         obj_n = norm(objeto)
-        doc = c.get("identificacion_del_contratista")
+        doc = normalizar_documento(c.get("identificacion_del_contratista"))
         tipo = c.get("tipo_de_contrato") or ""
         natural = "DULA" in norm(c.get("tipo_identifi_del_contratista") or "") or es_persona_natural(doc)
         upsert(con, "contratos", {

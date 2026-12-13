@@ -10,6 +10,7 @@
  * La cadena completa de cada programa (anuncio → … → confirmación) la recalcula el pipeline (p15): aquí sólo
  * se actualizan los conteos y se marca `actualizado_por_worker_en`.
  */
+import { documentoContratistaGuardable, esPersonaNatural } from '../lib/documentos.ts'
 import {
   buscarMismoPrograma,
   interpretarJev,
@@ -191,8 +192,8 @@ export async function sincronizarContratos(env: Env, o: Opciones = {}): Promise<
         )
         .bind(
           c.id_contrato, c.referencia, c.proceso, c.entidad_id, c.contratista,
-          // persona natural: no se guarda su cédula (como en el pipeline)
-          esCedula(c.documento_contratista) ? null : c.documento_contratista,
+          // sólo el NIT normalizado de una empresa; de una persona natural no se guarda el número (como en el pipeline)
+          documentoContratistaGuardable(c.documento_contratista),
           c.tipo_contrato, c.modalidad, c.justificacion_modalidad, c.objeto, c.valor, c.valor_facturado, c.valor_pagado,
           c.fecha_firma, c.fecha_inicio, c.fecha_fin, c.estado, c.municipio, c.departamento, c.url_proceso, c.origen, ahora
         )
@@ -349,11 +350,8 @@ export async function sincronizarContratos(env: Env, o: Opciones = {}): Promise<
   return r
 }
 
-/** Documento de persona natural (cédula): sólo dígitos, hasta 8, o 10 que empiezan por 1. Un NIT no lo es. */
-export const esCedula = (doc: string | null) => {
-  const d = (doc ?? '').trim()
-  return /^\d+$/.test(d) && (d.length <= 8 || (d.length === 10 && d[0] === '1'))
-}
+/** Documento de persona natural (lib/documentos.ts): todo lo que, normalizado, no es el NIT de una empresa. */
+export const esCedula = (doc: string | null) => esPersonaNatural(doc)
 
 // ---------------------------------------------------------------------------- documentos y facturas
 

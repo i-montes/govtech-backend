@@ -55,14 +55,55 @@ def nodo_publico(v, sal: bytes):
     import hashlib
     import hmac
     if isinstance(v, str) and v.startswith("ctr:") and es_persona_natural(v[4:]):
-        return "ctr:pn-" + hmac.new(sal, v[4:].strip().encode(), hashlib.sha256).hexdigest()[:12]
+        return "ctr:pn-" + hmac.new(sal, normalizar_documento(v[4:]).encode(), hashlib.sha256).hexdigest()[:12]
     return v
 
 
+# Copia de comun.py (este script no lo importa). Números de documento de contratistas y entidades: un solo formato (igual que src/lib/documentos.ts del backend).
+# Orden Administrativa DIAN 0004 de 1989: NIT de persona jurídica de 800.000.000 a 999.999.999; el de una persona
+# natural es su cédula (y los rangos 600.000.000–799.999.999 eran de personas naturales); dígito de verificación
+# módulo 11 con pesos 3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71 desde el último dígito.
+_PESOS_DV = (3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71)
+_RX_CON_GUION = re.compile(r"([\d.,\s]+?)\s*-\s*(\d)")
+
+
+def digito_verificacion(base: str) -> int:
+    r = sum(int(d) * _PESOS_DV[i] for i, d in enumerate(reversed(base))) % 11
+    return 11 - r if r > 1 else r
+
+
+def normalizar_documento(valor) -> str | None:
+    """'16.123.456' → '16123456'; '899999466-8' → '899999466'; '8903990113' → '890399011' (si el dígito cuadra);
+    sin ceros a la izquierda; letras en mayúscula; None si no trae dígitos ('No Definido')."""
+    s = str(valor if valor is not None else "").strip().upper()
+    if not re.search(r"\d", s):
+        return None
+    m = _RX_CON_GUION.fullmatch(s)
+    if m:
+        s = m.group(1)
+    s = re.sub(r"[^0-9A-Z]", "", s)
+    if s.isdigit():
+        s = s.lstrip("0")
+        if len(s) == 10 and s[0] in "89" and digito_verificacion(s[:9]) == int(s[9]):
+            s = s[:9]
+    return s or None
+
+
+def es_nit_persona_juridica(doc: str | None) -> bool:
+    return bool(doc) and len(doc) == 9 and doc.isdigit() and doc[0] in "89"
+
+
 def es_persona_natural(doc) -> bool:
-    """Mismo criterio que comun.es_persona_natural: cédula (hasta 8 dígitos, o 10 que empiezan por 1). Los NIT tienen 9."""
-    d = str(doc or "").strip()
-    return d.isdigit() and (len(d) <= 8 or (len(d) == 10 and d[0] == "1"))
+    """Todo documento que, normalizado, no es el NIT de una empresa: cédulas (con o sin puntos o dígito de
+    verificación), pasaportes y rangos de NIT de personas naturales. Ante la duda, persona."""
+    n = normalizar_documento(doc)
+    return n is not None and not es_nit_persona_juridica(n)
+
+
+def documento_guardable(doc) -> str | None:
+    """Lo que puede salir a D1 como documento de contratista: el NIT normalizado de una empresa, o None."""
+    n = normalizar_documento(doc)
+    return n if es_nit_persona_juridica(n) else None
 
 
 def lit(v) -> str:
@@ -78,7 +119,8 @@ def lit(v) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
-RX_NUMERO = re.compile(r"(?<!\d)(?<!PCCNTR\.)(?<!PPI\.)(\d{6,10})(?!\d)")
+# un número de 6 a 12 cifras, seguidas o con puntos de miles (16.123.456): se compara ya normalizado con las cédulas
+RX_NUMERO = re.compile(r"(?<![\d.])(?<!PCCNTR\.)(?<!PPI\.)(\d{1,3}(?:\.\d{3}){1,3}|\d{6,12})(?![\d])")
 
 
 def es_identificador(col: str) -> bool:
@@ -112,7 +154,8 @@ class Escritor:
                     if upd else f" ON CONFLICT ({', '.join(pk)}) DO NOTHING")
         cab = f"INSERT INTO {nombre} ({', '.join(cols)}) VALUES\n"
         partes, lote, tam = ([antes.rstrip(";") + ";\n"] if antes else []), [], len(cab) + len(cola)
-        limpiar = (lambda v: RX_NUMERO.sub(lambda m: "[documento]" if m.group(1) in self.cedulas else m.group(0), v)) \
+        limpiar = (lambda v: RX_NUMERO.sub(
+            lambda m: "[documento]" if normalizar_documento(m.group(1)) in self.cedulas else m.group(0), v)) \
             if self.cedulas else None
         for f in filas:
             if limpiar:
@@ -162,8 +205,8 @@ def main() -> None:
     cedulas = set()
     for t in ("contratos", "otros_contratos"):
         if hay(con, t):
-            cedulas |= {str(d).strip() for (d,) in con.execute(f"SELECT DISTINCT documento_contratista FROM {t}")
-                        if es_persona_natural(d) and len(str(d).strip()) >= 6}
+            cedulas |= {normalizar_documento(d) for (d,) in con.execute(f"SELECT DISTINCT documento_contratista FROM {t}")
+                        if es_persona_natural(d) and len(normalizar_documento(d)) >= 6}
     w = Escritor(salida / "reales", cedulas=cedulas)
     ahora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -176,7 +219,7 @@ def main() -> None:
     w.tabla("fuentes", ["id", "nombre", "tipo", "url", "fecha_corte", "descargada_en", "sha256"], ["id"], fuentes)
     ids_fuente = {f["id"] for f in fuentes}
 
-    entidades = filas(con, "SELECT * FROM entidades")
+    entidades = [{**e, "nit": normalizar_documento(e.get("nit"))} for e in filas(con, "SELECT * FROM entidades")]
     w.tabla("entidades", ["id", "nombre", "tipo", "nit", "municipio", "departamento", "orden"], ["id"], entidades)
     ids_ent = {e["id"] for e in entidades}
 
@@ -229,8 +272,7 @@ def main() -> None:
             bpin_de[r[0]] = r[1]
     contratos = filas(con, "SELECT * FROM contratos")
     for c in contratos:
-        if es_persona_natural(c.get("documento_contratista")):
-            c["documento_contratista"] = None
+        c["documento_contratista"] = documento_guardable(c.get("documento_contratista"))
         if c.get("entidad_id") not in ids_ent:
             c["entidad_id"] = None
         if c.get("programa_id") not in progs:
@@ -364,8 +406,7 @@ def main() -> None:
     if hay(con, "otros_contratos"):
         oc = filas(con, "SELECT * FROM otros_contratos")
         for r in oc:
-            if es_persona_natural(r.get("documento_contratista")):
-                r["documento_contratista"] = None
+            r["documento_contratista"] = documento_guardable(r.get("documento_contratista"))
         w.tabla("otros_contratos", ["id_contrato", "documento_contratista", "entidad", "tipo_contrato", "valor", "fecha_inicio",
                                     "fecha_fin", "objeto"], ["id_contrato"], oc)
 
