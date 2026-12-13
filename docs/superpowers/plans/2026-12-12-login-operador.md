@@ -46,7 +46,7 @@
 
 ---
 
-### Tarea 1: Esquema, migración 0004 y consultas
+### Task 1: Esquema, migración 0004 y consultas
 
 **Archivos:**
 - Modificar: `src/db/schema.ts`
@@ -71,7 +71,7 @@
 - [ ] **Paso 4:** Corre la prueba y `bun run typecheck && bun run test && bun run test:http`. Esperado: todo pasa, porque `test:http` ya aplica la 0004.
 - [ ] **Paso 5:** Commit `feat(operador): esquema de usuarios, dispositivos, sesiones, puntos y jornadas (migración 0004)`.
 
-### Tarea 2: Utilidades puras (hora de Colombia, token de sesión, enmascarado, clave de lista)
+### Task 2: Utilidades puras (hora de Colombia, token de sesión, enmascarado, clave de lista)
 
 **Archivos:**
 - Crear: `src/lib/hora-co.ts`, `src/services/sesion-token.ts`
@@ -104,7 +104,7 @@
 - [ ] **Paso 4:** Corre `bun run typecheck && bun run test`. Esperado: pasa.
 - [ ] **Paso 5:** Commit `feat(operador): utilidades de hora de Colombia, token de sesión y enmascarado`.
 
-### Tarea 3: Datos de ejemplo (`asegurarDemo`), ruta de siembra y Cron Trigger
+### Task 3: Datos de ejemplo (`asegurarDemo`), ruta de siembra y Cron Trigger
 
 **Archivos:**
 - Crear: `src/services/demo-operador.ts`
@@ -140,7 +140,7 @@
 - [ ] **Paso 5:** Corre `bun run typecheck && bun run test && bun run test:http`. Esperado: pasa.
 - [ ] **Paso 6:** Commit `feat(operador): datos de ejemplo diarios con cron y ruta de siembra`.
 
-### Tarea 4: Pedir código y verificar (`/operador/sesion/codigo`, `/operador/sesion/verificar`)
+### Task 4: Pedir código y verificar (`/operador/sesion/codigo`, `/operador/sesion/verificar`)
 
 **Archivos:**
 - Crear: `src/services/acceso-operador.ts`, `src/routes/operador.ts`
@@ -190,7 +190,7 @@ Reglas, todas de la spec, secciones "API" y "Envío del código":
 - [ ] **Paso 5:** Corre `bun run typecheck && bun run test && bun run test:http`. Esperado: pasa.
 - [ ] **Paso 6:** Commit `feat(operador): pedir y verificar código de acceso con sesión atada al dispositivo`.
 
-### Tarea 5: Sesión y jornada (middleware, `/sesion`, `/jornada`, `/jornada/lista`, `/compatibilidad`, `/sesion/cerrar`)
+### Task 5: Sesión y jornada (middleware, `/sesion`, `/jornada`, `/jornada/lista`, `/compatibilidad`, `/sesion/cerrar`)
 
 **Archivos:**
 - Crear: `src/middleware/sesion.ts`
@@ -226,7 +226,7 @@ Reglas, todas de la spec, secciones "API" y "Envío del código":
 - [ ] **Paso 5:** Corre `bun run typecheck && bun run test && bun run test:http`. Esperado: pasa.
 - [ ] **Paso 6:** Commit `feat(operador): sesión, jornada, lista del punto y compatibilidad`.
 
-### Tarea 6: Aprobación provisional de dispositivos, desactivación de usuarios y documentación
+### Task 6: Aprobación provisional de dispositivos, desactivación de usuarios y documentación
 
 **Archivos:**
 - Modificar: `src/routes/admin.ts`, `src/services/acceso-operador.ts`, `docs/api.md`, `README.md`
