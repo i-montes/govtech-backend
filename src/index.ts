@@ -17,6 +17,7 @@ import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
+import { purgarContadoresVencidos } from './db/operador.ts'
 import { asegurarDemo } from './services/demo-operador.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
@@ -31,6 +32,13 @@ app.use('/v1/*', corsApi)
 app.use('/public/*', corsApi)
 
 app.get('/health', (c) => c.json({ servicio: 'Verídia', ok: true }))
+
+// `/operador` nunca se guarda en caché, tampoco sus errores (401 `sesion_invalida`, 400, 429): este
+// middleware va antes que el límite por IP y pone el header después, sobre la respuesta final.
+app.use('/operador/*', async (c, next) => {
+  await next()
+  c.header('Cache-Control', 'no-store')
+})
 
 // Capa 1 (IP) antes que cualquier otra cosa; el resto de la cadena va en cada ruta con `conToken`.
 app.use('/v1/*', (c, next) => (excluidaDeLimiteIp(c.req.path) ? next() : rateLimitIp(c, next)))
@@ -64,12 +72,21 @@ app.notFound((c) =>
 )
 app.onError(errorHandler)
 
-/** Cron diario (05:05 UTC = 00:05 Colombia): deja lista la jornada de ejemplo de hoy. */
+/**
+ * Cron diario (05:05 UTC = 00:05 Colombia): deja lista la jornada de ejemplo de hoy y borra los
+ * contadores de solicitud vencidos (en KV los borraba el TTL; en D1 hay que hacerlo).
+ */
 function scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+  const ahoraMs = Date.now()
   ctx.waitUntil(
-    asegurarDemo(env, Date.now())
+    asegurarDemo(env, ahoraMs)
       .then(() => undefined)
       .catch((err) => console.error('cron demo', resumenError(err)))
+  )
+  ctx.waitUntil(
+    purgarContadoresVencidos(env, new Date(ahoraMs).toISOString()).catch((err) =>
+      console.error('cron contadores', resumenError(err))
+    )
   )
 }
 

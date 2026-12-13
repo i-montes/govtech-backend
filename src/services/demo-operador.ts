@@ -1,3 +1,4 @@
+import { and, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { getDb } from '../db/client.ts'
 import { obtenerClaveLista } from '../db/operador.ts'
 import {
@@ -29,6 +30,8 @@ const MERCADO = 'demo_ap_mercado'
 const KIT = 'demo_ap_kit'
 const TRANSFERENCIA = 'demo_ap_transferencia'
 const PUNTO = 'demo_punto_centro'
+const DISP_DEMO_A = 'demo_disp_a'
+const IDS_OPERADORES = ['demo_op_a', 'demo_op_b']
 const VERSION = 3
 
 type Resultado = 'compatible' | 'incompatible'
@@ -94,6 +97,8 @@ type Stmt = { run?: unknown }
  * Crea, si faltan, los datos de ejemplo de la jornada de hoy (hora de Colombia). Idempotente: todo es
  * INSERT … ON CONFLICT DO NOTHING y `creadas` cuenta las filas realmente insertadas. Solo toca filas
  * con id `demo_…` y los `beneficiarios` cuyo `id_protegido` sale de los 10 documentos fijos.
+ * Además restaura (R11) el estado `activo` y sin bloqueo de `demo_op_a`/`demo_op_b` y el dispositivo
+ * demo de A como `aprobado`, con UPDATE limitados a esos ids.
  * La `clave_lista` se genera una vez, al crear la jornada; después se lee la guardada.
  */
 export async function asegurarDemo(
@@ -157,12 +162,39 @@ export async function asegurarDemo(
     db.insert(compatibilidadReglas).values(reglas.map((r) => ({ version: VERSION, ...r }))).onConflictDoNothing().returning({ v: compatibilidadReglas.version }),
     db.insert(beneficiarios).values(idsPersonas.map((id) => ({ idProtegido: id, nombreNormalizado: null, municipio: 'Cali' }))).onConflictDoNothing().returning({ id: beneficiarios.idProtegido }),
     db.insert(usuarios).values(filasOp).onConflictDoNothing().returning({ id: usuarios.id }),
-    db.insert(dispositivos).values({ id: 'demo_disp_a', usuarioId: 'demo_op_a', huellaHash: huella, estado: 'aprobado', creadoEn: ahoraIso, aprobadoEn: ahoraIso }).onConflictDoNothing().returning({ id: dispositivos.id }),
+    db.insert(dispositivos).values({ id: DISP_DEMO_A, usuarioId: 'demo_op_a', huellaHash: huella, estado: 'aprobado', creadoEn: ahoraIso, aprobadoEn: ahoraIso }).onConflictDoNothing().returning({ id: dispositivos.id }),
     db.insert(jornadas).values({
       id: jornadaId, puntoId: PUNTO, tipoApoyoId: MERCADO, fecha, horaInicio: '00:00', horaFin: '23:59',
       cantidadPorPersona: 1, cupo: 200, topeAmarillos: 3, compatibilidadVersion: VERSION,
       claveLista: randomToken(32), estado: 'abierta'
     }).onConflictDoNothing().returning({ id: jornadas.id })
+  ])
+
+  // R11: la demo es pública a propósito, así que una acción de admin (desactivar, bloquear, aprobar
+  // otro dispositivo de A) no puede dejarla rota para siempre. Cada corrida restaura, solo en las
+  // filas `demo_…` con `es_demo = 1`, lo que el login necesita. No cuenta en `creadas`.
+  await db.batch([
+    db
+      .update(usuarios)
+      .set({ estado: 'activo', bloqueadoHasta: null })
+      .where(
+        and(
+          inArray(usuarios.id, IDS_OPERADORES),
+          eq(usuarios.esDemo, 1),
+          or(ne(usuarios.estado, 'activo'), isNotNull(usuarios.bloqueadoHasta))
+        )
+      ),
+    db
+      .update(dispositivos)
+      .set({ estado: 'aprobado', aprobadoEn: sql`coalesce(${dispositivos.aprobadoEn}, ${ahoraIso})` })
+      .where(
+        and(
+          eq(dispositivos.id, DISP_DEMO_A),
+          eq(dispositivos.usuarioId, 'demo_op_a'),
+          eq(dispositivos.huellaHash, huella),
+          ne(dispositivos.estado, 'aprobado')
+        )
+      )
   ])
 
   const clave = await obtenerClaveLista(env, jornadaId)
