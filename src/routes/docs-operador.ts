@@ -39,7 +39,7 @@ export function registrarDocsOperador(registro: Registro) {
   const Usuario = z
     .object({
       nombre: z.string().openapi({ example: 'Operador Demo A' }),
-      entidad: z.string().nullable().openapi({ example: 'Operador Logístico del Valle S.A.S.' })
+      entidad: z.string().nullable().openapi({ example: 'Alcaldía de Cali' })
     })
     .openapi('UsuarioOperador')
 

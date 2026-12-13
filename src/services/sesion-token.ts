@@ -1,15 +1,33 @@
 import { hmacHex, exigirSecreto } from '../lib/crypto.ts'
 import { normalizarDocumento } from './identity.ts'
 
-const SESION_RE = /^vso_([a-z0-9]{16})_([A-Za-z0-9_-]{43})$/
+export type PrefijoSesion = 'vso' | 'vsp'
 
-export function formatoSesion(id: string, secreto: string): string {
-  return `vso_${id}_${secreto}`
+const SESION_RE = {
+  vso: /^vso_([a-z0-9]{16})_([A-Za-z0-9_-]{43})$/,
+  vsp: /^vsp_([a-z0-9]{16})_([A-Za-z0-9_-]{43})$/
 }
 
-export function parsearSesion(raw: string): { id: string; secreto: string } | null {
-  const m = SESION_RE.exec(raw)
+export function formatoSesion(id: string, secreto: string, prefijo: PrefijoSesion = 'vso'): string {
+  return `${prefijo}_${id}_${secreto}`
+}
+
+export function parsearSesion(raw: string, prefijo: PrefijoSesion = 'vso'): { id: string; secreto: string } | null {
+  const m = SESION_RE[prefijo].exec(raw)
   return m ? { id: m[1]!, secreto: m[2]! } : null
+}
+
+/** Correo normalizado: trim y minúsculas. */
+export function normalizarCorreo(correo: string): string {
+  return correo.trim().toLowerCase()
+}
+
+/** Primer carácter + `*****` + `@dominio`: no revela el largo del usuario. "n*****@cali.gov.co". */
+export function correoEnmascarado(correo: string): string {
+  const c = normalizarCorreo(correo)
+  const i = c.lastIndexOf('@')
+  const local = i < 0 ? c : c.slice(0, i)
+  return `${[...local][0] ?? ''}*****${i < 0 ? '' : c.slice(i)}`
 }
 
 /** `***` + últimos 4 caracteres del teléfono. */

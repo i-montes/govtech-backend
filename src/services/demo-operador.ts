@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { getDb } from '../db/client.ts'
 import { obtenerClaveLista } from '../db/operador.ts'
+import { insertarCuentaPanel } from '../db/panel.ts'
 import {
   beneficiarios,
   compatibilidadReglas,
@@ -25,13 +26,13 @@ const DIA_MS = 24 * 60 * 60 * 1000
 export const DISPOSITIVO_DEMO = 'demo-dispositivo-00000000000001'
 const ENT_CALI = 'demo_ent_cali'
 const ENT_NACION = 'demo_ent_nacion'
-const ENT_OPERADOR = 'demo_ent_operador'
 const MERCADO = 'demo_ap_mercado'
 const KIT = 'demo_ap_kit'
 const TRANSFERENCIA = 'demo_ap_transferencia'
 const PUNTO = 'demo_punto_centro'
 const DISP_DEMO_A = 'demo_disp_a'
 const IDS_OPERADORES = ['demo_op_a', 'demo_op_b']
+const IDS_PANEL = ['demo_panel_cali', 'demo_panel_veeduria']
 const VERSION = 3
 
 type Resultado = 'compatible' | 'incompatible'
@@ -97,7 +98,7 @@ type Stmt = { run?: unknown }
  * Crea, si faltan, los datos de ejemplo de la jornada de hoy (hora de Colombia). Idempotente: todo es
  * INSERT … ON CONFLICT DO NOTHING y `creadas` cuenta las filas realmente insertadas. Solo toca filas
  * con id `demo_…` y los `beneficiarios` cuyo `id_protegido` sale de los 10 documentos fijos.
- * Además restaura (R11) el estado `activo` y sin bloqueo de `demo_op_a`/`demo_op_b` y el dispositivo
+ * Además restaura (R11) el estado `activo` y sin bloqueo de `demo_op_a`/`demo_op_b` y de las cuentas `demo_panel_*`, la entidad `demo_ent_cali` de los operadores (R-P3) y el dispositivo
  * demo de A como `aprobado`, con UPDATE limitados a esos ids.
  * La `clave_lista` se genera una vez, al crear la jornada; después se lee la guardada.
  */
@@ -122,7 +123,7 @@ export async function asegurarDemo(
       return {
         id: o.id,
         rol: 'operador',
-        entidadId: ENT_OPERADOR,
+        entidadId: ENT_CALI,
         nombre: o.nombre,
         documentoHash,
         tipoDocumento: 'CC',
@@ -130,6 +131,27 @@ export async function asegurarDemo(
         telefono: o.tel,
         estado: 'activo',
         esDemo: 1,
+        creadoEn: ahoraIso
+      }
+    })
+  )
+  const cuentasPanel = await Promise.all(
+    [
+      { id: 'demo_panel_cali', rol: 'funcionario', entidadId: ENT_CALI, nombre: 'Admin Demo Cali', correo: 'admin.demo@cali.gov.co', tel: '+573000009001', numero: '1000000101', exp: '2011-03-10' },
+      { id: 'demo_panel_veeduria', rol: 'veeduria', entidadId: null, nombre: 'Veeduría Demo', correo: 'veeduria.demo@veridia.example', tel: '+573000009002', numero: '1000000102', exp: '2011-03-11' }
+    ].map(async (c) => {
+      const documentoHash = await idProtegido(env, 'CC', c.numero)
+      return {
+        id: c.id,
+        rol: c.rol as 'funcionario' | 'veeduria',
+        entidadId: c.entidadId,
+        nombre: c.nombre,
+        correo: c.correo,
+        telefono: c.tel,
+        documentoHash,
+        tipoDocumento: 'CC' as const,
+        fechaExpedicionHash: await hmacHex(secreto, `fexp:${documentoHash}:${c.exp}`),
+        esDemo: 1 as const,
         creadoEn: ahoraIso
       }
     })
@@ -150,7 +172,6 @@ export async function asegurarDemo(
 
   await ejecutar([
     db.insert(entidades).values({ id: ENT_CALI, nombre: CALI, tipo: 'alcaldia', nit: '890399011-3', municipio: 'Cali', departamento: 'Valle del Cauca' }).onConflictDoNothing().returning({ id: entidades.id }),
-    db.insert(entidades).values({ id: ENT_OPERADOR, nombre: 'Operador Logístico del Valle S.A.S.', tipo: 'privado', nit: '900123456-7', municipio: 'Cali' }).onConflictDoNothing().returning({ id: entidades.id }),
     db.insert(entidades).values({ id: ENT_NACION, nombre: NACION, tipo: 'nacion' }).onConflictDoNothing().returning({ id: entidades.id }),
     db.insert(puntos).values({ id: PUNTO, entidadId: ENT_CALI, nombre: 'Punto Centro', municipio: 'Cali' }).onConflictDoNothing().returning({ id: puntos.id }),
     db.insert(tiposApoyo).values([
@@ -170,6 +191,9 @@ export async function asegurarDemo(
     }).onConflictDoNothing().returning({ id: jornadas.id })
   ])
 
+  // Cuentas demo del panel (código 123456, nada se envía). Un conflicto no las toca.
+  for (const c of cuentasPanel) insertadas.push((await insertarCuentaPanel(env, c)) ? 1 : 0)
+
   // R11: la demo es pública a propósito, así que una acción de admin (desactivar, bloquear, aprobar
   // otro dispositivo de A) no puede dejarla rota para siempre. Cada corrida restaura, solo en las
   // filas `demo_…` con `es_demo = 1`, lo que el login necesita. No cuenta en `creadas`.
@@ -180,6 +204,19 @@ export async function asegurarDemo(
       .where(
         and(
           inArray(usuarios.id, IDS_OPERADORES),
+          eq(usuarios.esDemo, 1),
+          or(ne(usuarios.estado, 'activo'), isNotNull(usuarios.bloqueadoHasta))
+        )
+      ),
+    // R-P3: el operador es del equipo del funcionario, así que su entidad es la Alcaldía; corrige
+    // producción, donde tenían `demo_ent_operador`. Solo esos dos ids.
+    db.update(usuarios).set({ entidadId: ENT_CALI }).where(inArray(usuarios.id, IDS_OPERADORES)),
+    db
+      .update(usuarios)
+      .set({ estado: 'activo', bloqueadoHasta: null })
+      .where(
+        and(
+          inArray(usuarios.id, IDS_PANEL),
           eq(usuarios.esDemo, 1),
           or(ne(usuarios.estado, 'activo'), isNotNull(usuarios.bloqueadoHasta))
         )

@@ -160,7 +160,8 @@ El inicio de sesión de la app del operador (`/operador`, ver [`docs/api.md`](do
 | Dispositivo | `demo-dispositivo-00000000000001` (aprobado) | ninguno: sirve para probar la aprobación |
 
 - El código de acceso de los operadores de ejemplo es siempre **`1234`** y no se envía nada por WhatsApp.
-- Organización de ambos: "Operador Logístico del Valle S.A.S." (NIT 900123456-7). Punto "Punto Centro", de la "Alcaldía de Cali" (NIT 890399011-3); "Gobierno nacional" aparece en el historial.
+- Organización de ambos: la "Alcaldía de Cali" (NIT 890399011-3), porque el operador es del equipo del funcionario. Punto "Punto Centro", de la misma Alcaldía; "Gobierno nacional" aparece en el historial.
+- Cuentas demo del panel (código **`123456`**, no se envía nada): `admin.demo@cali.gov.co` (funcionario, Alcaldía de Cali, celular `***9001`) y `veeduria.demo@veridia.example` (veeduría, sin entidad, celular `***9002`). `asegurarDemo` las crea y, cada día, las deja activas y sin bloqueo.
 - La jornada de ejemplo (`demo_jor_AAAAMMDD`) reparte Mercado, 1 por persona, cupo 200 y tope de 3 amarillos, de 00:00 a 23:59 de hoy en hora de Colombia, para que funcione a cualquier hora.
 - Flujo de aprobación: B verifica con un dispositivo nuevo y queda `pendiente`; el equipo lo ve con `GET /admin/dispositivos?estado=pendiente` y lo aprueba con `POST /admin/dispositivos/:id/aprobar`. Para dar de baja a un operador: `POST /admin/usuarios/:id/desactivar` (sus sesiones dejan de valer de inmediato).
 

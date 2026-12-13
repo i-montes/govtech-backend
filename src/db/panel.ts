@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm'
 import { getDb } from './client.ts'
-import { bitacoraAccesos, codigosPanel, sesionesPanel, usuarios } from './schema.ts'
+import { bitacoraAccesos, codigosPanel, entidades, sesionesPanel, usuarios } from './schema.ts'
 
 type EnvDb = Pick<Env, 'DB'>
 
@@ -21,6 +21,26 @@ export async function obtenerUsuarioPorCorreo(env: EnvDb, correo: string) {
     })
     .from(usuarios)
     .where(eq(usuarios.correo, correo))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+/** Usuario por id con su entidad (si tiene), para armar la respuesta de ingreso. */
+export async function obtenerUsuarioPanelPorId(env: EnvDb, id: string) {
+  const rows = await getDb(env as Env)
+    .select({
+      id: usuarios.id,
+      rol: usuarios.rol,
+      nombre: usuarios.nombre,
+      estado: usuarios.estado,
+      bloqueadoHasta: usuarios.bloqueadoHasta,
+      entidadId: entidades.id,
+      entidadNombre: entidades.nombre,
+      entidadNit: entidades.nit
+    })
+    .from(usuarios)
+    .leftJoin(entidades, eq(usuarios.entidadId, entidades.id))
+    .where(eq(usuarios.id, id))
     .limit(1)
   return rows[0] ?? null
 }

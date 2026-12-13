@@ -12,6 +12,8 @@ import { docs } from './routes/docs.ts'
 import { entregasRouter } from './routes/entregas.ts'
 import { importRouter } from './routes/import.ts'
 import { operador } from './routes/operador.ts'
+import { sinCache } from './routes/login-comun.ts'
+import { panel } from './routes/panel.ts'
 import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
@@ -35,16 +37,15 @@ app.get('/health', (c) => c.json({ servicio: 'Verídia', ok: true }))
 
 // `/operador` nunca se guarda en caché, tampoco sus errores (401 `sesion_invalida`, 400, 429): este
 // middleware va antes que el límite por IP y pone el header después, sobre la respuesta final.
-app.use('/operador/*', async (c, next) => {
-  await next()
-  c.header('Cache-Control', 'no-store')
-})
+app.use('/operador/*', sinCache)
+app.use('/panel/*', sinCache)
 
 // Capa 1 (IP) antes que cualquier otra cosa; el resto de la cadena va en cada ruta con `conToken`.
 app.use('/v1/*', (c, next) => (excluidaDeLimiteIp(c.req.path) ? next() : rateLimitIp(c, next)))
 app.use('/admin/*', rateLimitIp)
 app.use('/public/*', rateLimitIp)
 app.use('/operador/*', rateLimitIp)
+app.use('/panel/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
 // `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
@@ -57,6 +58,7 @@ app.route('/v1/cuenta', cuenta)
 app.route('/admin', admin)
 app.route('/public', publico)
 app.route('/operador', operador)
+app.route('/panel', panel)
 app.route('/', docs)
 app.route('/', datos)
 app.route('/import', importRouter)
