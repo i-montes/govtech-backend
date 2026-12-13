@@ -9,15 +9,17 @@ import {
   obtenerDispositivo,
   obtenerUsuarioConEntidad,
   obtenerUsuarioPorDocumento,
-  registrarIntentoFallido
+  registrarIntentoFallido,
+  obtenerSesionVigente,
+  revocarSesionesPorId
 } from '../db/operador.ts'
 import { esLocal } from '../lib/entorno.ts'
 import { resumenError } from '../lib/errors.ts'
 import { exigirSecreto, hmacHex, randomToken, sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
 import { fechaCo, finDelDiaCo, instanteCo } from '../lib/hora-co.ts'
 import { idProtegido } from './identity.ts'
-import { celularEnmascarado, celularFalso, formatoSesion } from './sesion-token.ts'
-import { nuevoTokenId } from './tokens.ts'
+import { celularEnmascarado, celularFalso, formatoSesion, parsearSesion } from './sesion-token.ts'
+import { expirado, nuevoTokenId } from './tokens.ts'
 import { enviarTexto } from './whatsapp.ts'
 
 // Nada de este módulo registra documento, fecha, código (salvo en local), teléfono ni token: solo
@@ -334,4 +336,88 @@ export async function crearSesion(
     creadoEn: new Date(ahoraMs).toISOString()
   })
   return { token: formatoSesion(id, secreto), expiraEn, jornadaId }
+}
+
+export type SesionValida = {
+  sesionId: string
+  usuarioId: string
+  dispositivoId: string
+  jornadaId: string | null
+  expiraEn: string
+}
+
+type SesionCacheada = {
+  hash: string
+  usuarioId: string
+  dispositivoId: string
+  jornadaId: string | null
+  expiraEn: string
+  revocada: boolean
+  usuarioEstado: string
+  dispositivoEstado: string
+}
+
+/** Vida de la caché `ses:`; la marca `rses:` dura más para ganarle a una recarga concurrente. */
+const TTL_CACHE_SESION = 60
+const TTL_MARCA_SESION = 120
+
+/**
+ * Valida un `vso_…` como `verificarToken`: marca `rses:<id>` → caché `ses:<id>` → D1. Exige hash
+ * igual, sin vencer ni revocar, usuario `activo` y dispositivo `aprobado`. Null en cualquier otro caso.
+ */
+export async function verificarSesion(env: Env, raw: string): Promise<SesionValida | null> {
+  const pepper = exigirSecreto(env.TOKEN_PEPPER)
+  const parsed = parsearSesion(raw)
+  if (!parsed) return null
+  const { id, secreto } = parsed
+  const clave = `ses:${id}`
+
+  if ((await env.CACHE.get(`rses:${id}`)) !== null) return null
+
+  let datos = await env.CACHE.get<SesionCacheada>(clave, 'json')
+  if (!datos) {
+    const fila = await obtenerSesionVigente(env, id)
+    if (!fila) return null
+    datos = {
+      hash: fila.hash,
+      usuarioId: fila.usuarioId,
+      dispositivoId: fila.dispositivoId,
+      jornadaId: fila.jornadaId,
+      expiraEn: fila.expiraEn,
+      revocada: fila.revocadaEn !== null,
+      usuarioEstado: fila.usuarioEstado,
+      dispositivoEstado: fila.dispositivoEstado
+    }
+    await env.CACHE.put(clave, JSON.stringify(datos), { expirationTtl: TTL_CACHE_SESION })
+  }
+
+  const hash = await hmacHex(pepper, secreto)
+  if (!timingSafeEqual(hash, datos.hash)) return null
+  if (
+    datos.revocada ||
+    datos.usuarioEstado !== 'activo' ||
+    datos.dispositivoEstado !== 'aprobado' ||
+    expirado(datos.expiraEn)
+  ) {
+    return null
+  }
+  return {
+    sesionId: id,
+    usuarioId: datos.usuarioId,
+    dispositivoId: datos.dispositivoId,
+    jornadaId: datos.jornadaId,
+    expiraEn: datos.expiraEn
+  }
+}
+
+/**
+ * Revoca sesiones con efecto inmediato, en el orden de `revocarToken`: primero la marca `rses:<id>`
+ * (TTL 120 > 60 de `ses:`) para que una recarga concurrente de la caché no las resucite, luego D1
+ * y al final se borra la caché.
+ */
+export async function revocarSesiones(env: Env, sesionIds: string[]): Promise<void> {
+  if (sesionIds.length === 0) return
+  await Promise.all(sesionIds.map((id) => env.CACHE.put(`rses:${id}`, '1', { expirationTtl: TTL_MARCA_SESION })))
+  await revocarSesionesPorId(env, sesionIds, new Date().toISOString())
+  await Promise.all(sesionIds.map((id) => env.CACHE.delete(`ses:${id}`)))
 }

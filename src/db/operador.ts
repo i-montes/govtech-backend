@@ -1,11 +1,15 @@
-import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { getDb } from './client.ts'
 import {
   codigosAcceso,
+  compatibilidadReglas,
+  compatibilidadVersiones,
   dispositivos,
   entidades,
+  entregasJornada,
   jornadaOperadores,
   jornadas,
+  listaJornada,
   puntos,
   sesiones,
   tiposApoyo,
@@ -236,32 +240,108 @@ export async function revocarSesionesDeUsuario(env: EnvDb, usuarioId: string, ah
   return rows.map((r) => r.id)
 }
 
-/** Jornada de la fecha (AAAA-MM-DD, hora de Colombia) asignada al usuario, con punto y tipo de apoyo. */
-export async function obtenerJornadaDelUsuario(env: EnvDb, usuarioId: string, fecha: string) {
+/** Marca `revocada_en` en las sesiones vigentes de la lista (las ya revocadas conservan su fecha). */
+export async function revocarSesionesPorId(env: EnvDb, ids: string[], ahora: string): Promise<void> {
+  if (ids.length === 0) return
+  await getDb(env as Env)
+    .update(sesiones)
+    .set({ revocadaEn: ahora })
+    .where(and(inArray(sesiones.id, ids), isNull(sesiones.revocadaEn)))
+}
+
+/**
+ * Jornada por id (la de `sesiones.jornada_id`), con punto, su entidad y tipo de apoyo. Columnas
+ * explícitas y sin `clave_lista`: esa solo sale por `obtenerListaDeJornada`.
+ */
+export async function obtenerJornadaConDetalle(env: EnvDb, jornadaId: string) {
   const rows = await getDb(env as Env)
     .select({
       id: jornadas.id,
       fecha: jornadas.fecha,
       horaInicio: jornadas.horaInicio,
       horaFin: jornadas.horaFin,
+      estado: jornadas.estado,
       cantidadPorPersona: jornadas.cantidadPorPersona,
-      cupo: jornadas.cupo,
       topeAmarillos: jornadas.topeAmarillos,
       compatibilidadVersion: jornadas.compatibilidadVersion,
-      claveLista: jornadas.claveLista,
-      estado: jornadas.estado,
       puntoNombre: puntos.nombre,
       puntoMunicipio: puntos.municipio,
+      puntoEntidad: entidades.nombre,
       apoyoNombre: tiposApoyo.nombre,
       apoyoUnidad: tiposApoyo.unidad
     })
-    .from(jornadaOperadores)
-    .innerJoin(jornadas, eq(jornadaOperadores.jornadaId, jornadas.id))
+    .from(jornadas)
     .innerJoin(puntos, eq(jornadas.puntoId, puntos.id))
+    .leftJoin(entidades, eq(puntos.entidadId, entidades.id))
     .innerJoin(tiposApoyo, eq(jornadas.tipoApoyoId, tiposApoyo.id))
-    .where(and(eq(jornadaOperadores.usuarioId, usuarioId), eq(jornadas.fecha, fecha)))
+    .where(eq(jornadas.id, jornadaId))
     .limit(1)
   return rows[0] ?? null
+}
+
+/** Entregas de la jornada de este operador: total y amarillas. */
+export async function contarEntregasDelOperador(env: EnvDb, jornadaId: string, usuarioId: string) {
+  const rows = await getDb(env as Env)
+    .select({
+      total: sql<number>`count(*)`,
+      amarillos: sql<number>`coalesce(sum(case when ${entregasJornada.color} = 'amarillo' then 1 else 0 end), 0)`
+    })
+    .from(entregasJornada)
+    .where(and(eq(entregasJornada.jornadaId, jornadaId), eq(entregasJornada.usuarioId, usuarioId)))
+  return { total: Number(rows[0]?.total ?? 0), amarillos: Number(rows[0]?.amarillos ?? 0) }
+}
+
+/**
+ * Lista del punto: la `clave_lista` y las entradas enmascaradas. Nunca `id_protegido`: se piden
+ * columnas explícitas.
+ */
+export async function obtenerListaDeJornada(env: EnvDb, jornadaId: string) {
+  const db = getDb(env as Env)
+  const [j, entradas] = await Promise.all([
+    db.select({ claveLista: jornadas.claveLista }).from(jornadas).where(eq(jornadas.id, jornadaId)).limit(1),
+    db
+      .select({
+        clave: listaJornada.clave,
+        nombreEnmascarado: listaJornada.nombreEnmascarado,
+        documentoEnmascarado: listaJornada.documentoEnmascarado,
+        historial: listaJornada.historial
+      })
+      .from(listaJornada)
+      .where(eq(listaJornada.jornadaId, jornadaId))
+      .orderBy(asc(listaJornada.clave))
+  ])
+  return j[0] ? { claveLista: j[0].claveLista, entradas } : null
+}
+
+/** Versión de compatibilidad de la jornada, con sus reglas y los apoyos que nombran. */
+export async function obtenerCompatibilidadDeJornada(env: EnvDb, jornadaId: string) {
+  const db = getDb(env as Env)
+  const v = await db
+    .select({ version: compatibilidadVersiones.version, huella: compatibilidadVersiones.huella })
+    .from(jornadas)
+    .innerJoin(compatibilidadVersiones, eq(jornadas.compatibilidadVersion, compatibilidadVersiones.version))
+    .where(eq(jornadas.id, jornadaId))
+    .limit(1)
+  if (!v[0]) return null
+  const reglas = await db
+    .select({
+      yaRecibio: compatibilidadReglas.yaRecibio,
+      vaARecibir: compatibilidadReglas.vaARecibir,
+      resultado: compatibilidadReglas.resultado
+    })
+    .from(compatibilidadReglas)
+    .where(eq(compatibilidadReglas.version, v[0].version))
+    .orderBy(asc(compatibilidadReglas.yaRecibio), asc(compatibilidadReglas.vaARecibir))
+  const ids = [...new Set(reglas.flatMap((r) => [r.yaRecibio, r.vaARecibir]))]
+  const apoyos =
+    ids.length === 0
+      ? []
+      : await db
+          .select({ id: tiposApoyo.id, nombre: tiposApoyo.nombre })
+          .from(tiposApoyo)
+          .where(inArray(tiposApoyo.id, ids))
+          .orderBy(asc(tiposApoyo.id))
+  return { ...v[0], reglas, apoyos }
 }
 
 /** Lee la `clave_lista` guardada de una jornada (la que vale, aunque otra llamada la haya creado antes). */

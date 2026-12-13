@@ -5,7 +5,20 @@ import { z } from 'zod'
 import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
 import { ApiError } from '../lib/errors.ts'
 import { claveIp } from '../middleware/rate-limit.ts'
-import { solicitarCodigo, verificarCodigo } from '../services/acceso-operador.ts'
+import {
+  contarEntregasDelOperador,
+  obtenerCompatibilidadDeJornada,
+  obtenerJornadaConDetalle,
+  obtenerListaDeJornada,
+  obtenerUsuarioConEntidad
+} from '../db/operador.ts'
+import { requireSesionOperador } from '../middleware/sesion.ts'
+import {
+  revocarSesiones,
+  solicitarCodigo,
+  verificarCodigo,
+  type SesionValida
+} from '../services/acceso-operador.ts'
 import type { AppEnv } from '../types.ts'
 
 export const operador = new Hono<AppEnv>()
@@ -63,4 +76,89 @@ operador.post('/sesion/verificar', zValidator('json', verificarSchema, datosInva
   if (r.tipo === 'pendiente') return c.json({ estado: 'pendiente_aprobacion' }, 202)
   const { tipo: _, ...sesion } = r
   return c.json(sesion, 200)
+})
+
+// Rutas con sesión (`vso_…`).
+const sesionActual = (c: { get(k: 'operador'): SesionValida | undefined }): SesionValida => {
+  const s = c.get('operador')
+  if (!s) throw new ApiError(401, 'sesion_invalida', 'Sesión ausente o vencida.')
+  return s
+}
+
+const sinJornada = () => new ApiError(404, 'sin_jornada', 'No tienes una jornada asignada.')
+
+operador.get('/sesion', requireSesionOperador, async (c) => {
+  const s = sesionActual(c)
+  c.header('Cache-Control', 'no-store')
+  const u = await obtenerUsuarioConEntidad(c.env, s.usuarioId)
+  if (!u) throw new ApiError(401, 'sesion_invalida', 'Sesión ausente o vencida.')
+  return c.json({ usuario: { nombre: u.nombre, entidad: u.entidad }, expira_en: s.expiraEn, jornada_id: s.jornadaId })
+})
+
+operador.get('/jornada', requireSesionOperador, async (c) => {
+  const s = sesionActual(c)
+  c.header('Cache-Control', 'no-store')
+  if (!s.jornadaId) throw sinJornada()
+  const j = await obtenerJornadaConDetalle(c.env, s.jornadaId)
+  if (!j) throw sinJornada()
+  const e = await contarEntregasDelOperador(c.env, j.id, s.usuarioId)
+  return c.json({
+    jornada: { id: j.id, fecha: j.fecha, hora_inicio: j.horaInicio, hora_fin: j.horaFin, estado: j.estado },
+    punto: { nombre: j.puntoNombre, entidad: j.puntoEntidad, municipio: j.puntoMunicipio },
+    apoyo: { nombre: j.apoyoNombre, cantidad_por_persona: j.cantidadPorPersona, unidad: j.apoyoUnidad },
+    tope_amarillos: j.topeAmarillos,
+    amarillos_usados: e.amarillos,
+    entregas_hoy: e.total,
+    compatibilidad_version: j.compatibilidadVersion
+  })
+})
+
+/** Historial guardado como JSON; si no es un arreglo, vacío. */
+const historialDe = (json: string): unknown[] => {
+  try {
+    const v: unknown = JSON.parse(json)
+    return Array.isArray(v) ? v : []
+  } catch {
+    return []
+  }
+}
+
+operador.get('/jornada/lista', requireSesionOperador, async (c) => {
+  const s = sesionActual(c)
+  c.header('Cache-Control', 'no-store')
+  if (!s.jornadaId) throw sinJornada()
+  const j = await obtenerJornadaConDetalle(c.env, s.jornadaId)
+  const lista = j ? await obtenerListaDeJornada(c.env, j.id) : null
+  if (!j || !lista) throw sinJornada()
+  return c.json({
+    jornada_id: j.id,
+    clave_lista: lista.claveLista,
+    version_compatibilidad: j.compatibilidadVersion,
+    entradas: lista.entradas.map((e) => ({
+      clave: e.clave,
+      nombre_enmascarado: e.nombreEnmascarado,
+      documento_enmascarado: e.documentoEnmascarado,
+      historial: historialDe(e.historial)
+    }))
+  })
+})
+
+operador.get('/compatibilidad', requireSesionOperador, async (c) => {
+  const s = sesionActual(c)
+  c.header('Cache-Control', 'no-store')
+  if (!s.jornadaId) throw sinJornada()
+  const k = await obtenerCompatibilidadDeJornada(c.env, s.jornadaId)
+  if (!k) throw sinJornada()
+  return c.json({
+    version: k.version,
+    huella: k.huella,
+    apoyos: k.apoyos,
+    reglas: k.reglas.map((r) => ({ ya_recibio: r.yaRecibio, va_a_recibir: r.vaARecibir, resultado: r.resultado }))
+  })
+})
+
+operador.post('/sesion/cerrar', requireSesionOperador, async (c) => {
+  const s = sesionActual(c)
+  await revocarSesiones(c.env, [s.sesionId])
+  return c.body(null, 204)
 })
