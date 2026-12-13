@@ -120,6 +120,9 @@ def lit(v) -> str:
 
 
 # un número de 6 a 12 cifras, seguidas o con puntos de miles (16.123.456): se compara ya normalizado con las cédulas
+# factura electrónica de la DIAN: «fv» (o nc, nd, ad) + NIT del emisor en 10 cifras + consecutivo; si el emisor es una
+# persona natural, ese NIT es su cédula
+RX_FACTURA = re.compile(r"(?i)(?<![a-z])(fv|nc|nd|ad)(\d{10})(\d+)")
 RX_NUMERO = re.compile(r"(?<![\d.])(?<!PCCNTR\.)(?<!PPI\.)(\d{1,3}(?:\.\d{3}){1,3}|\d{6,12})(?![\d])")
 
 
@@ -154,8 +157,9 @@ class Escritor:
                     if upd else f" ON CONFLICT ({', '.join(pk)}) DO NOTHING")
         cab = f"INSERT INTO {nombre} ({', '.join(cols)}) VALUES\n"
         partes, lote, tam = ([antes.rstrip(";") + ";\n"] if antes else []), [], len(cab) + len(cola)
-        limpiar = (lambda v: RX_NUMERO.sub(
-            lambda m: "[documento]" if normalizar_documento(m.group(1)) in self.cedulas else m.group(0), v)) \
+        limpiar = (lambda v: RX_FACTURA.sub(
+            lambda m: m.group(1) + "[documento]" + m.group(3) if normalizar_documento(m.group(2)) in self.cedulas else m.group(0),
+            RX_NUMERO.sub(lambda m: "[documento]" if normalizar_documento(m.group(1)) in self.cedulas else m.group(0), v))) \
             if self.cedulas else None
         for f in filas:
             if limpiar:
