@@ -36,6 +36,12 @@ describe('GET /v1/openapi.json', () => {
       ['post', '/reportes', 'Interno'],
       ['get', '/webhook/whatsapp', 'Webhooks'],
       ['post', '/webhook/whatsapp', 'Webhooks'],
+      ['post', '/webhook/twilio', 'Webhooks'],
+      ['post', '/webhook/twilio/estado', 'Webhooks'],
+      ['post', '/notificaciones/ayudas/{id}', 'Interno'],
+      ['get', '/notificaciones', 'Interno'],
+      ['get', '/confirmaciones/seguimiento', 'Interno'],
+      ['get', '/public/whatsapp', 'Portal (público)'],
       ['get', '/health', 'Servicio']
     ]
     for (const [metodo, ruta, tag] of esperadas) {

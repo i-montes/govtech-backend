@@ -697,7 +697,7 @@ const columnasPerfil = {
  */
 export async function guardarBeneficiario(
   env: Env,
-  b: PerfilBeneficiario & { comuna: string | null }
+  b: PerfilBeneficiario & { comuna: string | null; telefonoCifrado?: string | null }
 ): Promise<{ creado: boolean; perfil: PerfilBeneficiario }> {
   const db = getDb(env)
   const insertado = await db
@@ -713,6 +713,7 @@ export async function guardarBeneficiario(
   }
   if (b.comuna !== null) cambios.comuna = b.comuna
   if (b.telefonoHash !== null) cambios.telefonoHash = b.telefonoHash
+  if (b.telefonoCifrado) cambios.telefonoCifrado = b.telefonoCifrado
   const actualizado = await db
     .update(beneficiarios)
     .set(cambios)

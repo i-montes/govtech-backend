@@ -27,6 +27,9 @@ import { reportesRouter } from './routes/reportes.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
 import { LIMITE_DIARIO, seguimientoRouter } from './routes/seguimiento.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
+import { twilioRouter } from './routes/twilio.ts'
+import { confirmacionesRouter, notificacionesRouter } from './routes/notificaciones.ts'
+import { procesarAvisos } from './services/avisos.ts'
 import { correrSeguimiento } from './workers/seguimiento.ts'
 import { purgarContadoresVencidos } from './db/operador.ts'
 import { asegurarDemo } from './services/demo-operador.ts'
@@ -61,7 +64,7 @@ app.use('/panel/*', rateLimitIp)
 // global en `/*`: contaría dos veces `/v1`.
 // `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
 for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook', '/seguimiento',
-  '/negocios', '/elegibilidad', '/verificaciones', '/auditorias', '/consentimientos']) {
+  '/negocios', '/elegibilidad', '/verificaciones', '/auditorias', '/consentimientos', '/notificaciones', '/confirmaciones']) {
   app.use(`${ruta}/*`, rateLimitIp)
 }
 
@@ -80,6 +83,9 @@ app.route('/semaforo', semaforoRouter)
 app.route('/alertas', alertasRouter)
 app.route('/reportes', reportesRouter)
 app.route('/webhook/whatsapp', whatsappRouter)
+app.route('/webhook/twilio', twilioRouter)
+app.route('/notificaciones', notificacionesRouter)
+app.route('/confirmaciones', confirmacionesRouter)
 app.route('/seguimiento', seguimientoRouter)
 app.route('/negocios', negociosRouter)
 app.route('/elegibilidad', elegibilidadRouter)
@@ -94,6 +100,8 @@ app.onError(errorHandler)
 
 /** Cron de los workers de seguimiento (cloudflare.config.ts). El otro cron es el del operador. */
 const CRON_SEGUIMIENTO = '0 10 * * *'
+/** Avisos y recordatorios de WhatsApp que ya tocan. */
+const CRON_AVISOS = '*/15 * * * *'
 
 /**
  * Dos crons diarios:
@@ -102,6 +110,14 @@ const CRON_SEGUIMIENTO = '0 10 * * *'
  *   vencidos (en KV los borraba el TTL; en D1 hay que hacerlo).
  */
 function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+  if (controller.cron === CRON_AVISOS) {
+    ctx.waitUntil(
+      procesarAvisos(env)
+        .then(() => undefined)
+        .catch((err) => console.error('cron avisos', resumenError(err)))
+    )
+    return
+  }
   if (controller.cron === CRON_SEGUIMIENTO) {
     ctx.waitUntil(
       correrSeguimiento(env, ['contratos', 'documentos', 'facturas'], { limite: LIMITE_DIARIO })

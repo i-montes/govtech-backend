@@ -117,3 +117,11 @@ verificación (que devuelve los otros programas del beneficiario), una auditorí
 Publica la alerta 2 (de una ayuda) con `PATCH /alertas/2`: sale por `/public/alertas/buscar?referencia=REC-0002` sin su
 detalle interno ni la ayuda, y su recorrido por `/public/alertas/REC-0002` después de agregar un evento y marcar
 `detalle_disponible`. Corre después de `import.jsonl` y `beneficiarios.jsonl`, así que no compara conteos exactos.
+
+`twilio.jsonl` (IP 203.0.113.13) prueba WhatsApp por Twilio con los envíos simulados (sin `TWILIO_API_KEY_SID`):
+registra un beneficiario con teléfono y una entrega (su seguimiento queda `pendiente`), el webhook con clave errada o
+sin Basic (401), la consulta de ayudas desde el teléfono registrado y desde otro (no ve nada), la confirmación con el
+botón `respuesta_todo` (seguimiento `confirmada`, semáforo `verde`), el mismo `MessageSid` reenviado (no cuenta dos
+veces), BAJA de un segundo beneficiario (`revocado`, y el aviso manual queda `omitido`), el webhook de estado y
+`GET /public/whatsapp`. Ninguna respuesta trae el teléfono ni el documento. Corre después de `beneficiarios.jsonl`,
+que también deja un aviso pendiente, así que no cuenta pendientes.

@@ -323,6 +323,28 @@ La vista de administración del portal: lo que registran los funcionarios. Exige
 
 Los campos públicos de una alerta (`titulo`, `descripcion_publica`, `proximo_paso` y el historial) los lee cualquiera: no deben llevar nombres, documentos ni teléfonos.
 
+## WhatsApp (Twilio)
+
+Avisos de pago, confirmación y consulta de ayudas por WhatsApp. Diseño: [docs/superpowers/specs/2026-12-13-whatsapp-twilio-design.md](superpowers/specs/2026-12-13-whatsapp-twilio-design.md).
+
+- **Aviso de pago.** Cuando entra una ayuda individual (`POST /entregas`, import o pipeline) de un beneficiario registrado con teléfono, se le envía la plantilla de pago con tres botones: *Recibí todo*, *Recibí menos*, *No lo recibí*.
+- **Recordatorios.** Si no responde, uno cada 24 h desde el aviso anterior, hasta 3 (`MAX_RECORDATORIOS`). Después la ayuda queda `sin_respuesta` con la alerta `sin_confirmacion`.
+- **Horario.** Nunca se envía entre las 9:00 p. m. y las 5:00 a. m. de Colombia: lo que caiga ahí se corre al borde más cercano (10 p. m. → 9 p. m.; 4 a. m. → 5 a. m.).
+- **Respuesta.** Botón o texto TODO / MENOS [monto] / NADA → confirmación; la ayuda pasa a `confirmada` o `en_disputa`. «Recibí menos» sin monto: se le pregunta cuánto.
+- **Consulta.** Desde el botón «Continuar en WhatsApp» del portal (`GET /public/whatsapp`): la persona escribe CONSULTAR y su documento. Sólo se le responde con sus ayudas si escribe desde el teléfono registrado. El documento sólo se usa para el HMAC y no se guarda.
+- **BAJA.** Revoca el consentimiento: no se le envía nada más.
+
+| Ruta | Acceso | Qué hace |
+| --- | --- | --- |
+| `POST /webhook/twilio` | Basic `twilio:<TWILIO_WEBHOOK_CLAVE>` | Mensajes entrantes (los configura Twilio). TwiML vacío; idempotente por `MessageSid`. |
+| `POST /webhook/twilio/estado` | Basic | Estado de cada mensaje enviado (enviado, entregado, leído, fallido). |
+| `GET /public/whatsapp` | público | `{ numero, enlace, texto_inicial }` del botón «Continuar en WhatsApp». |
+| `POST /notificaciones/ayudas/{id}` | `interno` | Envía ya el aviso o el recordatorio que le toque a una ayuda (respeta el horario). |
+| `GET /notificaciones` | `interno` | Mensajes enviados por ayuda, tipo o estado. Sin teléfono ni texto. |
+| `GET /confirmaciones/seguimiento` | `interno` | Ayudas avisadas por estado (`pendiente`, `confirmada`, `sin_respuesta`, `sin_telefono`, `revocado`), con avisos y próximo envío. |
+
+Sin `TWILIO_API_KEY_SID` (local, pruebas) no sale ningún mensaje: los envíos quedan `simulado`. El teléfono del beneficiario se guarda cifrado (`TELEFONO_CLAVE`) y nunca sale por la API; las tablas y los logs no guardan teléfonos, documentos ni el texto de los mensajes.
+
 ## Límites
 
 Hay tres capas. Cada una responde `429` con su propio código y el header `Retry-After` (segundos).

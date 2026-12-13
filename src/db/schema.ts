@@ -81,6 +81,8 @@ export const beneficiarios = sqliteTable(
     municipio: text('municipio').notNull(),
     comuna: text('comuna'),
     telefonoHash: text('telefono_hash'),
+    // AES-GCM con TELEFONO_CLAVE: sólo para enviarle avisos por WhatsApp (nunca sale por la API)
+    telefonoCifrado: text('telefono_cifrado'),
     // persona o negocio (Diseño parte 1)
     tipoBeneficiario: text('tipo_beneficiario'),
     creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`),
@@ -1369,4 +1371,65 @@ export const entregasJornada = sqliteTable(
     index('entregas_jornada_jornada_idx').on(t.jornadaId),
     check('entregas_jornada_color_check', sql`${t.color} IN ('verde','amarillo')`)
   ]
+)
+
+// ------------------------------------------------------------ WhatsApp (Twilio)
+
+/** Cada mensaje enviado por WhatsApp: tipo, plantilla y estado que informa Twilio. Sin teléfono ni texto. */
+export const notificaciones = sqliteTable(
+  'notificaciones',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    ayudaId: text('ayuda_id').references(() => ayudas.id),
+    idProtegido: text('id_protegido'),
+    tipo: text('tipo').notNull(),
+    plantilla: text('plantilla'),
+    twilioSid: text('twilio_sid'),
+    estado: text('estado').notNull().default('en_cola'),
+    error: text('error'),
+    programadaPara: text('programada_para'),
+    creadaEn: text('creada_en').notNull(),
+    actualizadaEn: text('actualizada_en')
+  },
+  (t) => [
+    check('notificaciones_tipo_check', sql`${t.tipo} IN ('pago_registrado','recordatorio','acuse','respuesta_consulta')`),
+    check(
+      'notificaciones_estado_check',
+      sql`${t.estado} IN ('en_cola','enviado','entregado','leido','fallido','simulado')`
+    ),
+    index('ix_notif_ayuda').on(t.ayudaId),
+    uniqueIndex('ux_notif_sid').on(t.twilioSid)
+  ]
+)
+
+/** Una fila por ayuda avisada: si el beneficiario confirmó, cuántos avisos lleva y cuándo toca el siguiente. */
+export const seguimientoConfirmacion = sqliteTable(
+  'seguimiento_confirmacion',
+  {
+    ayudaId: text('ayuda_id')
+      .primaryKey()
+      .references(() => ayudas.id),
+    estado: text('estado').notNull().default('pendiente'),
+    avisos: integer('avisos').notNull().default(0),
+    ultimoAvisoEn: text('ultimo_aviso_en'),
+    proximoAvisoEn: text('proximo_aviso_en'),
+    cerradaEn: text('cerrada_en')
+  },
+  (t) => [
+    check('seguimiento_confirmacion_estado_check', sql`${t.estado} IN ('pendiente','confirmada','sin_respuesta','sin_telefono','revocado')`),
+    index('ix_seg_conf_proximo').on(t.estado, t.proximoAvisoEn)
+  ]
+)
+
+/** Cada consulta de ayudas por WhatsApp. Sin documento ni teléfono: sólo su hash y el resultado. */
+export const consultasWhatsapp = sqliteTable(
+  'consultas_whatsapp',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    telefonoHash: text('telefono_hash').notNull(),
+    idProtegido: text('id_protegido'),
+    resultado: text('resultado').notNull(),
+    creadaEn: text('creada_en').notNull()
+  },
+  (t) => [check('consultas_whatsapp_resultado_check', sql`${t.resultado} IN ('respondida','no_coincide','datos_invalidos','sin_ayudas')`)]
 )
