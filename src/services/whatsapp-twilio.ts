@@ -81,6 +81,10 @@ export const TEXTOS = {
   pedirFecha:
     'Ahora escribe la fecha de expedición de tu documento (día/mes/año), por ejemplo 15/03/2010. ' +
     'Escribe MENÚ para volver al inicio.',
+  /** Datos de demostración (`beneficiarios.sintetico = 1`) consultados desde otro WhatsApp. */
+  demoOtroNumero:
+    'Este WhatsApp no es el número inscrito para ese documento. Normalmente aquí no te mostraríamos nada, pero como es ' +
+    'una cuenta de demostración, te dejamos seguir para que puedas probar.',
   codigoVencido: 'Ese código ya se usó o venció. Vuelve a la página de consulta o escribe CONSULTAR.',
   /** `datos`: «para la cédula de ciudadanía 123…, con fecha de expedición 15/03/2010 y este número de WhatsApp». */
   noCoincide: (datos: string) =>
@@ -698,13 +702,18 @@ async function enviarMenu(env: Env, m: EntranteTwilio, telHash: string) {
   await enviarOpciones(env, m, env.TWILIO_PLANTILLA_MENU, TEXTOS.menu)
 }
 
-/** true si el documento, la fecha de expedición y el número de WhatsApp coinciden con la inscripción. */
-async function verificar(env: Env, telHash: string, idProt: string, fechaHash: string): Promise<boolean> {
-  const b = await env.DB.prepare('SELECT telefono_hash, fecha_expedicion_hash FROM beneficiarios WHERE id_protegido = ?')
-    .bind(idProt).first<{ telefono_hash: string | null; fecha_expedicion_hash: string | null }>()
-  const ok = !!b && b.telefono_hash === telHash && !!b.fecha_expedicion_hash && timingSafeEqual(b.fecha_expedicion_hash, fechaHash)
-  if (ok) await recordarVerificado(env.CACHE, telHash, idProt)
-  return ok
+/**
+ * 'titular' si el documento, la fecha de expedición y el número de WhatsApp coinciden con la inscripción. 'demo' si
+ * documento y fecha coinciden pero escribe otro número y la persona es de demostración (`sintetico = 1`): se deja
+ * seguir para que el jurado pruebe, avisándole que con datos reales no pasaría. null en cualquier otro caso.
+ */
+async function verificar(env: Env, telHash: string, idProt: string, fechaHash: string): Promise<'titular' | 'demo' | null> {
+  const b = await env.DB.prepare('SELECT telefono_hash, fecha_expedicion_hash, sintetico FROM beneficiarios WHERE id_protegido = ?')
+    .bind(idProt).first<{ telefono_hash: string | null; fecha_expedicion_hash: string | null; sintetico: number }>()
+  if (!b || !b.fecha_expedicion_hash || !timingSafeEqual(b.fecha_expedicion_hash, fechaHash)) return null
+  const r = b.telefono_hash === telHash ? 'titular' : b.sintetico === 1 ? 'demo' : null
+  if (r) await recordarVerificado(env.CACHE, telHash, idProt)
+  return r
 }
 
 // ------------------------------------------------------------ persona ya verificada en este chat
@@ -724,7 +733,7 @@ async function recordarVerificado(kv: KVNamespace, telHash: string, idProt: stri
   }
 }
 
-/** El `id_protegido` verificado en los últimos 30 minutos, si el teléfono sigue inscrito para esa persona. */
+/** El `id_protegido` verificado en los últimos 30 minutos, si el teléfono sigue inscrito para esa persona (o es de demostración). */
 async function yaVerificado(env: Env, telHash: string): Promise<string | null> {
   let idProt: string | null = null
   try {
@@ -733,7 +742,7 @@ async function yaVerificado(env: Env, telHash: string): Promise<string | null> {
     return null
   }
   if (!idProt) return null
-  const b = await env.DB.prepare('SELECT 1 AS ok FROM beneficiarios WHERE id_protegido = ? AND telefono_hash = ?')
+  const b = await env.DB.prepare('SELECT 1 AS ok FROM beneficiarios WHERE id_protegido = ? AND (telefono_hash = ? OR sintetico = 1)')
     .bind(idProt, telHash).first<{ ok: number }>()
   return b ? idProt : null
 }
@@ -747,7 +756,8 @@ async function responderAyudas(
   fechaHash: string,
   escritos?: { tipo: string; numero: string; fecha: string }
 ): Promise<ResultadoTwilio> {
-  if (!(await verificar(env, telHash, idProt, fechaHash))) {
+  const v = await verificar(env, telHash, idProt, fechaHash)
+  if (!v) {
     await registrarConsulta(env, telHash, null, 'no_coincide')
     // se le muestran los datos que escribió en este chat (para que vea si se equivocó); del portal no se tienen
     const datos = escritos
@@ -760,24 +770,25 @@ async function responderAyudas(
     await enviarOpciones(env, m, env.TWILIO_PLANTILLA_NO_COINCIDE, TEXTOS.noCoincide(datos), { 1: datos })
     return 'consulta'
   }
-  return mostrarAyudas(env, m, telHash, idProt)
+  return mostrarAyudas(env, m, telHash, idProt, v === 'demo' ? TEXTOS.demoOtroNumero : undefined)
 }
 
 /** Las ayudas de una persona ya verificada. */
-async function mostrarAyudas(env: Env, m: EntranteTwilio, telHash: string, idProt: string): Promise<ResultadoTwilio> {
+async function mostrarAyudas(env: Env, m: EntranteTwilio, telHash: string, idProt: string, aviso?: string): Promise<ResultadoTwilio> {
   const ayudas = await env.DB.prepare(
     `SELECT a.id, p.nombre AS programa, a.monto, a.fecha, a.estado FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
      WHERE a.id_protegido = ? AND a.es_agregada = 0 ORDER BY a.fecha DESC, a.rowid DESC LIMIT 10`
   ).bind(idProt).all<AyudaReporte & { estado: string }>()
   if (!ayudas.results.length) {
     await registrarConsulta(env, telHash, idProt, 'sin_ayudas')
-    await responder(env, m, TEXTOS.sinAyudas, 'respuesta_consulta', idProt)
+    await responder(env, m, aviso ? `${aviso}\n\n${TEXTOS.sinAyudas}` : TEXTOS.sinAyudas, 'respuesta_consulta', idProt)
     return 'consulta'
   }
   const lineas = ayudas.results.map(
     (a) => `• ${a.programa ?? 'Ayuda'}: ${pesos(a.monto ?? 0)} del ${fechaLarga(a.fecha)} (${ESTADO_LEGIBLE[a.estado] ?? a.estado})`
   )
-  const texto = ['Estas son tus ayudas registradas:', ...lineas, 'Si algo no cuadra, escribe REPORTAR.'].join('\n')
+  const texto = [...(aviso ? [aviso, ''] : []), 'Estas son tus ayudas registradas:', ...lineas, 'Si algo no cuadra, escribe REPORTAR.']
+    .join('\n')
   await registrarConsulta(env, telHash, idProt, 'respondida')
   await responder(env, m, texto, 'respuesta_consulta', idProt)
   // la más reciente sin confirmar (o ya en revisión): «¿Recibiste…?» con los botones Sí, completo / No o incompleto /
@@ -802,12 +813,14 @@ async function ofrecerAyudasReporte(
   idProt: string,
   fechaHash: string
 ): Promise<ResultadoTwilio> {
-  if (!(await verificar(env, telHash, idProt, fechaHash))) {
+  const v = await verificar(env, telHash, idProt, fechaHash)
+  if (!v) {
     await registrarConsulta(env, telHash, null, 'no_coincide')
     await guardarConv(env.CACHE, telHash, { paso: 'describir', idProt: null })
     await responder(env, m, TEXTOS.noCoincideReporte, 'respuesta_consulta', null)
     return 'consulta'
   }
+  if (v === 'demo') await responder(env, m, TEXTOS.demoOtroNumero, 'respuesta_consulta', null)
   return listarAyudasReporte(env, m, telHash, idProt)
 }
 

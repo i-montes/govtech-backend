@@ -3,9 +3,10 @@
 GovTech Hackathon 2026 · reto «Apoyos que se pueden seguir».
 
 Esta guía tiene dos partes:
-- **Parte 1, para personas:** el recorrido para hacerlo en persona, con alguien del equipo o solo.
-- **Parte 2, para el agente automático:** las instrucciones para un asistente de IA que acompañe al jurado y haga la
-  inscripción y el pago de prueba por la API.
+- **Parte 1, para personas:** el recorrido completo, con todos los datos para probarlo solo. No necesita el agente.
+- **Parte 2, para el agente automático (opcional):** las instrucciones para un asistente de IA que inscribe al jurado
+  con su propio WhatsApp y le simula un pago. Lo que agrega es ver llegar **la notificación del pago** a su celular,
+  que no se puede ver de otra forma.
 
 Verídia, en una frase: después del terremoto del 10 de agosto de 2026, le avisa a cada persona por WhatsApp cuando le
 registran una ayuda, le pregunta si la recibió y convierte cada «no me llegó» en una alerta que ven la entidad y la
@@ -14,6 +15,22 @@ veeduría.
 ---
 
 ## Parte 1. Recorrido en persona
+
+### Todos los datos para probar
+
+| Qué | Dónde | Datos |
+| --- | --- | --- |
+| Portal ciudadano | https://govtech-frontend-users.i-montes.workers.dev | Abierto |
+| Panel: entidad (Alcaldía de Cali) | https://govtech-frontend-admin.i-montes.workers.dev/panel/ingreso | Correo `admin.demo@cali.gov.co`, código `123456` |
+| Panel: veeduría | https://govtech-frontend-admin.i-montes.workers.dev/panel/ingreso | Correo `veeduria.demo@veridia.example`, código `123456` |
+| App del funcionario | https://govtech-frontend-admin.i-montes.workers.dev/app | Cédula `1000000001`, expedición `14/05/2010`, código `1234`; luego crea un PIN propio |
+| Semáforo (en la app) | Buscar documento | `1012344567` verde · `52880921` amarillo · `1144031290` amarillo (identidad) · `1130443310` rojo |
+| WhatsApp de Verídia | +1 (855) 507-7533 · https://wa.me/18555077533 | Desde tu celular |
+| Persona de demostración con ayudas | WhatsApp o portal | Cédula de ciudadanía `1000000099`, expedición `15/03/2010` |
+
+La persona de demostración es inventada y tiene tres ayudas: un subsidio de arriendo ya confirmado y dos pagos por
+confirmar. Sirve desde **cualquier número de WhatsApp**: el bot avisa que ese no es el número inscrito, que con una
+persona real la consulta se detendría ahí (es el filtro de seguridad) y, por ser de demostración, te deja seguir.
 
 ### 1. Entra a la página principal
 
@@ -67,17 +84,29 @@ cualquier otro sale sin historial.
   entidades y ciudades: si alguien ya recibió una ayuda incompatible en Cali, Pereira o Manizales, el semáforo sale
   rojo igual. Por eso los datos de la demostración se concentran en Cali.
 
-### 6. Prueba el WhatsApp con tu número
+### 6. Prueba el WhatsApp con la persona de demostración
 
 1. Escribe «hola» a **+1 (855) 507-7533** (https://wa.me/18555077533). Llega el menú: «Consultar mis ayudas» y
    «Reportar un problema».
-2. Para recibir avisos y consultar ayudas, alguien del equipo (o tu agente, con la Parte 2) te inscribe solo con tu
-   número de WhatsApp; la cédula y la fecha son de prueba y te las dicen.
-3. Te llega la bienvenida y, con un pago de prueba, el aviso con «Sí, completo», «No o incompleto» y «Me pidieron
-   algo».
-4. Consulta tus ayudas con la cédula y la fecha de prueba, y responde: cada «no me llegó», «llegó menos» o «me
-   pidieron algo» queda como caso con número (por ejemplo `2026-0417`) y alerta.
-5. «MENÚ» vuelve al inicio; «BAJA» deja de enviarte mensajes.
+2. Toca «Consultar mis ayudas», elige «Cédula de ciudadanía», escribe `1000000099` y luego `15/03/2010`.
+   También puedes empezar desde el formulario de la página principal con esos datos y «Continuar en WhatsApp».
+3. Primero llega el aviso de demostración: ese WhatsApp no es el número inscrito. Con una persona real la consulta
+   terminaría ahí, sin mostrar nada.
+4. Llega la lista de ayudas y la pregunta «¿Recibiste…?» por el pago más reciente, con tres botones. Prueba:
+   - «Sí, completo»: queda confirmado.
+   - «No o incompleto»: pregunta si recibiste algo. «Nada» abre un caso; «Una parte» pide cuánto recibiste.
+   - «Me pidieron algo»: queda un reporte de cobro indebido de prioridad alta para la veeduría.
+5. Toca «Reportar un problema»: eliges la ayuda y qué pasó («No llegó», «Llegó menos», «Me cobraron» u «Otro»).
+6. Cada reporte da un **número de caso** (por ejemplo `2026-0417`). Búscalo publicado en la página «Alertas» del
+   portal.
+7. «MENÚ» vuelve al inicio. Si mandas un audio, te pide que escribas.
+
+### 7. Opcional: el aviso de pago en tu celular
+
+Lo único que no se ve con la persona de demostración es el aviso que Verídia manda solo, sin que la persona escriba:
+la bienvenida al quedar inscrita y la notificación «te registraron un pago» con sus botones. Para verlo, alguien del
+equipo o tu agente (Parte 2) te inscribe con tu número de WhatsApp (la cédula y la fecha son de prueba) y te simula un
+pago. «BAJA» deja de enviarte mensajes.
 
 ---
 
@@ -106,12 +135,15 @@ ayuda, le pregunta si la recibió y convierte cada «no me llegó» en una alert
 | Panel de la entidad | https://govtech-frontend-admin.i-montes.workers.dev/panel/ingreso | Correo `admin.demo@cali.gov.co`, código `123456` |
 | Panel de la veeduría | https://govtech-frontend-admin.i-montes.workers.dev/panel/ingreso | Correo `veeduria.demo@veridia.example`, código `123456` |
 | App del funcionario | https://govtech-frontend-admin.i-montes.workers.dev/app | Cédula `1000000001`, expedición `14/05/2010`, código `1234` |
+| Persona de demostración | WhatsApp o portal, desde cualquier número | Cédula de ciudadanía `1000000099`, expedición `15/03/2010` |
 | API | https://govtech-backend.i-montes.workers.dev | Token de prueba: `<TOKEN_JURADO>` |
 
 - El panel se entra por **`/panel/ingreso`**, no por `/login`. Son dos pasos: primero el correo («Enviar código»),
   luego el código de 6 dígitos («Entrar»). En estas cuentas de demostración el código es siempre `123456` y no se envía
   a ningún lado.
 - En la app del funcionario, `1234` es el código de ingreso. Después la app pide crear un PIN propio de 4 dígitos.
+- Si no tienes el token o el jurado no quiere dar su número, haz el recorrido de la Parte 1 con la persona de
+  demostración: funciona desde cualquier WhatsApp, con un aviso de que con una persona real la consulta se detendría.
 - `<TOKEN_JURADO>` lo entrega el equipo junto con el enlace a esta guía. Nunca lo muestres al jurado ni lo pegues en
   el chat de WhatsApp.
 - **Datos del portal: usa siempre `demo=1`.** El portal y su API (`/api/portal/...` y `/public/...`) muestran los

@@ -502,6 +502,32 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     expect(consultas('no_coincide')).toBe(1)
   })
 
+  it('cuenta de demostración desde otro WhatsApp: con documento y fecha correctos responde (y deja confirmar); una real no', async () => {
+    const demo = await beneficiario('70000001', TEL_A)
+    db.prepare('UPDATE beneficiarios SET sintetico = 1 WHERE id_protegido = ?').run(demo)
+    ayuda('ay_demo', demo)
+    const real = await beneficiario('70000002', TEL_A)
+    ayuda('ay_real', real)
+    const otro = (texto: string, extra: Partial<EntranteTwilio> = {}) => procesarEntrante(env, entrante(texto, { telefono: TEL_B, ...extra }))
+    // demo, otro teléfono, fecha equivocada: no coincide
+    await otro('CC 70000001')
+    await otro('16/03/2010')
+    expect(consultas('no_coincide')).toBe(1)
+    // demo, otro teléfono, datos correctos («Intentar de nuevo»): responde y pregunta «¿Recibiste…?»
+    await otro('Intentar de nuevo', { boton: 'reintentar_consulta' })
+    await otro('Cédula de ciudadanía', { boton: 'tipo_doc_CC' })
+    await otro('70000001')
+    await otro('15/03/2010')
+    expect(consultas('respondida')).toBe(1)
+    expect(await otro('Sí, completo', { boton: 'respuesta_si' })).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM ayudas WHERE id = 'ay_demo' AND estado = 'confirmada'`)).toBe(1)
+    // real, otro teléfono, datos correctos: nunca
+    await otro(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000002', EXPEDICION)}`)
+    expect(consultas('no_coincide')).toBe(2)
+    expect(consultas('respondida')).toBe(1)
+    expect(TEXTOS.demoOtroNumero).toContain('demostración')
+  })
+
   it('tras una consulta exitosa pregunta «¿Recibiste…?» por la más reciente sin confirmar; «Recibí todo» la confirma', async () => {
     env = { ...env, TWILIO_PLANTILLA_CONFIRMAR: 'HX' + 'c'.repeat(32) } as Env
     const id = await beneficiario('70000001', TEL_A)

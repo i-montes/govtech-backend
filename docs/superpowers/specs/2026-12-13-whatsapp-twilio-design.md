@@ -86,7 +86,9 @@ Todo queda contado en `seguimiento_confirmacion` (avisos, último aviso, estado)
    `id_protegido` (HMAC, como en el registro) y **no se guarda ni se registra**.
 3. Sólo se responde con las ayudas si el teléfono que escribe es el registrado para ese beneficiario (mismo HMAC):
    programa, monto, fecha y estado de cada ayuda, y si hay alguna por confirmar. Si no coincide, un mensaje genérico
-   que no dice si la persona existe.
+   que no dice si la persona existe. Única excepción: una persona de demostración (`beneficiarios.sintetico = 1`) con
+   documento y fecha correctos responde desde cualquier número, antecedida por un aviso de que ese no es el número
+   inscrito y que con una persona real la consulta se detendría ahí (para que el jurado pruebe sin inscribirse).
 4. Se guarda la consulta (`consultas_whatsapp`: resultado y fecha, sin documento ni teléfono) y el mensaje enviado
    (`notificaciones`, tipo `respuesta_consulta`). El estado de la conversación vive en KV con 30 min de vida.
 5. Después de la lista, si hay una ayuda por confirmar o en revisión, pregunta por la más reciente: «¿Recibiste
