@@ -98,8 +98,9 @@ function anotar(env: Env, evento: EventoAcceso, usuarioId: string | null, origen
 /**
  * `POST /panel/sesion/codigo`. Existan o no, todos los caminos generan el id de la solicitud, calculan
  * el celular falso y leen `usuarios` una vez; la escritura, el envío y la bitácora van en `waitUntil`.
- * Un operador, un usuario desactivado o bloqueado y un correo desconocido responden igual: el celular
- * real solo aparece para una cuenta del panel activa y sin bloqueo.
+ * Un operador, un usuario desactivado y un correo desconocido responden igual: el celular real
+ * solo aparece para una cuenta del panel activa, esté o no bloqueada (R-P4); la bloqueada no guarda
+ * código ni envía nada, y su solicitud se ancla como una falsa.
  */
 export async function solicitarCodigoPanel(
   env: Env,
@@ -112,7 +113,12 @@ export async function solicitarCodigoPanel(
   const solicitud = nuevoTokenId()
   const falso = await celularFalso(env, correo)
   const usuario = await obtenerUsuarioPorCorreo(env, correo)
-  const real = usuario !== null && habilitada(usuario, ahoraMs) ? usuario : null
+  // R-P4: una cuenta del panel activa se ve igual bloqueada o no (celular real), porque quien
+  // pide códigos puede bloquearla y no debe poder distinguirla por el cambio de celular. Una
+  // desactivada o de otro rol conserva el celular falso: nadie puede provocar ese estado.
+  const delPanel = usuario !== null && ROLES_PANEL.includes(usuario.rol) ? usuario : null
+  const visible = delPanel !== null && delPanel.estado === 'activo' ? delPanel : null
+  const real = delPanel !== null && habilitada(delPanel, ahoraMs) ? delPanel : null
 
   ctx.waitUntil(
     (async () => {
@@ -120,14 +126,14 @@ export async function solicitarCodigoPanel(
         real
           ? emitirCodigo(env, { ...real, correo }, solicitud, entrada.origen, ahoraMs)
           : anclarSolicitud(env, solicitud, ahoraMs),
-        anotar(env, 'codigo_solicitado', real?.id ?? null, entrada.origen, ahoraMs)
+        anotar(env, 'codigo_solicitado', delPanel?.id ?? null, entrada.origen, ahoraMs)
       ])
     })().catch((err) => console.error('panel codigo', resumenError(err)))
   )
 
   return {
     solicitud,
-    enviado_a: { correo: correoEnmascarado(correo), celular: real ? celularEnmascarado(real.telefono) : falso },
+    enviado_a: { correo: correoEnmascarado(correo), celular: visible ? celularEnmascarado(visible.telefono) : falso },
     expira_en: new Date(ahoraMs + VIGENCIA_MS).toISOString(),
     intentos_max: INTENTOS_MAX
   }
@@ -208,7 +214,9 @@ export async function verificarCodigoPanel(
     ctx.waitUntil(
       (async () => {
         await anotar(env, 'codigo_fallido', fila.usuarioId, entrada.origen, ahoraMs)
-        if (agota) {
+        // R-P6: el código de una cuenta demo es público; bloquearla solo permitiría tumbar la demo.
+        const dueno = agota ? await obtenerUsuarioPanelPorId(env, fila.usuarioId) : null
+        if (dueno && dueno.esDemo !== 1) {
           await bloquearUsuario(env, fila.usuarioId, new Date(ahoraMs + BLOQUEO_MS).toISOString())
           await anotar(env, 'bloqueo', fila.usuarioId, entrada.origen, ahoraMs)
         }

@@ -98,7 +98,8 @@ type Stmt = { run?: unknown }
  * Crea, si faltan, los datos de ejemplo de la jornada de hoy (hora de Colombia). Idempotente: todo es
  * INSERT … ON CONFLICT DO NOTHING y `creadas` cuenta las filas realmente insertadas. Solo toca filas
  * con id `demo_…` y los `beneficiarios` cuyo `id_protegido` sale de los 10 documentos fijos.
- * Además restaura (R11) el estado `activo` y sin bloqueo de `demo_op_a`/`demo_op_b` y de las cuentas `demo_panel_*`, la entidad `demo_ent_cali` de los operadores (R-P3) y el dispositivo
+ * Además restaura (R11) el estado `activo` y sin bloqueo de `demo_op_a`/`demo_op_b` y de las
+ * cuentas `demo_panel_*`, la entidad `demo_ent_cali` de los operadores (R-P3) y el dispositivo
  * demo de A como `aprobado`, con UPDATE limitados a esos ids.
  * La `clave_lista` se genera una vez, al crear la jornada; después se lee la guardada.
  */
@@ -210,7 +211,7 @@ export async function asegurarDemo(
       ),
     // R-P3: el operador es del equipo del funcionario, así que su entidad es la Alcaldía; corrige
     // producción, donde tenían `demo_ent_operador`. Solo esos dos ids.
-    db.update(usuarios).set({ entidadId: ENT_CALI }).where(inArray(usuarios.id, IDS_OPERADORES)),
+    db.update(usuarios).set({ entidadId: ENT_CALI }).where(and(inArray(usuarios.id, IDS_OPERADORES), eq(usuarios.esDemo, 1))),
     db
       .update(usuarios)
       .set({ estado: 'activo', bloqueadoHasta: null })

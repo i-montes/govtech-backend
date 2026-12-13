@@ -34,6 +34,7 @@ export async function obtenerUsuarioPanelPorId(env: EnvDb, id: string) {
       nombre: usuarios.nombre,
       estado: usuarios.estado,
       bloqueadoHasta: usuarios.bloqueadoHasta,
+      esDemo: usuarios.esDemo,
       entidadId: entidades.id,
       entidadNombre: entidades.nombre,
       entidadNit: entidades.nit

@@ -1,5 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { asegurarDemo } from '../../src/services/demo-operador.ts'
+import { enviarCorreo } from '../../src/services/correo.ts'
+import { enviarTexto } from '../../src/services/whatsapp.ts'
 import { insertarCuentaPanel } from '../../src/db/panel.ts'
 import {
   CODIGO_DEMO_PANEL,
@@ -9,6 +12,9 @@ import {
 } from '../../src/services/acceso-panel.ts'
 import { celularFalso, correoEnmascarado, formatoSesion, parsearSesion } from '../../src/services/sesion-token.ts'
 import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
+
+vi.mock('../../src/services/correo.ts', () => ({ enviarCorreo: vi.fn(async () => {}) }))
+vi.mock('../../src/services/whatsapp.ts', () => ({ enviarTexto: vi.fn(async () => {}) }))
 
 const AHORA = Date.UTC(2026, 5, 1, 12, 0)
 
@@ -67,6 +73,8 @@ beforeEach(async () => {
     `INSERT INTO usuarios (id, rol, nombre, documento_hash, tipo_documento, fecha_expedicion_hash, telefono, correo, estado, es_demo, creado_en)
      VALUES ('op', 'operador', 'Op', 'docop', 'CC', 'f', '+573000009', 'operador@cali.gov.co', 'activo', 0, '2026-01-01T00:00:00.000Z')`
   )
+  vi.mocked(enviarCorreo).mockClear()
+  vi.mocked(enviarTexto).mockClear()
   vi.spyOn(console, 'log').mockImplementation(() => {})
 })
 
@@ -208,15 +216,29 @@ describe('verificarCodigoPanel', () => {
     expect(u.bloqueado_hasta).toBe(new Date(AHORA + 15 * 60_000).toISOString())
     expect(db.prepare(`SELECT evento FROM bitacora_accesos WHERE evento = 'bloqueo'`).all()).toHaveLength(1)
 
-    // Bloqueada, se ve como una cuenta inexistente y no guarda código.
+    // R-P4: bloqueada, /codigo muestra el MISMO celular real, no guarda código y se ancla como falsa.
     const siguiente = await solicitar('real@cali.gov.co', AHORA + 60_000)
     await esperar()
-    expect(siguiente.enviado_a.celular).toBe(await celularFalso(env, 'real@cali.gov.co'))
+    expect(siguiente.enviado_a.celular).toBe('***0001')
     expect(db.prepare('SELECT count(*) n FROM codigos_panel').get()).toEqual({ n: 1 })
+    expect(db.prepare('SELECT id FROM contadores_solicitud WHERE id = ?').get(siguiente.solicitud)).toBeTruthy()
+    expect(await verificar(siguiente.solicitud, CODIGO_DEMO_PANEL)).toEqual({ ok: false, intentosRestantes: 2 })
 
-    // Pasado el bloqueo, vuelve a ser real.
-    const luego = await solicitar('real@cali.gov.co', AHORA + 16 * 60_000)
-    expect(luego.enviado_a.celular).toBe('***0001')
+    // Pasado el bloqueo, vuelve a emitir códigos.
+    await solicitar('real@cali.gov.co', AHORA + 16 * 60_000)
+    await esperar()
+    expect(db.prepare('SELECT count(*) n FROM codigos_panel').get()).toEqual({ n: 2 })
+  })
+
+  it('nunca bloquea una cuenta demo: tres fallos no ponen bloqueado_hasta y 123456 sigue sirviendo', async () => {
+    const r = await solicitar('demo@cali.gov.co')
+    await esperar()
+    for (let i = 0; i < 3; i++) await verificar(r.solicitud, '000000')
+    await esperar()
+    expect(db.prepare(`SELECT bloqueado_hasta FROM usuarios WHERE id = 'demo'`).get()).toEqual({ bloqueado_hasta: null })
+    const otra = await solicitar('demo@cali.gov.co', AHORA + 1000)
+    await esperar()
+    expect((await verificar(otra.solicitud, CODIGO_DEMO_PANEL, AHORA + 1000)).ok).toBe(true)
   })
 
   it('una cuenta desactivada tras pedir el código no entra y se ve como un fallo más', async () => {
@@ -224,5 +246,82 @@ describe('verificarCodigoPanel', () => {
     db.exec(`UPDATE usuarios SET estado = 'desactivado' WHERE id = 'u1'`)
     expect(await verificar(r.solicitud, '654321')).toMatchObject({ ok: false })
     expect(db.prepare('SELECT count(*) n FROM sesiones_panel').get()).toEqual({ n: 0 })
+  })
+})
+
+describe('bitácora (R-P5)', () => {
+  const eventos = () =>
+    db.prepare('SELECT evento, usuario_id FROM bitacora_accesos ORDER BY rowid').all() as {
+      evento: string
+      usuario_id: string | null
+    }[]
+
+  it('un /verificar falso registra codigo_fallido sin usuario', async () => {
+    await verificar('zzzzzzzzzzzzzzzz', '000000')
+    await esperar()
+    expect(eventos()).toEqual([{ evento: 'codigo_fallido', usuario_id: null }])
+  })
+
+  it('/codigo de una cuenta bloqueada o desactivada se atribuye a ella; el operador y los desconocidos, a nadie', async () => {
+    db.exec(`UPDATE usuarios SET bloqueado_hasta = '2099-01-01T00:00:00.000Z' WHERE id = 'u1'`)
+    await solicitar('real@cali.gov.co')
+    db.exec(`UPDATE usuarios SET bloqueado_hasta = NULL, estado = 'desactivado' WHERE id = 'u1'`)
+    await solicitar('real@cali.gov.co')
+    await solicitar('operador@cali.gov.co')
+    await solicitar('nadie@ejemplo.gov.co')
+    await esperar()
+    expect(eventos().map((e) => e.usuario_id)).toEqual(['u1', 'u1', null, null])
+  })
+})
+
+describe('sin envío (R-P4)', () => {
+  beforeEach(() => {
+    env = { ...env, BASE_URL: 'https://veridia.example', CORREO_REMITENTE: 'x@veridia.example' } as unknown as Env
+  })
+
+  it('una cuenta real sí envía por correo y WhatsApp (control)', async () => {
+    await solicitar('real@cali.gov.co')
+    await esperar()
+    expect(enviarCorreo).toHaveBeenCalledTimes(1)
+    expect(enviarTexto).toHaveBeenCalledTimes(1)
+  })
+
+  it('bloqueada, operador, desactivada y desconocida no envían nada', async () => {
+    db.exec(`UPDATE usuarios SET bloqueado_hasta = '2099-01-01T00:00:00.000Z' WHERE id = 'u1'`)
+    await solicitar('real@cali.gov.co')
+    await solicitar('operador@cali.gov.co')
+    await solicitar('nadie@ejemplo.gov.co')
+    db.exec(`UPDATE usuarios SET bloqueado_hasta = NULL, estado = 'desactivado' WHERE id = 'u1'`)
+    await solicitar('real@cali.gov.co')
+    await esperar()
+    expect(enviarCorreo).not.toHaveBeenCalled()
+    expect(enviarTexto).not.toHaveBeenCalled()
+    expect(db.prepare('SELECT count(*) n FROM codigos_panel').get()).toEqual({ n: 0 })
+  })
+})
+
+describe('asegurarDemo restaura las cuentas demo', () => {
+  it('deja activas y sin bloqueo las del panel, a los operadores en demo_ent_cali y no toca a los demás', async () => {
+    const T0 = Date.UTC(2026, 11, 12, 15, 0)
+    await asegurarDemo(env, T0)
+    db.exec(`INSERT INTO entidades (id, nombre, tipo) VALUES ('x','X','privado')`)
+    db.exec(
+      `UPDATE usuarios SET bloqueado_hasta = '2099-01-01T00:00:00.000Z', estado = 'desactivado', entidad_id = 'x'
+       WHERE id IN ('demo_panel_cali','demo_op_a','demo_op_b')`
+    )
+    db.exec(`UPDATE usuarios SET bloqueado_hasta = '2099-01-01T00:00:00.000Z', estado = 'desactivado' WHERE id = 'demo_panel_veeduria'`)
+    db.exec(`UPDATE usuarios SET bloqueado_hasta = '2099-01-01T00:00:00.000Z', entidad_id = 'x' WHERE id = 'u1'`)
+    await asegurarDemo(env, T0 + 1000)
+    const u = (id: string) =>
+      db.prepare('SELECT estado, bloqueado_hasta, entidad_id FROM usuarios WHERE id = ?').get(id)
+    for (const id of ['demo_panel_cali', 'demo_panel_veeduria']) {
+      expect(u(id)).toMatchObject({ estado: 'activo', bloqueado_hasta: null })
+    }
+    expect(u('demo_panel_cali')).toMatchObject({ entidad_id: 'x' }) // la entidad del panel no se toca
+    for (const id of ['demo_op_a', 'demo_op_b']) {
+      expect(u(id)).toEqual({ estado: 'activo', bloqueado_hasta: null, entidad_id: 'demo_ent_cali' })
+    }
+    expect(u('u1')).toEqual({ estado: 'activo', bloqueado_hasta: '2099-01-01T00:00:00.000Z', entidad_id: 'x' })
+    expect(db.prepare(`SELECT count(*) n FROM entidades WHERE id = 'demo_ent_operador'`).get()).toEqual({ n: 0 })
   })
 })
