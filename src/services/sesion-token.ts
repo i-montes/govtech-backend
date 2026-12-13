@@ -55,3 +55,25 @@ export function nombreEnmascarado(nombre: string): string {
 export function documentoEnmascarado(numero: string): string {
   return `****${numero.slice(-4)}`
 }
+
+/**
+ * Historial público de una entrada de la lista: solo `{ tipo_apoyo, entidad, fecha }`, todos texto.
+ * Lo demás (un monto futuro, por ejemplo) se descarta; una entrada que no sea objeto o no tenga los
+ * tres campos se omite.
+ */
+export function historialPublico(json: string): { tipo_apoyo: string; entidad: string; fecha: string }[] {
+  let v: unknown
+  try {
+    v = JSON.parse(json)
+  } catch {
+    return []
+  }
+  if (!Array.isArray(v)) return []
+  return v.flatMap((e) => {
+    if (typeof e !== 'object' || e === null) return []
+    const { tipo_apoyo, entidad, fecha } = e as Record<string, unknown>
+    return typeof tipo_apoyo === 'string' && typeof entidad === 'string' && typeof fecha === 'string'
+      ? [{ tipo_apoyo, entidad, fecha }]
+      : []
+  })
+}

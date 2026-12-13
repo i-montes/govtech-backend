@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hmacHex, randomToken } from '../../src/lib/crypto.ts'
-import { formatoSesion } from '../../src/services/sesion-token.ts'
+import { formatoSesion, historialPublico } from '../../src/services/sesion-token.ts'
 import { revocarSesiones, verificarSesion } from '../../src/services/acceso-operador.ts'
 
 const PEPPER = 'pepper-de-prueba'
@@ -138,5 +138,23 @@ describe('revocarSesiones', () => {
     const { env, log } = await entorno([])
     await revocarSesiones(env, [])
     expect(log).toEqual([])
+  })
+})
+
+describe('historialPublico', () => {
+  it('deja solo { tipo_apoyo, entidad, fecha }: un monto extra no sale', () => {
+    const json = JSON.stringify([
+      { tipo_apoyo: 'Mercado', entidad: 'Alcaldía de Cali', fecha: '2026-11-01', monto: 50000, id_protegido: 'x' },
+      { tipo_apoyo: 'Kit' },
+      'texto',
+      null
+    ])
+    const r = historialPublico(json)
+    expect(r).toEqual([{ tipo_apoyo: 'Mercado', entidad: 'Alcaldía de Cali', fecha: '2026-11-01' }])
+    expect(JSON.stringify(r)).not.toContain('monto')
+  })
+  it('JSON inválido o que no es un arreglo da vacío', () => {
+    expect(historialPublico('{')).toEqual([])
+    expect(historialPublico('{"a":1}')).toEqual([])
   })
 })

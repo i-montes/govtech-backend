@@ -27,3 +27,9 @@
 {"method":"GET","path":"/v1/programas","headers":{"authorization":"Bearer {{tokA}}","cf-connecting-ip":"203.0.113.35"},"expect":{"status":401,"body":{"error":{"codigo":"token_invalido"}}}}
 {"method":"GET","path":"/operador/sesion","headers":{"authorization":"Bearer vrd_testtoken0000002_FAKE-secret-dos-000000000000000000000000000","cf-connecting-ip":"203.0.113.35"},"expect":{"status":401,"body":{"error":{"codigo":"sesion_invalida","mensaje":"Sesión ausente o vencida."}}}}
 {"method":"GET","path":"/operador/sesion","headers":{"cf-connecting-ip":"203.0.113.35"},"expect":{"status":401,"body":{"error":{"codigo":"sesion_invalida"}}}}
+{"method":"POST","path":"/operador/sesion/codigo","headers":{"content-type":"application/json","cf-connecting-ip":"203.0.113.35"},"body":{"tipo_documento":"CC","numero":"1000000001","fecha_expedicion":"2010-05-14"},"expect":{"status":202},"save":{"solC":".solicitud"}}
+{"method":"POST","path":"/operador/sesion/verificar","headers":{"content-type":"application/json","cf-connecting-ip":"203.0.113.35"},"body":{"solicitud":"{{solC}}","codigo":"1234","dispositivo":"demo-dispositivo-00000000000001"},"expect":{"status":200},"save":{"tokC":".token"},"expectSavedPrefix":{"tokC":"vso_"}}
+{"method":"GET","path":"/operador/sesion","headers":{"authorization":"Bearer {{tokC}}","cf-connecting-ip":"203.0.113.35"},"expect":{"status":200}}
+{"method":"POST","path":"/operador/sesion/cerrar","headers":{"authorization":"Bearer {{tokC}}","cf-connecting-ip":"203.0.113.35"},"expect":{"status":204}}
+{"method":"GET","path":"/operador/sesion","headers":{"authorization":"Bearer {{tokC}}","cf-connecting-ip":"203.0.113.35"},"expect":{"status":401,"body":{"error":{"codigo":"sesion_invalida"}}}}
+{"method":"GET","path":"/operador/sesion","headers":{"authorization":"Bearer {{tokA}}","cf-connecting-ip":"203.0.113.35"},"expect":{"status":200}}

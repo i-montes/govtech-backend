@@ -12,13 +12,14 @@ import {
   obtenerListaDeJornada,
   obtenerUsuarioConEntidad
 } from '../db/operador.ts'
-import { requireSesionOperador } from '../middleware/sesion.ts'
+import { requireSesionOperador, sesionInvalida } from '../middleware/sesion.ts'
 import {
   revocarSesiones,
   solicitarCodigo,
   verificarCodigo,
   type SesionValida
 } from '../services/acceso-operador.ts'
+import { historialPublico } from '../services/sesion-token.ts'
 import type { AppEnv } from '../types.ts'
 
 export const operador = new Hono<AppEnv>()
@@ -81,7 +82,7 @@ operador.post('/sesion/verificar', zValidator('json', verificarSchema, datosInva
 // Rutas con sesión (`vso_…`).
 const sesionActual = (c: { get(k: 'operador'): SesionValida | undefined }): SesionValida => {
   const s = c.get('operador')
-  if (!s) throw new ApiError(401, 'sesion_invalida', 'Sesión ausente o vencida.')
+  if (!s) throw sesionInvalida()
   return s
 }
 
@@ -91,7 +92,7 @@ operador.get('/sesion', requireSesionOperador, async (c) => {
   const s = sesionActual(c)
   c.header('Cache-Control', 'no-store')
   const u = await obtenerUsuarioConEntidad(c.env, s.usuarioId)
-  if (!u) throw new ApiError(401, 'sesion_invalida', 'Sesión ausente o vencida.')
+  if (!u) throw sesionInvalida()
   return c.json({ usuario: { nombre: u.nombre, entidad: u.entidad }, expira_en: s.expiraEn, jornada_id: s.jornadaId })
 })
 
@@ -113,16 +114,6 @@ operador.get('/jornada', requireSesionOperador, async (c) => {
   })
 })
 
-/** Historial guardado como JSON; si no es un arreglo, vacío. */
-const historialDe = (json: string): unknown[] => {
-  try {
-    const v: unknown = JSON.parse(json)
-    return Array.isArray(v) ? v : []
-  } catch {
-    return []
-  }
-}
-
 operador.get('/jornada/lista', requireSesionOperador, async (c) => {
   const s = sesionActual(c)
   c.header('Cache-Control', 'no-store')
@@ -138,7 +129,7 @@ operador.get('/jornada/lista', requireSesionOperador, async (c) => {
       clave: e.clave,
       nombre_enmascarado: e.nombreEnmascarado,
       documento_enmascarado: e.documentoEnmascarado,
-      historial: historialDe(e.historial)
+      historial: historialPublico(e.historial)
     }))
   })
 })
