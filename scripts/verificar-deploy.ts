@@ -1,5 +1,6 @@
 // Chequeo previo al deploy (`predeploy`): falla si las variables de texto de cloudflare.config.ts
-// dejarían el worker en un estado inseguro en producción.
+// dejarían el worker en un estado inseguro en producción, si al worker le falta algún secreto que la
+// configuración declara o si el D1 de producción tiene migraciones sin aplicar.
 //
 // - BASE_URL debe ser https y no local: con la URL por defecto (http://localhost:5173) los enlaces
 //   de verificación del registro apuntarían a localhost.
@@ -8,8 +9,12 @@
 // No importa cloudflare.config.ts (arrastra el código del worker, que necesita `cloudflare:workers`):
 // lee del texto los `NOMBRE: bindings.text('valor')`.
 //
-// Uso: bun scripts/verificar-deploy.ts
-import { readFileSync } from 'node:fs'
+// - Secretos: cada `NOMBRE: bindings.secret()` de cloudflare.config.ts tiene que existir en el worker
+//   desplegado (`cf workers secrets list`). Un secreto nuevo en la configuración entra solo al chequeo.
+// - Migraciones: cada archivo de migrations/ tiene que estar en `d1_migrations` del D1 de producción.
+//
+// Uso: bun scripts/verificar-deploy.ts [--sin-remoto]   (--sin-remoto: sólo lo que se lee del archivo)
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const TEXTO = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*bindings\.text\(\s*(['"`])((?:(?!\2)[^\\]|\\.)*)\2\s*\)/gm
@@ -19,6 +24,111 @@ export function leerVarsTexto(fuente: string): Record<string, string> {
   const vars: Record<string, string> = {}
   for (const m of fuente.matchAll(TEXTO)) vars[m[1]!] = m[3]!
   return vars
+}
+
+const SECRETO = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*bindings\.secret\(\s*\)/gm
+
+/** Nombres de cada `NOMBRE: bindings.secret()` no comentado, en orden. */
+export function leerSecretos(fuente: string): string[] {
+  return [...fuente.matchAll(SECRETO)].map((m) => m[1]!)
+}
+
+/** Nombre del worker y ID del D1 de producción, leídos del texto de cloudflare.config.ts. */
+export function leerDestino(fuente: string): { worker: string | null; d1: string | null } {
+  return {
+    worker: fuente.match(/^\s*name:\s*['"]([^'"]+)['"]/m)?.[1] ?? null,
+    d1: fuente.match(/^\s*const D1_ID\s*=\s*['"]([^'"]+)['"]/m)?.[1] ?? null
+  }
+}
+
+/** Primer objeto o arreglo JSON dentro de una salida de `cf` (que puede traer líneas antes y después). */
+export function primerJson(texto: string): unknown {
+  const ini = texto.search(/[[{]/)
+  if (ini < 0) throw new Error('la salida no trae JSON')
+  let prof = 0
+  let enCadena = false
+  for (let i = ini; i < texto.length; i++) {
+    const ch = texto[i]
+    if (enCadena) {
+      if (ch === '\\') i++
+      else if (ch === '"') enCadena = false
+    } else if (ch === '"') enCadena = true
+    else if (ch === '{' || ch === '[') prof++
+    else if (ch === '}' || ch === ']') {
+      prof--
+      if (prof === 0) return JSON.parse(texto.slice(ini, i + 1))
+    }
+  }
+  throw new Error('JSON incompleto en la salida')
+}
+
+/**
+ * Nombres de los bindings `secret_text` de una versión de `cf workers versions get`, venga como lista
+ * (`{ name, type }`) o como mapa (`{ NOMBRE: { type } }`), en cualquier nivel.
+ */
+export function secretosEnVersion(o: unknown, acc = new Set<string>()): string[] {
+  if (Array.isArray(o)) for (const v of o) secretosEnVersion(v, acc)
+  else if (o && typeof o === 'object') {
+    const r = o as Record<string, unknown>
+    if (r.type === 'secret_text' && typeof r.name === 'string') acc.add(r.name)
+    for (const [k, v] of Object.entries(r)) {
+      if (v && typeof v === 'object' && (v as Record<string, unknown>).type === 'secret_text') acc.add(k)
+      secretosEnVersion(v, acc)
+    }
+  }
+  return [...acc].sort()
+}
+
+/** Secretos que la configuración declara y el worker no tiene. */
+export const secretosFaltantes = (declarados: string[], enWorker: Iterable<string>): string[] => {
+  const hay = new Set(enWorker)
+  return declarados.filter((n) => !hay.has(n))
+}
+
+/** Migraciones del directorio que no aparecen como aplicadas. */
+export const migracionesPendientes = (archivos: string[], aplicadas: Iterable<string>): string[] => {
+  const hay = new Set(aplicadas)
+  return archivos.filter((f) => f.endsWith('.sql') && !hay.has(f)).sort()
+}
+
+/** Corre `cf …` y devuelve su salida (stdout + stderr). Lanza si sale con error. */
+export async function cf(args: string[]): Promise<string> {
+  const proc = Bun.spawn(['bunx', 'cf', ...args], { stdout: 'pipe', stderr: 'pipe' })
+  const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+  if ((await proc.exited) !== 0) throw new Error(`cf ${args.slice(0, 3).join(' ')} falló: ${(err || out).slice(0, 400)}`)
+  return out + err
+}
+
+export async function secretosDelWorker(worker: string): Promise<string[]> {
+  const lista = primerJson(await cf(['workers', 'secrets', 'list', '--worker', worker])) as { name: string }[]
+  return lista.map((s) => s.name)
+}
+
+export async function migracionesAplicadas(d1: string): Promise<string[]> {
+  const r = primerJson(await cf(['d1', 'query', d1, '--sql', 'SELECT name FROM d1_migrations'])) as
+    { results: { name: string }[] }[]
+  return r[0]?.results.map((x) => x.name) ?? []
+}
+
+/** Chequeos que necesitan la cuenta de Cloudflare: secretos del worker y migraciones de producción. */
+export async function problemasRemotos(fuente: string, migraciones: string[], secretosQueSeSuben: string[] = []) {
+  const problemas: string[] = []
+  const { worker, d1 } = leerDestino(fuente)
+  if (!worker) problemas.push('No se encontró `name:` del worker en cloudflare.config.ts.')
+  else {
+    const faltan = secretosFaltantes(leerSecretos(fuente), [...(await secretosDelWorker(worker)), ...secretosQueSeSuben])
+    for (const n of faltan) {
+      problemas.push(`Al worker ${worker} le falta el secreto ${n} (declarado en cloudflare.config.ts). Súbelo con ` +
+        `\`cf workers secrets update ${n} --worker ${worker} --type secret_text\` o con \`bun run desplegar -- --secretos <archivo>\`.`)
+    }
+  }
+  if (!d1) problemas.push('No se encontró `const D1_ID` en cloudflare.config.ts.')
+  else {
+    for (const m of migracionesPendientes(migraciones, await migracionesAplicadas(d1))) {
+      problemas.push(`El D1 de producción no tiene aplicada ${m}: corre \`cf d1 migrations apply ${d1} --dir migrations\` antes de desplegar.`)
+    }
+  }
+  return problemas
 }
 
 const esLocal = (host: string): boolean => {
@@ -60,12 +170,18 @@ export function problemasDeploy(vars: Record<string, string | undefined>): strin
 }
 
 if (import.meta.main) {
-  const ruta = resolve(import.meta.dirname, '../cloudflare.config.ts')
-  const problemas = problemasDeploy(leerVarsTexto(readFileSync(ruta, 'utf8')))
+  const raiz = resolve(import.meta.dirname, '..')
+  const fuente = readFileSync(resolve(raiz, 'cloudflare.config.ts'), 'utf8')
+  const problemas = problemasDeploy(leerVarsTexto(fuente))
+  if (!process.argv.includes('--sin-remoto')) {
+    problemas.push(...(await problemasRemotos(fuente, readdirSync(resolve(raiz, 'migrations')))))
+  }
   if (problemas.length > 0) {
-    console.error('Deploy cancelado. Corrige cloudflare.config.ts (bindings.text) antes de desplegar:')
+    console.error('Deploy cancelado:')
     for (const p of problemas) console.error(`  - ${p}`)
     process.exit(1)
   }
-  console.log('verificar-deploy: BASE_URL y CORREO_REMITENTE listos para producción.')
+  const n = leerSecretos(fuente).length
+  console.log(`verificar-deploy: BASE_URL y CORREO_REMITENTE listos` +
+    (process.argv.includes('--sin-remoto') ? '.' : `; el worker tiene los ${n} secretos declarados y el D1 no tiene migraciones pendientes.`))
 }

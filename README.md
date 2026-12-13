@@ -122,6 +122,21 @@ bun run deploy --secrets-file .env.production
 
 Antes puedes validar con `bun run deploy --dry-run` (verifica, construye y revisa sin subir).
 
+`predeploy` también revisa, con la cuenta de Cloudflare, que el worker tenga **cada secreto declarado** como `bindings.secret()` en `cloudflare.config.ts` (un secreto nuevo entra solo al chequeo) y que el D1 de producción no tenga **migraciones pendientes**. Sin acceso a la cuenta: `bun scripts/verificar-deploy.ts --sin-remoto`.
+
+**Despliegue con bitácora y verificación (`bun run desplegar`).** Hace todo lo anterior y además deja una bitácora en `logs/despliegues/<fecha>.log` (sin valores de secretos):
+
+```sh
+bun run desplegar                                # chequeos, typecheck, pruebas, deploy y verificación
+bun run desplegar -- --secretos .env.production  # además sube los secretos del archivo, validados antes
+bun run desplegar -- --sin-pruebas               # se salta typecheck y vitest
+```
+
+1. Configuración (`BASE_URL`, `CORREO_REMITENTE`), secretos declarados frente a los del worker y migraciones de producción.
+2. Con `--secretos`: cada secreto del archivo tiene que estar declarado y no vacío; los que tienen validador se prueban contra su servicio antes de subirlos (`TYPESAFE_API_KEY` le hace una pregunta real a Jev). Para validar uno nuevo, agrégalo a `VALIDADORES` en `scripts/desplegar.ts`. `HMAC_SECRET` y `TOKEN_PEPPER` no se reemplazan si el worker ya los tiene (cambiarlos invalida todos los `id_protegido` y tokens), salvo con `--forzar-secretos-fijos`.
+3. `typecheck` y pruebas; luego `cf deploy` (con `--secrets-file` si hay archivo).
+4. Después del deploy: la versión desplegada tiene todos los secretos declarados, responden `/health`, `/public/indicadores` y `/v1/openapi.json`, y las rutas internas piden token. Si algo falla aquí, la versión **ya quedó desplegada**: la bitácora dice qué revisar.
+
 ### 10. Primer token interno
 
 `POST /admin/tokens` crea un consumidor activo y emite un token (se muestra una sola vez). Scopes válidos: `publico`, `interno`, `admin`. El scope `admin` está reservado: se acepta, pero hoy ninguna ruta lo exige (la administración usa `ADMIN_TOKEN`).

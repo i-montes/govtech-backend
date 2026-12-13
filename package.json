@@ -6,6 +6,7 @@
     "build": "cf build",
     "predeploy": "bun scripts/verificar-deploy.ts",
     "deploy": "cf deploy",
+    "desplegar": "bun scripts/desplegar.ts",
     "typecheck": "cf workers types && tsc",
     "test": "vitest run",
     "migrate:remote": "cf d1 migrations apply $DATABASE_ID --dir migrations",
