@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { docs as app } from '../../src/routes/docs.ts'
 
 describe('GET /v1/openapi.json', () => {
-  it('es JSON válido y lista las rutas de administración, internas, webhook y servicio', async () => {
+  it('es JSON válido y lista las rutas de administración, internas, webhook, servicio y transparencia', async () => {
     const res = await app.fetch(new Request('http://x/v1/openapi.json'), { BASE_URL: 'http://x' } as Env, {
       waitUntil() {},
       passThroughOnException() {}
@@ -36,7 +36,18 @@ describe('GET /v1/openapi.json', () => {
       ['post', '/reportes', 'Interno'],
       ['get', '/webhook/whatsapp', 'Webhooks'],
       ['post', '/webhook/whatsapp', 'Webhooks'],
-      ['get', '/health', 'Servicio']
+      ['get', '/health', 'Servicio'],
+      ['get', '/public/transparencia/territorios', 'Transparencia'],
+      ['get', '/public/transparencia/resumen', 'Transparencia'],
+      ['get', '/public/transparencia/programas', 'Transparencia'],
+      ['get', '/public/transparencia/programas/{id}', 'Transparencia'],
+      ['get', '/public/transparencia/subsidios-contratacion', 'Transparencia'],
+      ['get', '/public/transparencia/territorio', 'Transparencia'],
+      ['get', '/public/transparencia/beneficiarios', 'Transparencia'],
+      ['get', '/public/transparencia/contratos', 'Transparencia'],
+      ['get', '/public/transparencia/ruta-del-dinero', 'Transparencia'],
+      ['get', '/public/transparencia/control', 'Transparencia'],
+      ['get', '/public/transparencia/fuentes', 'Transparencia']
     ]
     for (const [metodo, ruta, tag] of esperadas) {
       expect(doc.paths[ruta]?.[metodo]?.tags, `${metodo} ${ruta}`).toEqual([tag])

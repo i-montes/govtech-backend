@@ -347,7 +347,8 @@ export async function sincronizarContratos(env: Env, o: Opciones = {}): Promise<
   return r
 }
 
-const esCedula = (doc: string | null) => {
+/** Documento de persona natural (cédula): sólo dígitos, hasta 8, o 10 que empiezan por 1. Un NIT no lo es. */
+export const esCedula = (doc: string | null) => {
   const d = (doc ?? '').trim()
   return /^\d+$/.test(d) && (d.length <= 8 || (d.length === 10 && d[0] === '1'))
 }

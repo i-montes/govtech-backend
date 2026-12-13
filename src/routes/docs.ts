@@ -7,6 +7,7 @@ import { ErrorSchema } from './v1/comun.ts'
 import { registrarDocsInternas } from './docs-internas.ts'
 import { registrarDocsOperador } from './docs-operador.ts'
 import { registrarDocsPanel } from './docs-panel.ts'
+import { registrarDocsTransparencia } from './docs-transparencia.ts'
 
 /** `GET /v1/openapi.json` (sin token ni límite por IP) y `GET /docs` (UI de Scalar). */
 export const docs = new Hono<AppEnv>()
@@ -22,6 +23,7 @@ registro.registerComponent('securitySchemes', 'bearer', {
 registrarDocsOperador(registro)
 registrarDocsPanel(registro)
 registrarDocsInternas(registro)
+registrarDocsTransparencia(registro)
 
 const etiqueta = (path: string) =>
   path.startsWith('/public') ? 'Público' : path.startsWith('/v1/cuenta') ? 'Cuenta' : 'Registro'

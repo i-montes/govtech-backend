@@ -136,7 +136,7 @@ tabla con «Cómo leer la tabla» (texto fijo del front).
 | 02/03/06 · a usuarios publicado | `programa_seguimiento.dispersado_reportado` | real (tablero de la Alcaldía) |
 | 02/03/06 · contratado, N.º, pagado en SECOP | `programa_seguimiento.valor_contratos`, `n_contratos`, `pagado_secop` | real (SECOP) |
 | 03 · usuarios sintético | `ayudas` con `sintetico = 1` | suma por programa si hay al menos 5 personas distintas; sólo con `demo=1` |
-| 04 · comunas | `ayudas` (+ `programa_atributos.unidad_beneficiaria` para negocios) | igual que `v_demo_subsidios_por_comuna`, pero cada conteo de personas (personas y negocios) con k ≥ 5 y `comuna` nula = «fuera de comunas» |
+| 04 · comunas | `ayudas` individuales (+ `programa_atributos.unidad_beneficiaria` para negocios) | igual que `v_demo_subsidios_por_comuna`, pero cada conteo de personas (personas y negocios) con k ≥ 5 y `comuna` nula o `fuera_de_comunas` = «fuera de comunas». Las ayudas agregadas (totales del tablero) van aparte, sin personas |
 | 05 · personas por n.º de programas | `ayudas` (`sintetico = 1`) | personas distintas agrupadas por programas distintos (1, 2, 3 o más), k ≥ 5 |
 | 05 · combinaciones | `ayudas` | igual que `v_demo_combinaciones_programas` (pares con k ≥ 5) con el nombre de cada programa |
 | 05 · subsidios por persona | `ayudas` | igual que `v_demo_subsidios_por_persona` (programas × rango, k ≥ 5) |
@@ -191,9 +191,9 @@ lo sintético y la respuesta dice `origen_datos`.
 | Cabecera · selector de territorio | `GET /public/transparencia/territorios` | **nuevo** | Departamentos con sus municipios y n.º de contratos |
 | 01 · Panorama | `GET /public/transparencia/resumen?departamento=&ciudad=&demo=` | **nuevo** | Documentos (total, por etapa y agrupados en precontractual / contractual / otras), programas (inventario y del territorio), contratos, verificaciones (contratos y objetos), alertas abiertas y fecha de corte |
 | 02 · Programas | `GET /public/transparencia/programas?departamento=&ciudad=&foco=` | **nuevo** | Inventario y total del territorio, conteo por foco con %, la cadena de 11 eslabones con cuántos programas están en cada estado, y una fila por programa (foco, a usuarios publicado, contratado, n.º de contratos, pagado en SECOP, eslabones con evidencia) |
-| 02 · ficha · 07 · evidencia por etapa | `GET /public/transparencia/programas/{id}` | **nuevo** | La cadena del programa (estado y por qué falta cada eslabón), la plata por etapa, sus contratos (entidad, objeto, valor, pagado, enlace SECOP, alcance, documentos y resumen de cumplimiento por obligación), proyectos BPIN, actos de asignación y medidas sobre el programa |
+| 02 · ficha · 07 · evidencia por etapa | `GET /public/transparencia/programas/{id}` | **nuevo** | La cadena del programa (estado y por qué falta cada eslabón), la plata por etapa, sus contratos (entidad, objeto, valor, pagado, enlace SECOP, alcance, documentos y resumen de cumplimiento por obligación), las medidas y alertas abiertas de cada contrato, proyectos BPIN y actos de asignación |
 | 03 · Subsidios frente a contratación | `GET /public/transparencia/subsidios-contratacion?departamento=&ciudad=&demo=` | **nuevo** (versión pública de `/v1/seguimiento/vistas/subsidios-vs-contratacion`) | Por programa: a usuarios publicado, contratado, n.º de contratos, pagado en SECOP; con `demo=1` además `a_usuarios_sintetico` (k ≥ 5) y `coincide_con_simulacion`; totales |
-| 04 · Distribución territorial | `GET /public/transparencia/territorio?ciudad=&demo=` | **nuevo** | Por comuna (o «fuera de comunas»): personas, negocios, ayudas, monto y promedio por persona; n.º de agrupaciones y el mayor grupo |
+| 04 · Distribución territorial | `GET /public/transparencia/territorio?ciudad=&demo=` | **nuevo** | Por comuna (o «fuera de comunas»): personas, negocios, ayudas, monto y promedio por persona; n.º de agrupaciones, celdas suprimidas, el mayor grupo y los totales agregados publicados (sin personas) |
 | 05 · Beneficiarios y combinaciones | `GET /public/transparencia/beneficiarios?ciudad=&demo=` | **nuevo** | Personas por n.º de programas (con %), combinaciones de programas y subsidios por persona (programas × rango) |
 | 06 · Contratos | `GET /public/transparencia/contratos?departamento=&ciudad=` | **nuevo** | Inventario del territorio (contratos, valor, pagado, con alertas), por alcance, relaciones con programas, programas con contratos y una fila por programa |
 | 07 · Ruta del dinero | `GET /public/transparencia/ruta-del-dinero?departamento=&ciudad=&programa=` | **nuevo** | Las seis etapas con evidencia esperada, monto y programas con dato; indicadores; `flujos` agregado |
@@ -212,6 +212,10 @@ No hace falta una ruta `/v1` nueva: el detalle para terceros ya está en `/v1/se
 - **Programas, contratos y plata son reales** (sin `demo`). Las pantallas de personas (04, 05) leen `ayudas`: sin `demo`
   sólo lo real (hoy dos filas agregadas de Cali sin comuna ni persona, así que salen casi vacías) y con `demo=1` sólo lo
   sintético. Nunca se mezclan.
+- **Personas sólo de ayudas individuales.** En territorio y beneficiarios una persona es un `id_protegido` distinto. Las
+  ayudas agregadas del tablero (`es_agregada = 1`) no dicen cuántas personas son: su `n_beneficiarios` cuenta registros de
+  pago (37.427 pagos para 16.685 jefes de hogar, según la Alcaldía), así que van en `agregados_publicados` con su monto y
+  sin personas. La parte 1 (`atendidos`) sí los suma como beneficiarios; queda anotado para alinearlo.
 - **Subsidios frente a contratación** es la única pantalla que pone real y sintético lado a lado (el diseño lo pide en
   columnas separadas). Sin `demo` no sale la columna sintética; con `demo=1` sale en `a_usuarios_sintetico` y
   `origen_datos` vale `reales_y_sinteticos`. Los totales nunca suman las dos. `coincide_con_simulacion` marca la fila en
@@ -247,3 +251,5 @@ No hace falta una ruta `/v1` nueva: el detalle para terceros ya está en `/v1/se
   `/v1/contratos/{id}` con token. ¿Se abre una ruta pública de contrato (sólo contratos de programas)?
 - **Flujos por territorio.** `flujos` no tiene municipio; si se quiere filtrar, el pipeline debe exportar el territorio
   del tramo.
+- **Personas en los totales agregados.** La parte 1 cuenta `n_beneficiarios` de las ayudas agregadas como atendidos; aquí no
+  (son registros de pago). ¿Se corrige la parte 1 para que diga «pagos» o se deja como está?

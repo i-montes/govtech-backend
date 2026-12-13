@@ -90,6 +90,15 @@ INSERT INTO documentos (id_documento, contrato_id, proceso, nombre_archivo, exte
 
 UPDATE ayudas SET id_protegido = 'bnf_sintetico_pii_1' WHERE id = 'ayuda_cali_1';
 
+-- Diseño parte 2 (/public/transparencia): el seguimiento del programa de Cali, su contrato y dos medidas.
+INSERT INTO programa_seguimiento (programa_id, foco, en_cali, valor_contratos, n_contratos, pagado_secop, que_se_puede_seguir, pasos_si, pasos_aplican, falta, calculado_en) VALUES
+  ('prog_cali', 'reactivacion_negocios', 1, 10000000, 1, 4000000, 'anuncio: sí · norma: sí · asignación: no · presupuesto: no · compromiso: no · giro: no aplica · contrato: sí · ejecución: parcial · pagos: sí · entrega: sí · confirmación: pendiente', 5, 10, 'asignación: no se encontró el acto sintético', '2026-09-30T12:00:00Z');
+INSERT INTO contrato_programa (contrato_id, programa_id, relacion) VALUES ('CO1.PCCNTR.9000001', 'prog_cali', 'ejecuta');
+INSERT INTO contrato_alcance (contrato_id, alcance) VALUES ('CO1.PCCNTR.9000001', 'apoyo_afectados_sismo');
+INSERT INTO verificaciones (contrato_id, regla, resultado) VALUES
+  ('CO1.PCCNTR.9000001', 'M1', 'cumple'),
+  ('CO1.PCCNTR.9000002', 'M8', 'no_cumple');
+
 INSERT INTO alertas (contrato_id, tipo, severidad, estado, detalle) VALUES
   ('CO1.PCCNTR.9000001', 'pago_sin_informe', 'media', 'abierta', 'Alerta sintética: pago 2 sin informe del contratista');
 
