@@ -33,15 +33,43 @@
     {
       "idx": 4,
       "version": "6",
-      "when": 1797123191642,
-      "tag": "0004_operador",
+      "when": 1797120877416,
+      "tag": "0004_seguimiento_apoyos",
       "breakpoints": true
     },
     {
       "idx": 5,
       "version": "6",
-      "when": 1797125011247,
-      "tag": "0005_panel",
+      "when": 1797121879526,
+      "tag": "0005_actos_asignacion",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797124373217,
+      "tag": "0006_territorio",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797125572191,
+      "tag": "0007_diseno_parte_1",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797123191642,
+      "tag": "0004_operador",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797133896262,
+      "tag": "0009_panel",
       "breakpoints": true
     }
   ]

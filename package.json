@@ -12,6 +12,11 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "bun scripts/db-local.ts migrate",
     "db:seed:local": "bun scripts/db-local.ts seed",
+    "db:cargar:local": "bun scripts/db-local.ts cargar",
+    "db:cargar:local:sinteticos": "bun scripts/db-local.ts cargar --sinteticos",
+    "pipeline:exportar": "python pipeline/exportar_d1.py",
+    "db:cargar:remoto": "bun scripts/cargar-remoto.ts",
+    "seguimiento:local": "bun scripts/seguimiento-local.ts",
     "test:http": "rm -rf .cloudflare/state && bun run db:migrate:local && bun run db:seed:local && bun scripts/test-http.ts"
   },
   "dependencies": {

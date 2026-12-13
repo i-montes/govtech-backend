@@ -4,6 +4,13 @@ import type { AppEnv } from './types.ts'
 import { errorHandler, resumenError } from './lib/errors.ts'
 import { excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
+import {
+  auditoriasRouter,
+  consentimientosRouter,
+  elegibilidadRouter,
+  negociosRouter,
+  verificacionesRouter
+} from './routes/administracion.ts'
 import { alertasRouter } from './routes/alertas.ts'
 import { beneficiariosRouter } from './routes/beneficiarios.ts'
 import { cuenta } from './routes/cuenta.ts'
@@ -18,7 +25,9 @@ import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
+import { LIMITE_DIARIO, seguimientoRouter } from './routes/seguimiento.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
+import { correrSeguimiento } from './workers/seguimiento.ts'
 import { purgarContadoresVencidos } from './db/operador.ts'
 import { asegurarDemo } from './services/demo-operador.ts'
 
@@ -49,7 +58,8 @@ app.use('/panel/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
 // `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
-for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook']) {
+for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook', '/seguimiento',
+  '/negocios', '/elegibilidad', '/verificaciones', '/auditorias', '/consentimientos']) {
   app.use(`${ruta}/*`, rateLimitIp)
 }
 
@@ -68,17 +78,36 @@ app.route('/semaforo', semaforoRouter)
 app.route('/alertas', alertasRouter)
 app.route('/reportes', reportesRouter)
 app.route('/webhook/whatsapp', whatsappRouter)
+app.route('/seguimiento', seguimientoRouter)
+app.route('/negocios', negociosRouter)
+app.route('/elegibilidad', elegibilidadRouter)
+app.route('/verificaciones', verificacionesRouter)
+app.route('/auditorias', auditoriasRouter)
+app.route('/consentimientos', consentimientosRouter)
 
 app.notFound((c) =>
   c.json({ error: { codigo: 'no_encontrado', mensaje: 'Recurso no encontrado.' } }, 404)
 )
 app.onError(errorHandler)
 
+/** Cron de los workers de seguimiento (cloudflare.config.ts). El otro cron es el del operador. */
+const CRON_SEGUIMIENTO = '0 10 * * *'
+
 /**
- * Cron diario (05:05 UTC = 00:05 Colombia): deja lista la jornada de ejemplo de hoy y borra los
- * contadores de solicitud vencidos (en KV los borraba el TTL; en D1 hay que hacerlo).
+ * Dos crons diarios:
+ * - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (contratos, documentos y facturas de SECOP);
+ * - 05:05 UTC (00:05 de Colombia): deja lista la jornada de ejemplo de hoy y borra los contadores de solicitud
+ *   vencidos (en KV los borraba el TTL; en D1 hay que hacerlo).
  */
-function scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+  if (controller.cron === CRON_SEGUIMIENTO) {
+    ctx.waitUntil(
+      correrSeguimiento(env, ['contratos', 'documentos', 'facturas'], { limite: LIMITE_DIARIO })
+        .then(() => undefined)
+        .catch((err) => console.error('cron seguimiento', resumenError(err)))
+    )
+    return
+  }
   const ahoraMs = Date.now()
   ctx.waitUntil(
     asegurarDemo(env, ahoraMs)
@@ -93,3 +122,5 @@ function scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionCon
 }
 
 export default { fetch: app.fetch, scheduled }
+
+export { app }

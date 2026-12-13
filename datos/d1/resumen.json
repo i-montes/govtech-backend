@@ -1,0 +1,212 @@
+{
+ "generado": "2026-12-13T00:31:42Z",
+ "reales": [
+  {
+   "tabla": "fuentes",
+   "filas": 10,
+   "bytes_gz": 1055
+  },
+  {
+   "tabla": "entidades",
+   "filas": 70,
+   "bytes_gz": 2423
+  },
+  {
+   "tabla": "programas",
+   "filas": 41,
+   "bytes_gz": 5945
+  },
+  {
+   "tabla": "programa_atributos",
+   "filas": 34,
+   "bytes_gz": 8903
+  },
+  {
+   "tabla": "programa_pares",
+   "filas": 561,
+   "bytes_gz": 4797
+  },
+  {
+   "tabla": "contratos",
+   "filas": 1109,
+   "bytes_gz": 90906
+  },
+  {
+   "tabla": "pagos",
+   "filas": 234,
+   "bytes_gz": 2341
+  },
+  {
+   "tabla": "documentos",
+   "filas": 18198,
+   "bytes_gz": 590704
+  },
+  {
+   "tabla": "verificaciones",
+   "filas": 11142,
+   "bytes_gz": 57871
+  },
+  {
+   "tabla": "verificaciones_objeto",
+   "filas": 13,
+   "bytes_gz": 1265
+  },
+  {
+   "tabla": "alertas",
+   "filas": 408,
+   "bytes_gz": 7615
+  },
+  {
+   "tabla": "ayudas",
+   "filas": 2,
+   "bytes_gz": 506
+  },
+  {
+   "tabla": "contrato_alcance",
+   "filas": 1109,
+   "bytes_gz": 6935
+  },
+  {
+   "tabla": "contrato_programa",
+   "filas": 17,
+   "bytes_gz": 1374
+  },
+  {
+   "tabla": "programa_seguimiento",
+   "filas": 36,
+   "bytes_gz": 7275
+  },
+  {
+   "tabla": "actos_asignacion",
+   "filas": 92,
+   "bytes_gz": 15844
+  },
+  {
+   "tabla": "proyectos",
+   "filas": 116,
+   "bytes_gz": 23286
+  },
+  {
+   "tabla": "contrato_proyecto",
+   "filas": 742,
+   "bytes_gz": 3442
+  },
+  {
+   "tabla": "presupuesto_hacienda",
+   "filas": 55,
+   "bytes_gz": 2576
+  },
+  {
+   "tabla": "obligaciones_contrato",
+   "filas": 180,
+   "bytes_gz": 19022
+  },
+  {
+   "tabla": "actividades_informe",
+   "filas": 2318,
+   "bytes_gz": 136951
+  },
+  {
+   "tabla": "flujos",
+   "filas": 1153,
+   "bytes_gz": 22635
+  },
+  {
+   "tabla": "agregados_geo",
+   "filas": 110,
+   "bytes_gz": 863
+  },
+  {
+   "tabla": "rud_municipio",
+   "filas": 8231,
+   "bytes_gz": 139914
+  },
+  {
+   "tabla": "cenu_municipio",
+   "filas": 1112,
+   "bytes_gz": 31736
+  },
+  {
+   "tabla": "extracciones",
+   "filas": 1478,
+   "bytes_gz": 10508
+  },
+  {
+   "tabla": "otros_contratos",
+   "filas": 1431,
+   "bytes_gz": 59381
+  },
+  {
+   "tabla": "sync_estado",
+   "filas": 2,
+   "bytes_gz": 236
+  }
+ ],
+ "sinteticos": [
+  {
+   "tabla": "fuentes",
+   "filas": 1,
+   "bytes_gz": 309
+  },
+  {
+   "tabla": "beneficiarios",
+   "filas": 51498,
+   "bytes_gz": 4982338
+  },
+  {
+   "tabla": "unidades_productivas",
+   "filas": 7380,
+   "bytes_gz": 339182
+  },
+  {
+   "tabla": "ayudas",
+   "filas": 59964,
+   "bytes_gz": 2039038
+  },
+  {
+   "tabla": "confirmaciones",
+   "filas": 499,
+   "bytes_gz": 4846
+  },
+  {
+   "tabla": "posibles_duplicados",
+   "filas": 518,
+   "bytes_gz": 43227
+  },
+  {
+   "tabla": "sint_beneficiarios",
+   "filas": 51498,
+   "bytes_gz": 2280965
+  },
+  {
+   "tabla": "sint_unidades",
+   "filas": 7380,
+   "bytes_gz": 26344
+  },
+  {
+   "tabla": "sint_ayudas",
+   "filas": 59964,
+   "bytes_gz": 198178
+  },
+  {
+   "tabla": "confirmaciones_msg",
+   "filas": 588,
+   "bytes_gz": 19396
+  },
+  {
+   "tabla": "combinaciones",
+   "filas": 22,
+   "bytes_gz": 2051
+  },
+  {
+   "tabla": "concentracion",
+   "filas": 26,
+   "bytes_gz": 2249
+  },
+  {
+   "tabla": "concentracion_detalle",
+   "filas": 25,
+   "bytes_gz": 1475
+  }
+ ]
+}

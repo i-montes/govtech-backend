@@ -15,11 +15,15 @@ export default defineConfig(({ mode }) => {
     name: 'govtech-backend',
     compatibilityDate: '2026-12-08',
     entrypoint,
-    triggers: [triggers.scheduled({ schedule: '5 5 * * *' })],
     exports: {
       default: exports.worker(),
       CuotaToken: exports.durableObject({ storage: 'sqlite' })
     },
+    // Dos crons diarios (src/index.ts los distingue por `controller.cron`):
+    // - 05:05 UTC (00:05 de Colombia): jornada de ejemplo del operador y limpieza de contadores;
+    // - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (src/workers/seguimiento.ts). SECOP actualiza sus
+    //   datos abiertos una vez al día; correr más seguido no trae nada nuevo.
+    triggers: [triggers.scheduled({ schedule: '5 5 * * *' }), triggers.scheduled({ schedule: '0 10 * * *' })],
     env: {
       DB: produccion ? bindings.d1({ id: D1_ID }) : bindings.d1(),
       CACHE: produccion ? bindings.kv({ id: KV_ID }) : bindings.kv(),
@@ -37,6 +41,9 @@ export default defineConfig(({ mode }) => {
       WHATSAPP_VERIFY_TOKEN: bindings.secret(),
       // App secret de Meta: verifica X-Hub-Signature-256 del webhook.
       WHATSAPP_APP_SECRET: bindings.secret(),
+      // Llave de TypeSafe (Jev) para clasificar contratos nuevos. Vacía: los contratos quedan `dudoso` y los
+      // clasifica el pipeline histórico.
+      TYPESAFE_API_KEY: bindings.secret(),
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),
       CORREO_REMITENTE: bindings.text('no-responder@veridia.example'),

@@ -9,9 +9,13 @@
 // En `seed` también sube a R2 local los objetos de `seed/r2/` (llave = ruta relativa), con el
 // mismo ID por defecto del bucket (`ARCHIVOS-govtech-backend`).
 //
-// Uso: bun scripts/db-local.ts migrate | seed
+// En `cargar` aplica los SQL que exporta el pipeline histórico (`python pipeline/exportar_d1.py`, en
+// `datos/d1/`): upserts en orden de llaves foráneas; los datos del pipeline tienen prioridad.
+//
+// Uso: bun scripts/db-local.ts migrate | seed | cargar [--sinteticos]
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { Miniflare } from 'miniflare'
 
 const WORKER = 'govtech-backend'
@@ -33,8 +37,8 @@ function sentencias(sql: string, separador: RegExp): string[] {
 }
 
 const modo = process.argv[2]
-if (modo !== 'migrate' && modo !== 'seed') {
-  console.error('Uso: bun scripts/db-local.ts migrate | seed')
+if (modo !== 'migrate' && modo !== 'seed' && modo !== 'cargar') {
+  console.error('Uso: bun scripts/db-local.ts migrate | seed | cargar')
   process.exit(2)
 }
 
@@ -91,6 +95,23 @@ try {
       console.log(`migración aplicada: ${f} (${stmts.length} sentencias)`)
     }
     if (archivos.every((f) => hechas.has(f))) console.log('sin migraciones pendientes')
+  } else if (modo === 'cargar') {
+    // reales siempre; sintéticos (personas, negocios y sus ayudas de la simulación) sólo con --sinteticos
+    const carpetas = ['datos/d1/reales', ...(process.argv.includes('--sinteticos') ? ['datos/d1/sinteticos'] : [])]
+    for (const rel of carpetas) {
+      const dir = join(raiz, rel)
+      if (!existsSync(dir)) throw new Error(`No hay ${rel}: corre antes python pipeline/exportar_d1.py`)
+      for (const f of readdirSync(dir).filter((f) => /\.sql(\.gz)?$/.test(f)).sort()) {
+        const crudo = readFileSync(join(dir, f))
+        const sqlTxt = f.endsWith('.gz') ? gunzipSync(crudo).toString('utf8') : crudo.toString('utf8')
+        const stmts = sentencias(sqlTxt, /;\s*(?:\n|$)/)
+        // de a 20 sentencias (de hasta ~90 KB) por lote, para no armar lotes gigantes
+        for (let i = 0; i < stmts.length; i += 20) {
+          await db.batch(stmts.slice(i, i + 20).map((s) => db.prepare(s)))
+        }
+        console.log(`cargado: ${rel}/${f} (${stmts.length} sentencias)`)
+      }
+    }
   } else {
     const dir = join(raiz, 'seed')
     for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {

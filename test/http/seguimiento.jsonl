@@ -1,0 +1,14 @@
+{"method":"POST","path":"/admin/tokens","headers":{"authorization":"Bearer dev-admin-token","cf-connecting-ip":"203.0.113.11"},"body":{"nombre":"Seguimiento de prueba","correo":"seguimiento@example.org","scopes":["publico"]},"expect":{"status":201},"save":{"tok":".token"}}
+{"method":"GET","path":"/v1/seguimiento/programas","headers":{"cf-connecting-ip":"203.0.113.11"},"expect":{"status":401,"body":{"error":{"codigo":"token_invalido"}}}}
+{"method":"GET","path":"/v1/seguimiento/programas","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200,"body":{"pagina":1,"por_pagina":50}}}
+{"method":"GET","path":"/v1/seguimiento/programas?foco=otra_cosa","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":400,"body":{"error":{"codigo":"solicitud_invalida"}}}}
+{"method":"GET","path":"/v1/seguimiento/programas/pares","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200,"body":{"pagina":1}}}
+{"method":"GET","path":"/v1/seguimiento/programas/no_existe","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":404,"body":{"error":{"codigo":"no_encontrado"}}}}
+{"method":"GET","path":"/v1/seguimiento/contratos/CO1.PCCNTR.9000001/cumplimiento","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200}}
+{"method":"GET","path":"/v1/seguimiento/contratos/NO.EXISTE/cumplimiento","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":404}}
+{"method":"GET","path":"/v1/seguimiento/beneficiarios-por-programa","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200},"expectNotContains":["id_protegido","nombre_normalizado","telefono_hash","bnf_sintetico_pii_1"]}
+{"method":"GET","path":"/v1/seguimiento/vistas/subsidios-por-persona","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200}}
+{"method":"GET","path":"/v1/seguimiento/vistas/no-existe","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":400}}
+{"method":"GET","path":"/seguimiento/estado","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":403}}
+{"method":"GET","path":"/v1/seguimiento/linea-de-tiempo?contrato=CO1.PCCNTR.9000001","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200,"body":{"pagina":1}}}
+{"method":"GET","path":"/v1/seguimiento/linea-de-tiempo?desde=ayer","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":400}}
