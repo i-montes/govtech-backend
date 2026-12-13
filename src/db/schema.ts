@@ -437,7 +437,7 @@ export const programaSeguimiento = sqliteTable(
     haciendaDetalle: text('hacienda_detalle'),
     alertasAbiertas: integer('alertas_abiertas'),
     medidasNoCumple: text('medidas_no_cumple'),
-    // «paso: estado» por cada eslabón (anuncio … confirmación)
+    // «paso: estado» por cada eslabón (anuncio, norma, asignación … confirmación: 11)
     queSePuedeSeguir: text('que_se_puede_seguir'),
     pasosSi: integer('pasos_si'),
     pasosAplican: integer('pasos_aplican'),
@@ -511,6 +511,27 @@ export const programaPares = sqliteTable(
     algunoMencionaCondicion: integer('alguno_menciona_condicion')
   },
   (t) => [primaryKey({ columns: [t.programaA, t.programaB] }), index('ix_pares_b').on(t.programaB)]
+)
+
+/** Actos que citan los documentos de los contratos de cada programa y qué hacen (p11c, Jev):
+ * asigna_a_beneficiarios (resolución, circular o acta ya expedida que asigna el apoyo), describe_procedimiento,
+ * aprueba_linea u otro_acto. Con ellos se arma el eslabón «asignación». */
+export const actosAsignacion = sqliteTable(
+  'actos_asignacion',
+  {
+    programaId: text('programa_id')
+      .notNull()
+      .references(() => programas.id),
+    n: integer('n').notNull(),
+    documentoId: text('documento_id'),
+    contratoId: text('contrato_id'),
+    acto: text('acto'),
+    pasaje: text('pasaje'),
+    tipo: text('tipo'),
+    probabilidad: real('probabilidad'),
+    metodo: text('metodo')
+  },
+  (t) => [primaryKey({ columns: [t.programaId, t.n] }), index('ix_actos_tipo').on(t.tipo)]
 )
 
 /** Proyectos de inversión (BPIN) con su avance según MapaInversiones (DNP). */

@@ -95,5 +95,7 @@ histórico en D1 y lo mantiene al día con workers diarios.
 
 - Plan de Workers: una corrida diaria hace ~100 subpeticiones (SECOP + Jev); el plan gratuito permite 50.
 - Si `por_revisar` debe confirmarse a mano o con una segunda pregunta a Jev.
-- El eslabón «norma» hoy es la norma que crea el programa; falta el **acto de asignación** (resolución, circular o acta
-  que asigna la plata a un corte de usuarios), que casi nunca se publica en SECOP.
+- Resuelto: el eslabón **«asignación»** (entre norma y presupuesto, 11 eslabones en total; migración 0005) busca con p11c,
+  en los documentos de los contratos, el acto que asigna la plata a beneficiarios o a un corte. Hoy ningún programa lo
+  tiene publicado; cinco tienen sólo el acto que aprueba la línea (`parcial`).
+- Resuelto para la demo: los vínculos `por_revisar` los decide una segunda pregunta a Jev; nada queda por decidir a mano.

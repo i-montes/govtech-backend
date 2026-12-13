@@ -13,6 +13,8 @@
 import {
   buscarMismoPrograma,
   interpretarJev,
+  interpretarMismoPrograma,
+  preguntaMismoPrograma,
   nombrePorObjeto,
   preguntasJev,
   reglaAlcance,
@@ -264,10 +266,36 @@ export async function sincronizarContratos(env: Env, o: Opciones = {}): Promise<
         continue
       }
       const mismo = buscarMismoPrograma(c, vinculos)
-      if (mismo) {
+      if (mismo && mismo.relacion === 'ejecuta') {
         alcance('apoyo_afectados_sismo', null, 'worker_mismo_programa', mismo.evidencia, mismo.programaId)
-        vincular(mismo.programaId, mismo.relacion, 'worker_mismo_programa', mismo.evidencia)
+        vincular(mismo.programaId, 'ejecuta', 'worker_mismo_programa', mismo.evidencia)
         continue
+      }
+      // mismo contratista y entidad: se decide con una segunda pregunta a Jev (nada queda `por_revisar`)
+      if (mismo && env.TYPESAFE_API_KEY && llamadas < (o.maxJev ?? 40)) {
+        const prog = catalogo.find((x) => x.id === mismo.programaId) ?? { id: mismo.programaId, nombre: mismo.programaId, descripcion: mismo.programaId }
+        const vinculado = vinculos.find((v) => v.programaId === mismo.programaId && v.documentoContratista === c.documentoContratista)
+        const objVinculado = vinculado
+          ? ((await db.prepare('SELECT objeto FROM contratos WHERE id_contrato = ?').bind(vinculado.contratoId).first<{ objeto: string | null }>())?.objeto ?? null)
+          : null
+        try {
+          llamadas++
+          const { estado, preguntas } = preguntaMismoPrograma(c, prog, objVinculado)
+          const resp = await preguntarJev(env.TYPESAFE_API_KEY, estado, preguntas, fetcher)
+          const d = resp
+            ? interpretarMismoPrograma(resp as { answers?: Record<string, { noul?: number }> })
+            : { relacion: null, probabilidad: null }
+          if (d.relacion === 'ejecuta') {
+            const ev = `${mismo.evidencia}; Jev confirma que ejecuta el mismo programa (${d.probabilidad})`
+            alcance('apoyo_afectados_sismo', d.probabilidad, 'worker_mismo_programa_jev', ev, mismo.programaId)
+            vincular(mismo.programaId, 'ejecuta', 'worker_mismo_programa_jev', ev)
+            continue
+          }
+          // Jev dice que no es el mismo programa: sigue la clasificación normal
+        } catch (e) {
+          r.errores++
+          r.detalle.push(`${c.idContrato}: ${(e as Error).message}`)
+        }
       }
       if (!env.TYPESAFE_API_KEY || llamadas >= (o.maxJev ?? 40)) {
         alcance('dudoso', null, 'pendiente_modelo', 'sin juicio del modelo todavía (lo hace el pipeline o el siguiente turno)', null)

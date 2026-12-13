@@ -36,6 +36,7 @@ PASOS = [
     ("p10", "p10_proyectos.py", [], "proyectos y programas con BPIN + MapaInversiones"),
     ("p11", "p11_programas.py", [], "catálogo de programas y pares de programas"),
     ("p11b", "p11b_alcance.py", [], "alcance: qué contratos son de subsidios o apoyos y de qué programa (Jev + semillas)"),
+    ("p11c", "p11c_asignacion.py", [], "acto de asignación: ¿hay un acto publicado que asigne el apoyo a beneficiarios? (Jev)"),
     ("p03", "p03_clasificar.py", [], "clasificación por nombre de archivo (reglas)"),
     ("p04", "p04_descargar.py", [], "descarga de los documentos que sirven para medir y de todos los de contratos de apoyos"),
     ("p03b", "p03_clasificar.py", [], "clasificación con el texto de lo descargado (reglas)"),

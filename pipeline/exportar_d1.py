@@ -251,6 +251,10 @@ def main() -> None:
                     "pasos_si", "pasos_aplican", "falta", "entrega_detalle", "fuente_url", "calculado_en"]
         w.tabla("programa_seguimiento", cols_seg, ["programa_id"],
                 [{**r, "calculado_en": ahora} for r in filas(con, "SELECT * FROM subsidio_resumen") if r["programa_id"] in progs])
+    if hay(con, "actos_asignacion"):
+        w.tabla("actos_asignacion", ["programa_id", "n", "documento_id", "contrato_id", "acto", "pasaje", "tipo", "probabilidad",
+                                     "metodo"], ["programa_id", "n"],
+                [r for r in filas(con, "SELECT * FROM actos_asignacion") if r["programa_id"] in progs])
     if hay(con, "proyectos"):
         w.tabla("proyectos", ["id", "bpin", "nombre", "entidad", "municipio", "tipo_apoyo", "bpin_fuente", "mi_valor_total",
                               "mi_valor_ejecutado", "mi_fuente_recursos", "mi_estado", "mi_url", "fuente_url", "notas"], ["id"],

@@ -76,10 +76,20 @@ const Proyecto = z.object({
   mi_url: texto
 })
 
+const ActoAsignacion = z.object({
+  acto: texto,
+  tipo: texto,
+  probabilidad: numero,
+  documento_id: texto,
+  nombre_archivo: texto,
+  url: texto
+})
+
 const ProgramaDetalle = ProgramaSeguimiento.extend({
   condicion_otros_apoyos: texto,
   contratos: z.array(ContratoDePrograma),
-  proyectos: z.array(Proyecto)
+  proyectos: z.array(Proyecto),
+  actos_asignacion: z.array(ActoAsignacion)
 }).openapi('ProgramaSeguimientoDetalle')
 
 const Cumplimiento = z
@@ -229,7 +239,15 @@ seguimientoRouter.openapi(
             .all<z.infer<typeof Proyecto>>()
         ).results
       : []
-    return c.json({ ...r, contratos: contratos.results, proyectos }, 200)
+    const actos = await c.env.DB.prepare(
+      `SELECT a.acto, a.tipo, a.probabilidad, a.documento_id, d.nombre_archivo, d.url FROM actos_asignacion a
+       LEFT JOIN documentos d ON d.id_documento = a.documento_id
+       WHERE a.programa_id = ? AND a.tipo IN ('asigna_a_beneficiarios', 'aprueba_linea')
+       ORDER BY a.tipo = 'asigna_a_beneficiarios' DESC, a.probabilidad DESC`
+    )
+      .bind(id)
+      .all<z.infer<typeof ActoAsignacion>>()
+    return c.json({ ...r, contratos: contratos.results, proyectos, actos_asignacion: actos.results }, 200)
   }
 )
 

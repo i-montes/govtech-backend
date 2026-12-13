@@ -168,3 +168,37 @@ export function nombrePorObjeto(objeto: string | null | undefined): string {
   t = t.split(/,? en el marco de|,? de conformidad con|,? según|,? mediante el decreto/i)[0] ?? ''
   return (t.slice(0, 1).toUpperCase() + t.slice(1)).slice(0, 180) || 'Línea de apoyo identificada por contrato'
 }
+
+/**
+ * Segunda pregunta a Jev para un vínculo `por_revisar` (mismo contratista y misma entidad que un contrato que ya
+ * ejecuta un programa): ¿este contrato también ejecuta ese programa? Así ningún vínculo queda sin decidir.
+ */
+export function preguntaMismoPrograma(c: ContratoParaClasificar, programa: ProgramaCatalogo, objetoVinculado: string | null) {
+  const estado = {
+    objeto: (c.objeto ?? '').slice(0, 1500),
+    entidad: c.entidad ?? null,
+    contratista: c.contratista,
+    programa: programa.descripcion.slice(0, 400),
+    contrato_que_ya_lo_ejecuta: (objetoVinculado ?? '').slice(0, 800)
+  }
+  const preguntas = {
+    mismo: {
+      type: 'noul',
+      instructions:
+        'El contrato (`objeto`) tiene el mismo contratista y la misma entidad que `contrato_que_ya_lo_ejecuta`, que ejecuta el ' +
+        'programa `programa`. ¿Este contrato también ejecuta ese programa (entrega o canaliza el mismo apoyo, a la misma ' +
+        'población)? No lo ejecuta si es otra compra, otro servicio u otra línea de apoyo.'
+    }
+  }
+  return { estado, preguntas }
+}
+
+/** `ejecuta` si Jev dice que sí con ≥ 0,7; si no, el vínculo se descarta y el contrato sigue la clasificación normal. */
+export function interpretarMismoPrograma(resp: { answers?: Record<string, { noul?: number }> }): {
+  relacion: 'ejecuta' | null
+  probabilidad: number | null
+} {
+  const p = resp.answers?.mismo?.noul
+  if (typeof p !== 'number') return { relacion: null, probabilidad: null }
+  return { relacion: p >= UMBRAL ? 'ejecuta' : null, probabilidad: Math.round(p * 1000) / 1000 }
+}

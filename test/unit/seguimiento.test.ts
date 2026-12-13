@@ -3,7 +3,9 @@ import {
   buscarMismoPrograma,
   esPersonaNatural,
   interpretarJev,
+  interpretarMismoPrograma,
   nombrePorObjeto,
+  preguntaMismoPrograma,
   preguntasJev,
   reglaAlcance,
   type ContratoParaClasificar,
@@ -163,5 +165,19 @@ describe('consultas y mapeos de SECOP', () => {
     expect(mapearArchivo({ id_documento: '9', extensi_n: 'PDF', url_descarga_documento: { url: 'u' } })).toMatchObject({ extension: 'pdf', url: 'u' })
     expect(mapearArchivo({})).toBeNull()
     expect(mapearFactura({ id_contrato: 'C', id_pago: 'P', pago_confirmado: true })).toMatchObject({ pago_confirmado: 1 })
+  })
+})
+
+describe('segunda pregunta a Jev para un vínculo por revisar', () => {
+  const programa = { id: 'cali_capital_semilla', nombre: 'Capital semilla', descripcion: 'Capital semilla — negocio' }
+  it('arma una pregunta sí/no con el contrato ya vinculado como contexto', () => {
+    const { estado, preguntas } = preguntaMismoPrograma(base, programa, 'Entregar capital semilla')
+    expect(preguntas.mismo.type).toBe('noul')
+    expect(estado.contrato_que_ya_lo_ejecuta).toBe('Entregar capital semilla')
+  })
+  it('≥ 0,7 → ejecuta; por debajo, el vínculo se descarta', () => {
+    expect(interpretarMismoPrograma({ answers: { mismo: { noul: 0.82 } } })).toEqual({ relacion: 'ejecuta', probabilidad: 0.82 })
+    expect(interpretarMismoPrograma({ answers: { mismo: { noul: 0.4 } } }).relacion).toBeNull()
+    expect(interpretarMismoPrograma({}).relacion).toBeNull()
   })
 })

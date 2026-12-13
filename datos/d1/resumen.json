@@ -1,5 +1,5 @@
 {
- "generado": "2026-12-13T00:15:01Z",
+ "generado": "2026-12-13T00:31:42Z",
  "reales": [
   {
    "tabla": "fuentes",
@@ -54,7 +54,7 @@
   {
    "tabla": "alertas",
    "filas": 408,
-   "bytes_gz": 7616
+   "bytes_gz": 7615
   },
   {
    "tabla": "ayudas",
@@ -74,7 +74,12 @@
   {
    "tabla": "programa_seguimiento",
    "filas": 36,
-   "bytes_gz": 6782
+   "bytes_gz": 7275
+  },
+  {
+   "tabla": "actos_asignacion",
+   "filas": 92,
+   "bytes_gz": 15844
   },
   {
    "tabla": "proyectos",
@@ -134,7 +139,7 @@
   {
    "tabla": "sync_estado",
    "filas": 2,
-   "bytes_gz": 237
+   "bytes_gz": 236
   }
  ],
  "sinteticos": [

@@ -5,25 +5,26 @@ Qué datos hay, cómo se conectan, qué endpoint usar para cada pieza del dashbo
 
 ## 1. Jerarquía y orden de seguimiento
 
-Un **programa de apoyo** se sigue en 10 eslabones, en este orden. Cada caja dice de qué tabla sale.
+Un **programa de apoyo** se sigue en 11 eslabones, en este orden. Cada caja dice de qué tabla sale.
 
 ```mermaid
 flowchart TB
   P["PROGRAMA DE APOYO<br/>foco: reactivación de negocios (núcleo) u hogares<br/>$ monto anunciado<br/>programas · programa_seguimiento · programa_atributos"]
   P --> E1["1. Anuncio<br/>dónde se anunció · $ monto anunciado<br/>programa_atributos.url_fuente, monto_programa"]
-  E1 --> E2["2. Norma que lo crea · acto de asignación<br/>programas.norma"]
-  E2 --> E3["3. Presupuesto · proyecto de inversión (BPIN)<br/>$ valor total · $ ejecutado · avance físico y financiero (DNP)<br/>proyectos · contrato_proyecto"]
-  E3 --> E4["4. Compromiso · Hacienda<br/>$ asignado · $ comprometido (RP) · $ pagado<br/>presupuesto_hacienda"]
-  E4 --> E5["5. Giro de la Nación<br/>$ girado a la entidad<br/>flujos (etapa girado)"]
-  E5 --> E6["6. Contratos que lo ejecutan<br/>$ valor del contrato · ¿entrega apoyos?<br/>contrato_programa · contratos · contrato_alcance"]
-  E6 --> OB["6a. Obligaciones / actividades del contrato<br/>obligaciones_contrato"]
-  E6 --> E7["7. Ejecución · informes, actas, cuentas<br/>documentos (SECOP)"]
-  OB --> CU["7a. Cumplimiento por actividad<br/>con evidencia · sin evidencia · genérica · no reporta<br/>actividades_informe"]
+  E1 --> E2["2. Norma que crea el programa<br/>programas.norma"]
+  E2 --> E2b["3. Asignación · acto que asigna la plata a beneficiarios o a un corte<br/>(resolución, circular, acta) · Jev<br/>actos_asignacion"]
+  E2b --> E3["4. Presupuesto · proyecto de inversión (BPIN)<br/>$ valor total · $ ejecutado · avance físico y financiero (DNP)<br/>proyectos · contrato_proyecto"]
+  E3 --> E4["5. Compromiso · Hacienda<br/>$ asignado · $ comprometido (RP) · $ pagado<br/>presupuesto_hacienda"]
+  E4 --> E5["6. Giro de la Nación<br/>$ girado a la entidad<br/>flujos (etapa girado)"]
+  E5 --> E6["7. Contratos que lo ejecutan<br/>$ valor del contrato · ¿entrega apoyos?<br/>contrato_programa · contratos · contrato_alcance"]
+  E6 --> OB["7a. Obligaciones / actividades del contrato<br/>obligaciones_contrato"]
+  E6 --> E7["8. Ejecución · informes, actas, cuentas<br/>documentos (SECOP)"]
+  OB --> CU["8a. Cumplimiento por actividad<br/>con evidencia · sin evidencia · genérica · no reporta<br/>actividades_informe"]
   E7 --> CU
-  E6 --> E8["8. Pagos · facturas del contrato<br/>$ facturado · $ a pagar · $ pagado en SECOP<br/>pagos · contratos.valor_pagado"]
-  E8 --> E9["9. Entrega · ayudas a los usuarios<br/>$ dispersado · n.º de pagos · canal (MOVii, SuperGIROS…)<br/>ayudas"]
+  E6 --> E8["9. Pagos · facturas del contrato<br/>$ facturado · $ a pagar · $ pagado en SECOP<br/>pagos · contratos.valor_pagado"]
+  E8 --> E9["10. Entrega · ayudas a los usuarios<br/>$ dispersado · n.º de pagos · canal (MOVii, SuperGIROS…)<br/>ayudas"]
   E9 --> US["Usuarios<br/>persona / hogar · negocio (unidad productiva)<br/>municipio · comuna · $ recibido<br/>beneficiarios · unidades_productivas"]
-  US --> E10["10. Confirmación del usuario<br/>recibió todo · menos ($ reportado) · nada<br/>confirmaciones"]
+  US --> E10["11. Confirmación del usuario<br/>recibió todo · menos ($ reportado) · nada<br/>confirmaciones"]
   FL["Flujos de la plata (todas las etapas)<br/>planeado → asignado → contratado → girado → pagado → recibido<br/>$ por tramo · evidencia · confianza · brechas sin soporte<br/>flujos"]
   MD["Medidas y alertas (M1–M18)<br/>sobre programas, contratos, giros y ayudas<br/>cumple · no cumple · sin info → alerta abierta<br/>verificaciones · alertas"]
   E4 -.-> FL
@@ -42,7 +43,7 @@ flowchart TB
   classDef ctrl fill:#fdecec,stroke:#b91c1c;
   classDef ref fill:#f3f4f6,stroke:#6b7280,stroke-dasharray:4 3;
   class P prog;
-  class E1,E2,E3,E4,E5,E6,E7,E8 real;
+  class E1,E2,E2b,E3,E4,E5,E6,E7,E8 real;
   class OB,CU cump;
   class E9,US,E10 sint;
   class FL,MD ctrl;
@@ -53,9 +54,9 @@ Colores: gris oscuro = el programa; azul = datos reales (SECOP, tablero de Cali,
 actividad leído con Jev; naranja = el lado del usuario (en el piloto es **sintético**, salvo los totales del tablero);
 rojo = control: los flujos de la plata por etapa y las medidas M1–M18 con sus alertas; punteado = cruces.
 
-La plata en cada eslabón: anunciado (1) → valor del proyecto BPIN y ejecutado (3) → asignado, comprometido (RP) y pagado por
-Hacienda (4) → girado por la Nación (5) → contratado (6) → facturado y pagado en SECOP (8) → dispersado a los usuarios (9) →
-lo que el usuario dice que recibió (10). Cada tramo queda en `flujos` con su evidencia; un tramo con `confianza = 0` es una
+La plata en cada eslabón: anunciado (1) → valor del proyecto BPIN y ejecutado (4) → asignado, comprometido (RP) y pagado por
+Hacienda (5) → girado por la Nación (6) → contratado (7) → facturado y pagado en SECOP (9) → dispersado a los usuarios (10) →
+lo que el usuario dice que recibió (11). Cada tramo queda en `flujos` con su evidencia; un tramo con `confianza = 0` es una
 brecha: la plata tuvo que pasar y no hay soporte público.
 
 ## 2. La cadena de un apoyo (un eslabón = una tabla)
@@ -63,7 +64,8 @@ brecha: la plata tuvo que pasar y no hay soporte público.
 ```mermaid
 flowchart LR
   A["Anuncio<br/>programa_atributos.url_fuente"] --> N["Norma que lo crea<br/>programas.norma"]
-  N --> P["Presupuesto<br/>proyectos (BPIN, MapaInversiones)"]
+  N --> AS["Acto de asignación<br/>actos_asignacion"]
+  AS --> P["Presupuesto<br/>proyectos (BPIN, MapaInversiones)"]
   P --> K["Compromiso<br/>presupuesto_hacienda (RP)"]
   K --> G["Giro de la Nación<br/>flujos (giro_nacion)"]
   G --> C["Contrato<br/>contratos + contrato_programa"]
@@ -73,7 +75,7 @@ flowchart LR
   T --> Q["Confirmación<br/>confirmaciones (WhatsApp)"]
   classDef real fill:#e8f1fb,stroke:#1d4ed8;
   classDef sint fill:#fff4e5,stroke:#b45309;
-  class A,N,P,K,G,C,E,F real;
+  class A,N,AS,P,K,G,C,E,F real;
   class T,Q sint;
 ```
 
@@ -115,7 +117,7 @@ erDiagram
     real pagado_secop
     real dispersado_reportado "tablero"
     real brecha_sin_soporte
-    text que_se_puede_seguir "10 eslabones"
+    text que_se_puede_seguir "11 eslabones"
     text falta "por qué no hay evidencia"
   }
   CONTRATOS {
@@ -232,8 +234,11 @@ https://sitio-veridia-demo.vercel.app (personas sintéticas y cédulas de contra
 
 ### Cómo leer `que_se_puede_seguir`
 
-Texto `eslabón: estado · eslabón: estado · …` con los 10 eslabones en orden
-(`anuncio · norma · presupuesto · compromiso · giro · contrato · ejecución · pagos · entrega · confirmación`).
+Texto `eslabón: estado · eslabón: estado · …` con los 11 eslabones en orden
+(`anuncio · norma · asignación · presupuesto · compromiso · giro · contrato · ejecución · pagos · entrega · confirmación`).
+
+`asignación` es el acto (resolución, circular o acta ya expedida) que asigna la plata a beneficiarios o a un corte.
+`parcial` = sólo se encontró el acto que aprueba la línea; la ficha (`actos_asignacion`) trae cada acto con su documento.
 
 | Estado | Qué significa | Color sugerido |
 |---|---|---|

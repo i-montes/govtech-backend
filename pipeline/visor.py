@@ -2946,6 +2946,18 @@ def evidencias_programa(db: Base, pid: str, r: dict, at: dict, der: dict) -> dic
     if r.get("norma"):
         ver = at.get("norma_verificacion")
         ev["norma"] = e(r["norma"]) + (f"<br><small>{e(ver)}</small>" if ver else "")
+    # asignación: los actos que encontró p11c en los documentos de sus contratos
+    if db.hay("actos_asignacion", "programa_id"):
+        actos = db.q("""SELECT a.acto, a.tipo, a.probabilidad, a.documento_id, d.nombre_archivo, d.url FROM actos_asignacion a
+                        LEFT JOIN documentos d ON d.id_documento = a.documento_id
+                        WHERE a.programa_id = ? AND a.tipo IN ('asigna_a_beneficiarios', 'aprueba_linea')
+                        ORDER BY a.tipo = 'asigna_a_beneficiarios' DESC, a.probabilidad DESC""", (pid,))
+        if actos:
+            ev["asignación"] = _lista([
+                f"{e(x['acto'])} <small>({'asigna a beneficiarios' if x['tipo'] == 'asigna_a_beneficiarios' else 'aprueba la línea'}, "
+                f"Jev {x['probabilidad']:.2f})</small> · citado en "
+                + a(u("/documento", id=x["documento_id"]), (x["nombre_archivo"] or x["documento_id"] or "")[:50])
+                + (" · " + a(x["url"], "SECOP", ext=True) if x.get("url") else "") for x in actos[:6]], max(0, len(actos) - 6))
     # presupuesto: cada BPIN con su ficha en MapaInversiones (DNP) y el avance que reporta
     items = []
     for b in [x.strip() for x in str(r.get("bpin") or "").split(";") if x.strip()]:
@@ -3198,19 +3210,20 @@ def pag_subsidio(db: Base, p: P):
 DIAGRAMA_JERARQUIA = """flowchart TB
   P["<b>PROGRAMA DE APOYO</b><br/>foco: reactivación de negocios (núcleo) u hogares<br/>$ monto anunciado<br/><i>programas · programa_seguimiento · programa_atributos</i>"]
   P --> E1["<b>1. Anuncio</b><br/>dónde se anunció · $ monto anunciado<br/><i>programa_atributos.url_fuente, monto_programa</i>"]
-  E1 --> E2["<b>2. Norma</b> que lo crea · acto de asignación<br/><i>programas.norma</i>"]
-  E2 --> E3["<b>3. Presupuesto</b> · proyecto de inversión (BPIN)<br/>$ valor total · $ ejecutado · avance físico y financiero (DNP)<br/><i>proyectos · contrato_proyecto</i>"]
-  E3 --> E4["<b>4. Compromiso</b> · Hacienda<br/>$ asignado · $ comprometido (RP) · $ pagado<br/><i>presupuesto_hacienda</i>"]
-  E4 --> E5["<b>5. Giro</b> de la Nación<br/>$ girado a la entidad<br/><i>flujos (etapa girado)</i>"]
-  E5 --> E6["<b>6. Contratos</b> que lo ejecutan<br/>$ valor del contrato · ¿entrega apoyos?<br/><i>contrato_programa · contratos · contrato_alcance</i>"]
-  E6 --> OB["<b>6a. Obligaciones</b> / actividades del contrato<br/><i>obligaciones_contrato</i>"]
-  E6 --> E7["<b>7. Ejecución</b> · informes, actas, cuentas<br/><i>documentos (SECOP)</i>"]
-  OB --> CU["<b>7a. Cumplimiento por actividad</b><br/>con evidencia · sin evidencia · genérica · no reporta<br/><i>actividades_informe</i>"]
+  E1 --> E2["<b>2. Norma</b> que crea el programa<br/><i>programas.norma</i>"]
+  E2 --> E2b["<b>3. Asignación</b> · acto que asigna la plata a beneficiarios o a un corte<br/>(resolución, circular, acta) · Jev<br/><i>actos_asignacion</i>"]
+  E2b --> E3["<b>4. Presupuesto</b> · proyecto de inversión (BPIN)<br/>$ valor total · $ ejecutado · avance físico y financiero (DNP)<br/><i>proyectos · contrato_proyecto</i>"]
+  E3 --> E4["<b>5. Compromiso</b> · Hacienda<br/>$ asignado · $ comprometido (RP) · $ pagado<br/><i>presupuesto_hacienda</i>"]
+  E4 --> E5["<b>6. Giro</b> de la Nación<br/>$ girado a la entidad<br/><i>flujos (etapa girado)</i>"]
+  E5 --> E6["<b>7. Contratos</b> que lo ejecutan<br/>$ valor del contrato · ¿entrega apoyos?<br/><i>contrato_programa · contratos · contrato_alcance</i>"]
+  E6 --> OB["<b>7a. Obligaciones</b> / actividades del contrato<br/><i>obligaciones_contrato</i>"]
+  E6 --> E7["<b>8. Ejecución</b> · informes, actas, cuentas<br/><i>documentos (SECOP)</i>"]
+  OB --> CU["<b>8a. Cumplimiento por actividad</b><br/>con evidencia · sin evidencia · genérica · no reporta<br/><i>actividades_informe</i>"]
   E7 --> CU
-  E6 --> E8["<b>8. Pagos</b> · facturas del contrato<br/>$ facturado · $ a pagar · $ pagado en SECOP<br/><i>pagos · contratos.valor_pagado</i>"]
-  E8 --> E9["<b>9. Entrega</b> · ayudas a los usuarios<br/>$ dispersado · n.º de pagos · canal (MOVii, SuperGIROS…)<br/><i>ayudas</i>"]
+  E6 --> E8["<b>9. Pagos</b> · facturas del contrato<br/>$ facturado · $ a pagar · $ pagado en SECOP<br/><i>pagos · contratos.valor_pagado</i>"]
+  E8 --> E9["<b>10. Entrega</b> · ayudas a los usuarios<br/>$ dispersado · n.º de pagos · canal (MOVii, SuperGIROS…)<br/><i>ayudas</i>"]
   E9 --> US["<b>Usuarios</b><br/>persona / hogar · negocio (unidad productiva)<br/>municipio · comuna · $ recibido<br/><i>beneficiarios · unidades_productivas</i>"]
-  US --> E10["<b>10. Confirmación</b> del usuario<br/>recibió todo · menos ($ reportado) · nada<br/><i>confirmaciones</i>"]
+  US --> E10["<b>11. Confirmación</b> del usuario<br/>recibió todo · menos ($ reportado) · nada<br/><i>confirmaciones</i>"]
   FL["<b>Flujos de la plata</b> (todas las etapas)<br/>planeado → asignado → contratado → girado → pagado → recibido<br/>$ por tramo · evidencia · confianza · brechas sin soporte<br/><i>flujos</i>"]
   MD["<b>Medidas y alertas</b> (M1–M18)<br/>sobre programas, contratos, giros y ayudas<br/>cumple · no cumple · sin info → alerta abierta<br/><i>verificaciones · alertas</i>"]
   E4 -.-> FL
@@ -3229,7 +3242,7 @@ DIAGRAMA_JERARQUIA = """flowchart TB
   classDef ctrl fill:#fdecec,stroke:#b91c1c;
   classDef ref fill:#f3f4f6,stroke:#6b7280,stroke-dasharray:4 3;
   class P prog;
-  class E1,E2,E3,E4,E5,E6,E7,E8 real;
+  class E1,E2,E2b,E3,E4,E5,E6,E7,E8 real;
   class OB,CU cump;
   class E9,US,E10 sint;
   class FL,MD ctrl;
@@ -3238,7 +3251,8 @@ DIAGRAMA_JERARQUIA = """flowchart TB
 
 DIAGRAMA_CADENA = """flowchart LR
   A["Anuncio<br/>programa_atributos.url_fuente"] --> N["Norma que lo crea<br/>programas.norma"]
-  N --> P["Presupuesto<br/>proyectos (BPIN, MapaInversiones)"]
+  N --> AS["Acto de asignación<br/>actos_asignacion"]
+  AS --> P["Presupuesto<br/>proyectos (BPIN, MapaInversiones)"]
   P --> K["Compromiso<br/>presupuesto_hacienda (RP)"]
   K --> G["Giro de la Nación<br/>flujos (giro_nacion)"]
   G --> C["Contrato<br/>contratos + contrato_programa"]
@@ -3248,7 +3262,7 @@ DIAGRAMA_CADENA = """flowchart LR
   T --> Q["Confirmación<br/>confirmaciones (WhatsApp)"]
   classDef real fill:#e8f1fb,stroke:#1d4ed8;
   classDef sint fill:#fff4e5,stroke:#b45309;
-  class A,N,P,K,G,C,E,F real;
+  class A,N,AS,P,K,G,C,E,F real;
   class T,Q sint;
 """
 
@@ -3287,7 +3301,7 @@ DIAGRAMA_MODELO = """erDiagram
     real pagado_secop
     real dispersado_reportado "tablero"
     real brecha_sin_soporte
-    text que_se_puede_seguir "10 eslabones"
+    text que_se_puede_seguir "11 eslabones"
     text falta "por qué no hay evidencia"
   }
   CONTRATOS {
@@ -3446,7 +3460,7 @@ def pag_modelo(db: Base, p: P):
         'Naranja: el lado del beneficiario, que en el piloto es sintético. Para contar beneficiarios con su ayuda y sus '
         f'contratos: {a("/beneficiarios#por_programa", "Beneficiarios → por programa")}.</p>'
         '<h2>Jerarquía y orden de seguimiento de un programa</h2>'
-        '<p class="nota">De arriba abajo: el programa y sus 10 eslabones en orden. Gris oscuro: el programa. Azul: datos reales '
+        '<p class="nota">De arriba abajo: el programa y sus 11 eslabones en orden. Gris oscuro: el programa. Azul: datos reales '
         '(anuncio, norma, BPIN, Hacienda, giros, contratos, documentos, facturas). Verde: cumplimiento por actividad (Jev). '
         'Naranja: el lado del usuario (en el piloto, sintético salvo los totales del tablero). Punteado: cruces de control.</p>'
         f'<pre class="mermaid">{e(DIAGRAMA_JERARQUIA)}</pre>'

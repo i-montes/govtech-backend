@@ -28,7 +28,7 @@ from collections import defaultdict
 
 from comun import RAIZ, SALIDAS, conectar, consola_utf8, norm
 
-PASOS = ["anuncio", "norma", "presupuesto", "compromiso", "giro", "contrato", "ejecución", "pagos", "entrega", "confirmación"]
+PASOS = ["anuncio", "norma", "asignación", "presupuesto", "compromiso", "giro", "contrato", "ejecución", "pagos", "entrega", "confirmación"]
 EJECUTAN = ("ejecuta", "constituye")
 
 # El Fondo Milagro es un patrimonio autónomo de derecho privado: lo que contrata y paga no pasa por SECOP.
@@ -157,6 +157,14 @@ def main() -> None:
         return n_al, ", ".join(sorted(reglas, key=lambda x: int(x[1:])))
 
     hoteles = hoteles_tablero()
+    # actos de asignación por programa (p11c): {programa: {tipo: [acto, …]}}
+    actos_de: dict = defaultdict(lambda: defaultdict(list))
+    if "actos_asignacion" in hay:
+        for pid_, tipo_, acto_ in con.execute(
+                "SELECT programa_id, tipo, acto FROM actos_asignacion WHERE tipo IN ('asigna_a_beneficiarios', 'aprueba_linea') "
+                "ORDER BY probabilidad DESC"):
+            if acto_ not in actos_de[pid_][tipo_]:
+                actos_de[pid_][tipo_].append(acto_)
     con.execute("DELETE FROM subsidio_resumen")
     filas = []
     for p in programas:
@@ -221,6 +229,22 @@ def main() -> None:
                 "derivado_semilla_proyectos": "el plan de acción o el proyecto que lo financia (semilla de proyectos)"
                 }.get(p["origen"], "el contrato"))
         paso("norma", "sí" if p.get("norma") else "no", "no se identificó la norma o el acto que lo crea")
+        # acto de asignación (p11c): el que asigna la plata a beneficiarios o a un corte, no el que crea el programa
+        actos = actos_de.get(pid, {})
+        if solo_alivio:
+            paso("asignación", "no aplica")
+        elif actos.get("asigna_a_beneficiarios"):
+            paso("asignación", "sí")
+        elif actos.get("aprueba_linea"):
+            paso("asignación", "parcial",
+                 "se encontró el acto que aprueba la línea o el programa (" + "; ".join(actos["aprueba_linea"][:3]) + "), pero "
+                 "no un acto publicado que asigne el apoyo a beneficiarios o a un corte (resolución de reconocimiento, listado "
+                 "aprobado u orden de pago)")
+        else:
+            paso("asignación", "no",
+                 "no se encontró publicado el acto (resolución, circular o acta) que asigna el apoyo a beneficiarios o a un "
+                 "corte; no va a SECOP: debería estar en la gaceta o el boletín oficial de la entidad"
+                 + (" o del Fondo Milagro (que no publica nada todavía)" if any(c["id_contrato"] == FIDUCIA_MILAGRO for c in marco) else ""))
         if solo_alivio:
             paso("presupuesto", "no aplica")
         elif proys:
