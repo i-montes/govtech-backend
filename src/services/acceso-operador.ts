@@ -119,12 +119,13 @@ export async function solicitarCodigo(
   // rol, el estado ni el límite; si no, una fecha correcta se delataría por el celular real.
   const celular = usuario ? celularEnmascarado(usuario.telefono) : falso
 
+  // R7': todo camino ancla su contador al momento de emisión, después de responder. El real
+  // escribe su fila en D1 (o, pasado el límite, el contador en KV); el falso, el contador en KV.
   ctx.waitUntil(
-    real && usuario
-      ? emitirCodigo(env, usuario, solicitud, origen, ahoraMs).catch((err) =>
-          console.error('operador codigo', resumenError(err))
-        )
-      : Promise.resolve()
+    (real && usuario
+      ? emitirCodigo(env, usuario, solicitud, origen, ahoraMs)
+      : anclarSolicitud(env, solicitud, ahoraMs)
+    ).catch((err) => console.error('operador codigo', resumenError(err)))
   )
 
   return {
@@ -150,7 +151,11 @@ async function emitirCodigo(
     origen,
     new Date(ahoraMs - HORA_MS).toISOString()
   )
-  if (conteo.total >= MAX_POR_HORA_TOTAL || conteo.desdeOrigen >= MAX_POR_HORA_ORIGEN) return
+  if (conteo.total >= MAX_POR_HORA_TOTAL || conteo.desdeOrigen >= MAX_POR_HORA_ORIGEN) {
+    // Sin fila: la solicitud se comporta como una falsa, anclada también a la emisión.
+    await anclarSolicitud(env, solicitud, ahoraMs)
+    return
+  }
 
   const esDemo = usuario.esDemo === 1
   const codigo = esDemo ? CODIGO_DEMO : codigoAleatorio()
@@ -176,26 +181,50 @@ async function emitirCodigo(
   }
 }
 
+type ContadorKv = { n: number; exp: number }
+const claveSolicitud = (solicitud: string) => `sol:${solicitud}`
+
 /**
- * Falla en una solicitud sin fila (falsa, desconocida, pasada del límite o real de más de 24 h):
- * contador en KV `sol:<id>` que vive 24 h desde la primera falla (R7). Así una solicitud falsa no
- * vuelve a 3 intentos mientras una real conserva su conteo, y el tiempo no las distingue.
+ * Ancla en KV el contador de una solicitud sin fila en D1 (falsa o pasada del límite) al momento de
+ * emisión: `{ n: 0, exp: emisión + 24 h }`. Así vence a la misma hora que una real pasa a KV (R7').
+ */
+export async function anclarSolicitud(env: Pick<Env, 'CACHE'>, solicitud: string, ahoraMs: number): Promise<void> {
+  const ahoraS = Math.floor(ahoraMs / 1000)
+  const valor: ContadorKv = { n: 0, exp: ahoraS + VIDA_SOLICITUD_MS / 1000 }
+  await env.CACHE.put(claveSolicitud(solicitud), JSON.stringify(valor), { expirationTtl: VIDA_SOLICITUD_MS / 1000 })
+}
+
+/**
+ * Falla contada en KV `sol:<id>`: solicitud falsa, pasada del límite, desconocida o real de 24 h o
+ * más. Una falla no cambia el vencimiento: `exp` (absoluto) va en el valor y el TTL se recalcula.
+ * Sin llave (nunca emitida, o vencida) arranca un contador nuevo de 24 h.
  */
 export async function falloSinFila(env: Pick<Env, 'CACHE'>, solicitud: string, ahoraMs: number) {
-  const clave = `sol:${solicitud}`
+  const clave = claveSolicitud(solicitud)
   const ahoraS = Math.floor(ahoraMs / 1000)
-  const previo = await env.CACHE.get<{ n: number; exp: number }>(clave, 'json')
-  const exp = typeof previo?.exp === 'number' ? previo.exp : ahoraS + VIDA_SOLICITUD_MS / 1000
-  const n = Math.min((typeof previo?.n === 'number' ? previo.n : 0) + 1, INTENTOS_MAX)
+  const previo = await env.CACHE.get<ContadorKv>(clave, 'json')
+  const vigente = typeof previo?.exp === 'number' && previo.exp > ahoraS
+  const exp = vigente ? previo!.exp : ahoraS + VIDA_SOLICITUD_MS / 1000
+  const n = Math.min((vigente && typeof previo?.n === 'number' ? previo.n : 0) + 1, INTENTOS_MAX)
   // KV exige un TTL de al menos 60 s.
   await env.CACHE.put(clave, JSON.stringify({ n, exp }), { expirationTtl: Math.max(60, exp - ahoraS) })
   return { tipo: 'fallo' as const, intentos_restantes: INTENTOS_MAX - n }
 }
 
-/** ¿La solicitud real tiene más de 24 h? Entonces se trata como desconocida. Ilegible cuenta como caducada. */
+/** ¿La solicitud real tiene 24 h o más? Entonces se trata como desconocida. Ilegible cuenta como caducada. */
 export function solicitudCaducada(creadoEn: string, ahoraMs: number): boolean {
   const t = Date.parse(creadoEn)
-  return Number.isNaN(t) || ahoraMs - t > VIDA_SOLICITUD_MS
+  return Number.isNaN(t) || ahoraMs - t >= VIDA_SOLICITUD_MS
+}
+
+/** Dónde vive el contador: D1 solo para una fila real de menos de 24 h; todo lo demás, KV. */
+export function contadorDe(fila: { creadoEn: string } | null, ahoraMs: number): 'd1' | 'kv' {
+  return fila && !solicitudCaducada(fila.creadoEn, ahoraMs) ? 'd1' : 'kv'
+}
+
+/** Intentos restantes tras `registrarIntentoFallido` (null = ya estaba en 3). */
+export function restantesD1(intentosTrasFallo: number | null): number {
+  return intentosTrasFallo === null ? 0 : INTENTOS_MAX - intentosTrasFallo
 }
 
 /**
@@ -210,11 +239,11 @@ export async function verificarCodigo(
   const pepper = exigirSecreto(env.TOKEN_PEPPER)
   const ahoraIso = new Date(ahoraMs).toISOString()
   const fila = await obtenerCodigoAcceso(env, entrada.solicitud)
-  if (!fila || solicitudCaducada(fila.creadoEn, ahoraMs)) return falloSinFila(env, entrada.solicitud, ahoraMs)
+  if (!fila || contadorDe(fila, ahoraMs) === 'kv') return falloSinFila(env, entrada.solicitud, ahoraMs)
 
   const fallo = async () => {
     const n = await registrarIntentoFallido(env, fila.id)
-    return { tipo: 'fallo' as const, intentos_restantes: n === null ? 0 : INTENTOS_MAX - n }
+    return { tipo: 'fallo' as const, intentos_restantes: restantesD1(n) }
   }
 
   const hash = await hmacHex(pepper, `${fila.id}:${entrada.codigo}`)

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   codigoAleatorio,
+  anclarSolicitud,
+  contadorDe,
   elegirJornada,
   falloSinFila,
+  restantesD1,
   mensajeCodigo,
   solicitudCaducada,
   operadorHabilitado
@@ -102,17 +105,18 @@ describe('operadorHabilitado', () => {
   })
 })
 
-/** KV en memoria que registra el TTL de cada put. */
-function kvFalso() {
-  const datos = new Map<string, string>()
+/** KV en memoria que registra el TTL de cada put y, con reloj, deja vencer las llaves. */
+function kvFalso(reloj: () => number = () => 0) {
+  const datos = new Map<string, { v: string; vence: number }>()
   const ttls: number[] = []
   const CACHE = {
     async get(k: string, tipo?: string) {
-      const v = datos.get(k)
-      return v === undefined ? null : tipo === 'json' ? JSON.parse(v) : v
+      const e = datos.get(k)
+      if (!e || reloj() >= e.vence) return null
+      return tipo === 'json' ? JSON.parse(e.v) : e.v
     },
     async put(k: string, v: string, o: { expirationTtl: number }) {
-      datos.set(k, v)
+      datos.set(k, { v, vence: reloj() + o.expirationTtl * 1000 })
       ttls.push(o.expirationTtl)
     }
   }
@@ -135,11 +139,61 @@ describe('contador de solicitudes sin fila (R7, reloj inyectado)', () => {
     expect(ttls[3]).toBe(60 * 60)
   })
 
-  it('una solicitud real con más de 24 h se trata como desconocida', () => {
+  it('una solicitud real de 24 h o más se trata como desconocida', () => {
     const creado = new Date(T0).toISOString()
     expect(solicitudCaducada(creado, T0 + 5 * 60 * 1000)).toBe(false)
-    expect(solicitudCaducada(creado, T0 + 24 * HORA)).toBe(false)
-    expect(solicitudCaducada(creado, T0 + 24 * HORA + 1)).toBe(true)
+    expect(solicitudCaducada(creado, T0 + 24 * HORA - 1)).toBe(false)
+    expect(solicitudCaducada(creado, T0 + 24 * HORA)).toBe(true)
     expect(solicitudCaducada('no-es-fecha', T0)).toBe(true)
+  })
+})
+
+describe('R7: un solo ancla, el momento de emisión (reloj inyectado)', () => {
+  const T0 = Date.UTC(2026, 11, 12, 15, 0)
+  const HORA = 60 * 60 * 1000
+  const SOL = 'abcdefghijklmnop'
+
+  it('una solicitud falsa anclada al emitirse vuelve a 3 en emisión + 24 h, no en primera falla + 24 h', async () => {
+    let ahora = T0
+    const { env, ttls } = kvFalso(() => ahora)
+    await anclarSolicitud(env, SOL, T0)
+    expect(ttls[0]).toBe(24 * 60 * 60)
+    // Primera falla una hora después de emitir: no mueve el vencimiento.
+    ahora = T0 + HORA
+    expect((await falloSinFila(env, SOL, ahora)).intentos_restantes).toBe(2)
+    expect(ttls[1]).toBe(23 * 60 * 60)
+    ahora = T0 + 23 * HORA
+    expect((await falloSinFila(env, SOL, ahora)).intentos_restantes).toBe(1)
+    // A las 24 h de emitir (aunque solo van 23 h desde la primera falla) arranca de nuevo.
+    ahora = T0 + 24 * HORA
+    expect((await falloSinFila(env, SOL, ahora)).intentos_restantes).toBe(2)
+  })
+
+  it('una real con los 3 intentos gastados lee 0 antes de 24 h y 3→2 después, igual que una falsa', async () => {
+    let ahora = T0
+    const { env } = kvFalso(() => ahora)
+    const real = { creadoEn: new Date(T0).toISOString() }
+    await anclarSolicitud(env, 'falsa00000000000', T0)
+    ahora = T0 + HORA
+    for (let i = 0; i < 3; i++) await falloSinFila(env, 'falsa00000000000', ahora)
+
+    // Antes de las 24 h: la real usa D1 (sin intentos: registrarIntentoFallido da null) → 0.
+    ahora = T0 + 23 * HORA
+    expect(contadorDe(real, ahora)).toBe('d1')
+    expect(restantesD1(null)).toBe(0)
+    expect((await falloSinFila(env, 'falsa00000000000', ahora)).intentos_restantes).toBe(0)
+
+    // Desde emisión + 24 h: las dos usan KV y empiezan de nuevo, 2 tras la primera falla.
+    ahora = T0 + 24 * HORA
+    expect(contadorDe(real, ahora)).toBe('kv')
+    expect((await falloSinFila(env, 'real000000000000', ahora)).intentos_restantes).toBe(2)
+    expect((await falloSinFila(env, 'falsa00000000000', ahora)).intentos_restantes).toBe(2)
+  })
+
+  it('sin fila siempre es KV; una fila real reciente es D1', () => {
+    expect(contadorDe(null, T0)).toBe('kv')
+    expect(contadorDe({ creadoEn: new Date(T0).toISOString() }, T0 + HORA)).toBe('d1')
+    expect(restantesD1(1)).toBe(2)
+    expect(restantesD1(3)).toBe(0)
   })
 })
