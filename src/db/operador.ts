@@ -67,6 +67,43 @@ export async function registrarIntentoFallido(env: EnvDb, id: string): Promise<n
   return rows[0]?.intentos ?? null
 }
 
+/**
+ * `contadores_solicitud` (R10): SQL a mano para poder probar exactamente la misma sentencia contra
+ * `node:sqlite`. Las fechas son ISO de `toISOString`, así que comparar texto es comparar instantes.
+ */
+/** ?1 = id, ?2 = expira_en (emisión + 24 h). Si ya existe, no la toca. */
+export const SQL_ANCLAR_CONTADOR =
+  'INSERT INTO contadores_solicitud (id, intentos, expira_en) VALUES (?1, 0, ?2) ON CONFLICT (id) DO NOTHING'
+
+/**
+ * ?1 = id, ?2 = expira_en de un contador nuevo (ahora + 24 h), ?3 = ahora. Una sola sentencia
+ * atómica: sin fila, o con la fila vencida (`expira_en <= ahora`), queda en 1 con 24 h nuevas;
+ * vigente, suma 1 sin pasar de 3 y conserva su vencimiento absoluto. Devuelve los intentos tras el
+ * cambio. En el SET, las columnas sin calificar valen lo que tenía la fila antes del UPDATE.
+ */
+export const SQL_FALLO_CONTADOR = `INSERT INTO contadores_solicitud (id, intentos, expira_en) VALUES (?1, 1, ?2)
+ON CONFLICT (id) DO UPDATE SET
+  intentos = CASE WHEN expira_en <= ?3 THEN 1 ELSE min(intentos + 1, 3) END,
+  expira_en = CASE WHEN expira_en <= ?3 THEN excluded.expira_en ELSE expira_en END
+RETURNING intentos`
+
+/** ?1 = ahora. Borrar una fila vencida no cambia nada: vencida y ausente se comportan igual. */
+export const SQL_PURGAR_CONTADORES = 'DELETE FROM contadores_solicitud WHERE expira_en <= ?1'
+
+export async function anclarContadorSolicitud(env: EnvDb, id: string, expiraEn: string): Promise<void> {
+  await env.DB.prepare(SQL_ANCLAR_CONTADOR).bind(id, expiraEn).run()
+}
+
+export async function sumarFalloContador(env: EnvDb, id: string, expiraNueva: string, ahora: string): Promise<number> {
+  const fila = await env.DB.prepare(SQL_FALLO_CONTADOR).bind(id, expiraNueva, ahora).first<{ intentos: number }>()
+  if (!fila) throw new Error('contador de solicitud sin RETURNING')
+  return Number(fila.intentos)
+}
+
+export async function purgarContadoresVencidos(env: EnvDb, ahora: string): Promise<void> {
+  await env.DB.prepare(SQL_PURGAR_CONTADORES).bind(ahora).run()
+}
+
 /** Consumo atómico: true solo para quien lo marca como usado primero. */
 export async function consumirCodigoAcceso(env: EnvDb, id: string, ahora: string): Promise<boolean> {
   const rows = await getDb(env as Env)

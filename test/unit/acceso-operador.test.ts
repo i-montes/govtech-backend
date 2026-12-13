@@ -5,11 +5,13 @@ import {
   contadorDe,
   elegirJornada,
   falloSinFila,
-  restantesD1,
+  restantesCodigo,
   mensajeCodigo,
   solicitudCaducada,
   operadorHabilitado
 } from '../../src/services/acceso-operador.ts'
+import { SQL_ANCLAR_CONTADOR, SQL_FALLO_CONTADOR, SQL_PURGAR_CONTADORES } from '../../src/db/operador.ts'
+import { d1Sobre, nuevaBase } from './base-sqlite.ts'
 
 const j = (id: string, horaInicio: string, horaFin: string, estado = 'abierta', fecha = '2026-12-12') => ({
   id,
@@ -105,95 +107,117 @@ describe('operadorHabilitado', () => {
   })
 })
 
-/** KV en memoria que registra el TTL de cada put y, con reloj, deja vencer las llaves. */
-function kvFalso(reloj: () => number = () => 0) {
-  const datos = new Map<string, { v: string; vence: number }>()
-  const ttls: number[] = []
-  const CACHE = {
-    async get(k: string, tipo?: string) {
-      const e = datos.get(k)
-      if (!e || reloj() >= e.vence) return null
-      return tipo === 'json' ? JSON.parse(e.v) : e.v
-    },
-    async put(k: string, v: string, o: { expirationTtl: number }) {
-      datos.set(k, { v, vence: reloj() + o.expirationTtl * 1000 })
-      ttls.push(o.expirationTtl)
-    }
-  }
-  return { env: { CACHE } as unknown as Env, ttls }
+/** D1 sobre `node:sqlite` con las migraciones reales: la misma SQL que corre en producción. */
+function d1Real() {
+  const db = nuevaBase()
+  const fila = (id: string) =>
+    db.prepare('SELECT intentos, expira_en FROM contadores_solicitud WHERE id = ?').get(id) as
+      | { intentos: number; expira_en: string }
+      | undefined
+  return { env: d1Sobre(db), db, fila }
 }
 
-describe('contador de solicitudes sin fila (R7, reloj inyectado)', () => {
-  const T0 = Date.UTC(2026, 11, 12, 15, 0)
-  const HORA = 60 * 60 * 1000
+const T0 = Date.UTC(2026, 11, 12, 15, 0)
+const HORA = 60 * 60 * 1000
+const iso = (ms: number) => new Date(ms).toISOString()
 
-  it('el contador en KV dura 24 h desde la primera falla y no se reinicia a los 5 minutos', async () => {
-    const { env, ttls } = kvFalso()
+describe('contador de solicitudes sin fila en D1 (R7, R10, reloj inyectado)', () => {
+  it('sin fila arranca en 1 con 24 h desde la primera falla, y no se reinicia a los 5 minutos', async () => {
+    const { env, fila } = d1Real()
     expect((await falloSinFila(env, 'abcdefghijklmnop', T0)).intentos_restantes).toBe(2)
-    expect(ttls[0]).toBe(24 * 60 * 60)
-    // 10 minutos después sigue contando (antes expiraba a los 300 s).
+    expect(fila('abcdefghijklmnop')).toEqual({ intentos: 1, expira_en: iso(T0 + 24 * HORA) })
     expect((await falloSinFila(env, 'abcdefghijklmnop', T0 + 10 * 60 * 1000)).intentos_restantes).toBe(1)
-    expect(ttls[1]).toBe(24 * 60 * 60 - 10 * 60)
     expect((await falloSinFila(env, 'abcdefghijklmnop', T0 + 23 * HORA)).intentos_restantes).toBe(0)
+    // Tope en 3 (CHECK 0..3): una cuarta falla sigue en 0 y no cambia el vencimiento.
     expect((await falloSinFila(env, 'abcdefghijklmnop', T0 + 23 * HORA)).intentos_restantes).toBe(0)
-    expect(ttls[3]).toBe(60 * 60)
+    expect(fila('abcdefghijklmnop')).toEqual({ intentos: 3, expira_en: iso(T0 + 24 * HORA) })
   })
 
   it('una solicitud real de 24 h o más se trata como desconocida', () => {
-    const creado = new Date(T0).toISOString()
+    const creado = iso(T0)
     expect(solicitudCaducada(creado, T0 + 5 * 60 * 1000)).toBe(false)
     expect(solicitudCaducada(creado, T0 + 24 * HORA - 1)).toBe(false)
     expect(solicitudCaducada(creado, T0 + 24 * HORA)).toBe(true)
     expect(solicitudCaducada('no-es-fecha', T0)).toBe(true)
   })
+
+  it('el ancla no pisa un contador existente (ON CONFLICT DO NOTHING)', async () => {
+    const { env, fila } = d1Real()
+    await anclarSolicitud(env, 'abcdefghijklmnop', T0)
+    await falloSinFila(env, 'abcdefghijklmnop', T0 + HORA)
+    await anclarSolicitud(env, 'abcdefghijklmnop', T0 + 2 * HORA)
+    expect(fila('abcdefghijklmnop')).toEqual({ intentos: 1, expira_en: iso(T0 + 24 * HORA) })
+  })
+
+  it('una ráfaga simultánea da 2, 1, 0 en una falsa, como en una real (R10)', async () => {
+    const { env } = d1Real()
+    await anclarSolicitud(env, 'falsa00000000000', T0)
+    const r = await Promise.all([0, 1, 2].map(() => falloSinFila(env, 'falsa00000000000', T0 + HORA)))
+    expect(r.map((x) => x.intentos_restantes).sort()).toEqual([0, 1, 2])
+  })
+
+  it('SQL_FALLO_CONTADOR: sin fila, vigente, en el tope y vencida', () => {
+    const { db } = d1Real()
+    const fallo = (id: string, ahora: number) =>
+      (db.prepare(SQL_FALLO_CONTADOR).get(id, iso(ahora + 24 * HORA), iso(ahora)) as { intentos: number }).intentos
+    db.prepare(SQL_ANCLAR_CONTADOR).run('s', iso(T0 + 24 * HORA))
+    expect(fallo('s', T0 + HORA)).toBe(1)
+    expect(fallo('s', T0 + HORA)).toBe(2)
+    expect(fallo('s', T0 + HORA)).toBe(3)
+    expect(fallo('s', T0 + HORA)).toBe(3)
+    // Justo en expira_en cuenta como vencida: vuelve a 1 con 24 h nuevas.
+    expect(fallo('s', T0 + 24 * HORA)).toBe(1)
+    const f = db.prepare('SELECT intentos, expira_en FROM contadores_solicitud WHERE id = ?').get('s')
+    expect(f).toEqual({ intentos: 1, expira_en: iso(T0 + 48 * HORA) })
+    expect(fallo('nueva', T0)).toBe(1)
+  })
+
+  it('SQL_PURGAR_CONTADORES borra solo las vencidas', () => {
+    const { db, fila } = d1Real()
+    db.prepare(SQL_ANCLAR_CONTADOR).run('vieja', iso(T0))
+    db.prepare(SQL_ANCLAR_CONTADOR).run('viva', iso(T0 + HORA))
+    db.prepare(SQL_PURGAR_CONTADORES).run(iso(T0))
+    expect(fila('vieja')).toBeUndefined()
+    expect(fila('viva')).toBeDefined()
+  })
 })
 
 describe('R7: un solo ancla, el momento de emisión (reloj inyectado)', () => {
-  const T0 = Date.UTC(2026, 11, 12, 15, 0)
-  const HORA = 60 * 60 * 1000
   const SOL = 'abcdefghijklmnop'
 
   it('una solicitud falsa anclada al emitirse vuelve a 3 en emisión + 24 h, no en primera falla + 24 h', async () => {
-    let ahora = T0
-    const { env, ttls } = kvFalso(() => ahora)
+    const { env, fila } = d1Real()
     await anclarSolicitud(env, SOL, T0)
-    expect(ttls[0]).toBe(24 * 60 * 60)
+    expect(fila(SOL)).toEqual({ intentos: 0, expira_en: iso(T0 + 24 * HORA) })
     // Primera falla una hora después de emitir: no mueve el vencimiento.
-    ahora = T0 + HORA
-    expect((await falloSinFila(env, SOL, ahora)).intentos_restantes).toBe(2)
-    expect(ttls[1]).toBe(23 * 60 * 60)
-    ahora = T0 + 23 * HORA
-    expect((await falloSinFila(env, SOL, ahora)).intentos_restantes).toBe(1)
+    expect((await falloSinFila(env, SOL, T0 + HORA)).intentos_restantes).toBe(2)
+    expect(fila(SOL)?.expira_en).toBe(iso(T0 + 24 * HORA))
+    expect((await falloSinFila(env, SOL, T0 + 23 * HORA)).intentos_restantes).toBe(1)
     // A las 24 h de emitir (aunque solo van 23 h desde la primera falla) arranca de nuevo.
-    ahora = T0 + 24 * HORA
-    expect((await falloSinFila(env, SOL, ahora)).intentos_restantes).toBe(2)
+    expect((await falloSinFila(env, SOL, T0 + 24 * HORA)).intentos_restantes).toBe(2)
   })
 
   it('una real con los 3 intentos gastados lee 0 antes de 24 h y 3→2 después, igual que una falsa', async () => {
-    let ahora = T0
-    const { env } = kvFalso(() => ahora)
-    const real = { creadoEn: new Date(T0).toISOString() }
+    const { env } = d1Real()
+    const real = { creadoEn: iso(T0) }
     await anclarSolicitud(env, 'falsa00000000000', T0)
-    ahora = T0 + HORA
-    for (let i = 0; i < 3; i++) await falloSinFila(env, 'falsa00000000000', ahora)
+    for (let i = 0; i < 3; i++) await falloSinFila(env, 'falsa00000000000', T0 + HORA)
 
-    // Antes de las 24 h: la real usa D1 (sin intentos: registrarIntentoFallido da null) → 0.
-    ahora = T0 + 23 * HORA
-    expect(contadorDe(real, ahora)).toBe('d1')
-    expect(restantesD1(null)).toBe(0)
-    expect((await falloSinFila(env, 'falsa00000000000', ahora)).intentos_restantes).toBe(0)
+    // Antes de las 24 h: la real usa codigos_acceso (sin intentos: registrarIntentoFallido da null) → 0.
+    expect(contadorDe(real, T0 + 23 * HORA)).toBe('codigo')
+    expect(restantesCodigo(null)).toBe(0)
+    expect((await falloSinFila(env, 'falsa00000000000', T0 + 23 * HORA)).intentos_restantes).toBe(0)
 
-    // Desde emisión + 24 h: las dos usan KV y empiezan de nuevo, 2 tras la primera falla.
-    ahora = T0 + 24 * HORA
-    expect(contadorDe(real, ahora)).toBe('kv')
-    expect((await falloSinFila(env, 'real000000000000', ahora)).intentos_restantes).toBe(2)
-    expect((await falloSinFila(env, 'falsa00000000000', ahora)).intentos_restantes).toBe(2)
+    // Desde emisión + 24 h: las dos usan contadores_solicitud y empiezan de nuevo, 2 tras la primera falla.
+    expect(contadorDe(real, T0 + 24 * HORA)).toBe('solicitud')
+    expect((await falloSinFila(env, 'real000000000000', T0 + 24 * HORA)).intentos_restantes).toBe(2)
+    expect((await falloSinFila(env, 'falsa00000000000', T0 + 24 * HORA)).intentos_restantes).toBe(2)
   })
 
-  it('sin fila siempre es KV; una fila real reciente es D1', () => {
-    expect(contadorDe(null, T0)).toBe('kv')
-    expect(contadorDe({ creadoEn: new Date(T0).toISOString() }, T0 + HORA)).toBe('d1')
-    expect(restantesD1(1)).toBe(2)
-    expect(restantesD1(3)).toBe(0)
+  it('sin fila siempre es contadores_solicitud; una fila real reciente es codigos_acceso', () => {
+    expect(contadorDe(null, T0)).toBe('solicitud')
+    expect(contadorDe({ creadoEn: iso(T0) }, T0 + HORA)).toBe('codigo')
+    expect(restantesCodigo(1)).toBe(2)
+    expect(restantesCodigo(3)).toBe(0)
   })
 })

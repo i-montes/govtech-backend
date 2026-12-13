@@ -1,4 +1,5 @@
 import {
+  anclarContadorSolicitud,
   consumirCodigoAcceso,
   contarCodigosRecientes,
   crearCodigoAcceso,
@@ -11,7 +12,8 @@ import {
   obtenerUsuarioPorDocumento,
   registrarIntentoFallido,
   obtenerSesionVigente,
-  revocarSesionesPorId
+  revocarSesionesPorId,
+  sumarFalloContador
 } from '../db/operador.ts'
 import { esLocal } from '../lib/entorno.ts'
 import { resumenError } from '../lib/errors.ts'
@@ -122,7 +124,8 @@ export async function solicitarCodigo(
   const celular = usuario ? celularEnmascarado(usuario.telefono) : falso
 
   // R7': todo camino ancla su contador al momento de emisión, después de responder. El real
-  // escribe su fila en D1 (o, pasado el límite, el contador en KV); el falso, el contador en KV.
+  // escribe su fila en `codigos_acceso` (o, pasado el límite, en `contadores_solicitud`); el
+  // falso, en `contadores_solicitud`.
   ctx.waitUntil(
     (real && usuario
       ? emitirCodigo(env, usuario, solicitud, origen, ahoraMs)
@@ -183,34 +186,29 @@ async function emitirCodigo(
   }
 }
 
-type ContadorKv = { n: number; exp: number }
-const claveSolicitud = (solicitud: string) => `sol:${solicitud}`
-
 /**
- * Ancla en KV el contador de una solicitud sin fila en D1 (falsa o pasada del límite) al momento de
- * emisión: `{ n: 0, exp: emisión + 24 h }`. Así vence a la misma hora que una real pasa a KV (R7').
+ * Ancla en D1 (`contadores_solicitud`) el contador de una solicitud sin fila en `codigos_acceso`
+ * (falsa o pasada del límite) al momento de emisión: 0 intentos, vence en emisión + 24 h. Así vence
+ * a la misma hora que una real pasa a este contador (R7'). Si ya existe, no la toca.
  */
-export async function anclarSolicitud(env: Pick<Env, 'CACHE'>, solicitud: string, ahoraMs: number): Promise<void> {
-  const ahoraS = Math.floor(ahoraMs / 1000)
-  const valor: ContadorKv = { n: 0, exp: ahoraS + VIDA_SOLICITUD_MS / 1000 }
-  await env.CACHE.put(claveSolicitud(solicitud), JSON.stringify(valor), { expirationTtl: VIDA_SOLICITUD_MS / 1000 })
+export async function anclarSolicitud(env: Pick<Env, 'DB'>, solicitud: string, ahoraMs: number): Promise<void> {
+  await anclarContadorSolicitud(env, solicitud, new Date(ahoraMs + VIDA_SOLICITUD_MS).toISOString())
 }
 
 /**
- * Falla contada en KV `sol:<id>`: solicitud falsa, pasada del límite, desconocida o real de 24 h o
- * más. Una falla no cambia el vencimiento: `exp` (absoluto) va en el valor y el TTL se recalcula.
- * Sin llave (nunca emitida, o vencida) arranca un contador nuevo de 24 h.
+ * Falla contada en `contadores_solicitud`: solicitud falsa, pasada del límite, desconocida o real
+ * de 24 h o más. Un solo upsert atómico (R10): varias fallas simultáneas dan 2, 1, 0 como en
+ * `codigos_acceso`. Una falla no cambia el vencimiento absoluto; sin fila, o vencida, arranca un
+ * contador nuevo de 24 h.
  */
-export async function falloSinFila(env: Pick<Env, 'CACHE'>, solicitud: string, ahoraMs: number) {
-  const clave = claveSolicitud(solicitud)
-  const ahoraS = Math.floor(ahoraMs / 1000)
-  const previo = await env.CACHE.get<ContadorKv>(clave, 'json')
-  const vigente = typeof previo?.exp === 'number' && previo.exp > ahoraS
-  const exp = vigente ? previo!.exp : ahoraS + VIDA_SOLICITUD_MS / 1000
-  const n = Math.min((vigente && typeof previo?.n === 'number' ? previo.n : 0) + 1, INTENTOS_MAX)
-  // KV exige un TTL de al menos 60 s.
-  await env.CACHE.put(clave, JSON.stringify({ n, exp }), { expirationTtl: Math.max(60, exp - ahoraS) })
-  return { tipo: 'fallo' as const, intentos_restantes: INTENTOS_MAX - n }
+export async function falloSinFila(env: Pick<Env, 'DB'>, solicitud: string, ahoraMs: number) {
+  const n = await sumarFalloContador(
+    env,
+    solicitud,
+    new Date(ahoraMs + VIDA_SOLICITUD_MS).toISOString(),
+    new Date(ahoraMs).toISOString()
+  )
+  return { tipo: 'fallo' as const, intentos_restantes: INTENTOS_MAX - Math.min(n, INTENTOS_MAX) }
 }
 
 /** ¿La solicitud real tiene 24 h o más? Entonces se trata como desconocida. Ilegible cuenta como caducada. */
@@ -219,13 +217,16 @@ export function solicitudCaducada(creadoEn: string, ahoraMs: number): boolean {
   return Number.isNaN(t) || ahoraMs - t >= VIDA_SOLICITUD_MS
 }
 
-/** Dónde vive el contador: D1 solo para una fila real de menos de 24 h; todo lo demás, KV. */
-export function contadorDe(fila: { creadoEn: string } | null, ahoraMs: number): 'd1' | 'kv' {
-  return fila && !solicitudCaducada(fila.creadoEn, ahoraMs) ? 'd1' : 'kv'
+/**
+ * Dónde vive el contador: `codigos_acceso.intentos` solo para una fila real de menos de 24 h; todo
+ * lo demás, `contadores_solicitud`.
+ */
+export function contadorDe(fila: { creadoEn: string } | null, ahoraMs: number): 'codigo' | 'solicitud' {
+  return fila && !solicitudCaducada(fila.creadoEn, ahoraMs) ? 'codigo' : 'solicitud'
 }
 
 /** Intentos restantes tras `registrarIntentoFallido` (null = ya estaba en 3). */
-export function restantesD1(intentosTrasFallo: number | null): number {
+export function restantesCodigo(intentosTrasFallo: number | null): number {
   return intentosTrasFallo === null ? 0 : INTENTOS_MAX - intentosTrasFallo
 }
 
@@ -241,11 +242,11 @@ export async function verificarCodigo(
   const pepper = exigirSecreto(env.TOKEN_PEPPER)
   const ahoraIso = new Date(ahoraMs).toISOString()
   const fila = await obtenerCodigoAcceso(env, entrada.solicitud)
-  if (!fila || contadorDe(fila, ahoraMs) === 'kv') return falloSinFila(env, entrada.solicitud, ahoraMs)
+  if (!fila || contadorDe(fila, ahoraMs) === 'solicitud') return falloSinFila(env, entrada.solicitud, ahoraMs)
 
   const fallo = async () => {
     const n = await registrarIntentoFallido(env, fila.id)
-    return { tipo: 'fallo' as const, intentos_restantes: restantesD1(n) }
+    return { tipo: 'fallo' as const, intentos_restantes: restantesCodigo(n) }
   }
 
   const hash = await hmacHex(pepper, `${fila.id}:${entrada.codigo}`)

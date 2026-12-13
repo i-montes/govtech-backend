@@ -30,6 +30,13 @@ CREATE TABLE `compatibilidad_versiones` (
 	`huella` text NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `contadores_solicitud` (
+	`id` text PRIMARY KEY NOT NULL,
+	`intentos` integer DEFAULT 0 NOT NULL,
+	`expira_en` text NOT NULL,
+	CONSTRAINT "contadores_solicitud_intentos_check" CHECK("contadores_solicitud"."intentos" BETWEEN 0 AND 3)
+);
+--> statement-breakpoint
 CREATE TABLE `dispositivos` (
 	`id` text PRIMARY KEY NOT NULL,
 	`usuario_id` text NOT NULL,
@@ -114,7 +121,8 @@ CREATE TABLE `sesiones` (
 	`revocada_en` text,
 	`creado_en` text NOT NULL,
 	FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON UPDATE no action ON DELETE no action,
-	FOREIGN KEY (`dispositivo_id`) REFERENCES `dispositivos`(`id`) ON UPDATE no action ON DELETE no action
+	FOREIGN KEY (`dispositivo_id`) REFERENCES `dispositivos`(`id`) ON UPDATE no action ON DELETE no action,
+	FOREIGN KEY (`jornada_id`) REFERENCES `jornadas`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
 CREATE INDEX `sesiones_usuario_idx` ON `sesiones` (`usuario_id`);--> statement-breakpoint

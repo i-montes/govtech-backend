@@ -475,6 +475,20 @@ export const codigosAcceso = sqliteTable(
   ]
 )
 
+/**
+ * Contador de intentos de una solicitud sin fila vigente en `codigos_acceso` (falsa, pasada del
+ * límite, desconocida o real de 24 h o más). Se ancla al emitirse y vence a las 24 h (R7', R10).
+ */
+export const contadoresSolicitud = sqliteTable(
+  'contadores_solicitud',
+  {
+    id: text('id').primaryKey(),
+    intentos: integer('intentos').notNull().default(0),
+    expiraEn: text('expira_en').notNull()
+  },
+  (t) => [check('contadores_solicitud_intentos_check', sql`${t.intentos} BETWEEN 0 AND 3`)]
+)
+
 export const sesiones = sqliteTable(
   'sesiones',
   {
@@ -485,7 +499,7 @@ export const sesiones = sqliteTable(
     dispositivoId: text('dispositivo_id')
       .notNull()
       .references(() => dispositivos.id),
-    jornadaId: text('jornada_id'),
+    jornadaId: text('jornada_id').references(() => jornadas.id),
     hash: text('hash').notNull(),
     expiraEn: text('expira_en').notNull(),
     revocadaEn: text('revocada_en'),
