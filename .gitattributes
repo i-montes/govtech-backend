@@ -1,0 +1,3 @@
+# Las migraciones se comparan byte a byte (test/unit/esquema-panel.test.ts y d1_migrations): siempre LF,
+# también en Windows, para que el checkout no las cambie.
+migrations/** text eol=lf
