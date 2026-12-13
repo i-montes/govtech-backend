@@ -76,6 +76,6 @@ panel.get('/bitacora', requireSesionPanel, zValidator('query', PaginacionQuery, 
   const entidadId = s.rol === 'veeduria' ? null : s.entidadId
   // Un funcionario sin entidad no debería existir; si pasara, no se le abre todo el registro.
   if (s.rol !== 'veeduria' && entidadId === null) throw sesionInvalida()
-  const eventos = await listarBitacora(c.env, { entidadId, pagina, porPagina: por_pagina })
+  const eventos = await listarBitacora(c.env, { entidadId, pagina, porPagina: por_pagina, soloDemo: s.esDemo })
   return c.json({ eventos, pagina, por_pagina })
 })

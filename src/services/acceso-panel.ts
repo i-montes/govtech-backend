@@ -15,6 +15,7 @@ import {
 import { enviarCorreo } from './correo.ts'
 import { esLocal } from '../lib/entorno.ts'
 import { resumenError } from '../lib/errors.ts'
+import { normalizarCorreo } from '../lib/validators.ts'
 import { exigirSecreto, hmacHex, randomToken, timingSafeEqual } from '../lib/crypto.ts'
 import {
   anotarAcceso,
@@ -29,7 +30,6 @@ import {
   celularFalso,
   correoEnmascarado,
   formatoSesion,
-  normalizarCorreo,
   parsearSesion
 } from './sesion-token.ts'
 import { expirado, nuevoTokenId } from './tokens.ts'
@@ -148,7 +148,8 @@ async function emitirCodigo(
   ahoraMs: number
 ): Promise<void> {
   const recientes = await contarCodigosPanelDesde(env, usuario.id, new Date(ahoraMs - HORA_MS).toISOString())
-  if (recientes >= MAX_POR_HORA) {
+  // R-P9: las cuentas demo (código público) no tienen tope por hora.
+  if (usuario.esDemo !== 1 && recientes >= MAX_POR_HORA) {
     // Sin fila: la solicitud se comporta como una falsa, anclada también a la emisión.
     await anclarSolicitud(env, solicitud, ahoraMs)
     return
@@ -267,6 +268,7 @@ export type SesionPanelValida = {
   usuarioId: string
   rol: string
   entidadId: string | null
+  esDemo: boolean
   expiraEn: string
 }
 
@@ -303,6 +305,7 @@ export async function verificarSesionPanel(env: Env, raw: string): Promise<Sesio
       usuarioId: fila.usuarioId,
       rol: fila.rol,
       entidadId: fila.entidadId,
+      esDemo: fila.esDemo === 1,
       expiraEn: fila.expiraEn,
       revocada: fila.revocadaEn !== null,
       usuarioEstado: fila.usuarioEstado
@@ -312,12 +315,15 @@ export async function verificarSesionPanel(env: Env, raw: string): Promise<Sesio
 
   const hash = await hmacHex(pepper, secreto)
   if (!timingSafeEqual(hash, datos.hash)) return null
+  if (!ROLES_PANEL.includes(datos.rol)) return null
   if (datos.revocada || datos.usuarioEstado !== 'activo' || expirado(datos.expiraEn)) return null
   return {
     sesionId: id,
     usuarioId: datos.usuarioId,
     rol: datos.rol,
     entidadId: datos.entidadId,
+    // Una entrada de caché sin el campo (anterior a R-P8) se trata como demo: la vista más restringida.
+    esDemo: datos.esDemo !== false,
     expiraEn: datos.expiraEn
   }
 }

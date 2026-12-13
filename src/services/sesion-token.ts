@@ -1,4 +1,5 @@
 import { hmacHex, exigirSecreto } from '../lib/crypto.ts'
+import { normalizarCorreo } from '../lib/validators.ts'
 import { normalizarDocumento } from './identity.ts'
 
 export type PrefijoSesion = 'vso' | 'vsp'
@@ -15,11 +16,6 @@ export function formatoSesion(id: string, secreto: string, prefijo: PrefijoSesio
 export function parsearSesion(raw: string, prefijo: PrefijoSesion = 'vso'): { id: string; secreto: string } | null {
   const m = SESION_RE[prefijo].exec(raw)
   return m ? { id: m[1]!, secreto: m[2]! } : null
-}
-
-/** Correo normalizado: trim y minúsculas. */
-export function normalizarCorreo(correo: string): string {
-  return correo.trim().toLowerCase()
 }
 
 /** Primer carácter + `*****` + `@dominio`: no revela el largo del usuario. "n*****@cali.gov.co". */

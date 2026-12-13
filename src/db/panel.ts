@@ -131,6 +131,7 @@ export async function obtenerSesionPanelVigente(env: EnvDb, id: string) {
       usuarioEstado: usuarios.estado,
       rol: usuarios.rol,
       entidadId: usuarios.entidadId,
+      esDemo: usuarios.esDemo,
       nombre: usuarios.nombre
     })
     .from(sesionesPanel)
@@ -174,11 +175,11 @@ export async function registrarAcceso(
 
 /**
  * Eventos del registro de accesos, del más reciente al más antiguo. Con `entidadId` solo los de
- * usuarios de esa entidad; con null, todos. Nunca devuelve `origen` ni correo.
+ * usuarios de esa entidad; con null, todos. Con `soloDemo`, solo los de usuarios demo. Nunca devuelve `origen` ni correo.
  */
 export async function listarBitacora(
   env: EnvDb,
-  q: { entidadId: string | null; pagina: number; porPagina: number }
+  q: { entidadId: string | null; pagina: number; porPagina: number; soloDemo?: boolean }
 ): Promise<{ evento: string; usuario: { nombre: string; rol: string } | null; creado_en: string }[]> {
   const base = getDb(env as Env)
     .select({
@@ -188,9 +189,14 @@ export async function listarBitacora(
       creadoEn: bitacoraAccesos.creadoEn
     })
     .from(bitacoraAccesos)
-  const rows = await (q.entidadId === null
+  // R-P8: con `soloDemo` solo cuentan los eventos de usuarios es_demo = 1 (sin filas de usuario nulo).
+  const filtros = [
+    ...(q.entidadId === null ? [] : [eq(usuarios.entidadId, q.entidadId)]),
+    ...(q.soloDemo ? [eq(usuarios.esDemo, 1)] : [])
+  ]
+  const rows = await (q.entidadId === null && !q.soloDemo
     ? base.leftJoin(usuarios, eq(bitacoraAccesos.usuarioId, usuarios.id))
-    : base.innerJoin(usuarios, eq(bitacoraAccesos.usuarioId, usuarios.id)).where(eq(usuarios.entidadId, q.entidadId))
+    : base.innerJoin(usuarios, eq(bitacoraAccesos.usuarioId, usuarios.id)).where(and(...filtros))
   )
     .orderBy(desc(bitacoraAccesos.creadoEn), desc(bitacoraAccesos.id))
     .limit(q.porPagina)
@@ -203,7 +209,7 @@ export async function listarBitacora(
 }
 
 /**
- * Crea una cuenta del panel (la usa `asegurarDemo`). Devuelve true solo si insertó una fila; un
+ * Crea una cuenta del panel. La usan `asegurarDemo` (cuentas demo) y `POST /admin/panel/cuentas` (cuentas reales). Devuelve true solo si insertó una fila; un
  * conflicto UNIQUE (id, documento_hash, telefono o correo) no la toca y devuelve false.
  */
 export async function insertarCuentaPanel(

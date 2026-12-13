@@ -185,7 +185,7 @@ Rutas bajo `/panel` para el panel web. Lo usan dos roles: el **funcionario** (ad
 
 **Flujo de dos pasos**
 
-1. **Correo.** `POST /panel/sesion/codigo` con el correo. Llega un código de 6 dígitos por correo y WhatsApp.
+1. **Correo.** `POST /panel/sesion/codigo` con el correo. Llega un código de 6 dígitos por correo y WhatsApp. (En producción, una cuenta real creada con `/admin/panel/cuentas` aún no recibe su código: el remitente de correo es un marcador de posición y WhatsApp necesita una plantilla aprobada por Meta; las cuentas demo usan `123456`.)
 2. **Código.** `POST /panel/sesion/verificar` con la solicitud y el código. Devuelve un token `vsp_…` de 8 horas.
 
 Las rutas con sesión exigen `Authorization: Bearer vsp_…`. Un token `vsp_` no sirve en `/operador` ni en `/v1`, y los `vso_` y `vrd_` no sirven en `/panel`.

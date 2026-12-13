@@ -154,7 +154,15 @@ describe('solicitarCodigoPanel', () => {
     await esperar()
     const filas = db.prepare('SELECT * FROM bitacora_accesos').all()
     expect(filas).toHaveLength(2)
-    expect(JSON.stringify(filas)).not.toMatch(/cali\.gov\.co|ejemplo|\d{6}/)
+    for (const f of filas) {
+      expect(Object.keys(f).sort()).toEqual(['creado_en', 'evento', 'id', 'origen', 'usuario_id'])
+      for (const v of Object.values(f)) {
+        const t = String(v)
+        for (const secreto of ['real@cali.gov.co', 'nadie@ejemplo.gov.co', 'cali.gov.co', 'ejemplo', CODIGO_DEMO_PANEL]) {
+          expect(t).not.toContain(secreto)
+        }
+      }
+    }
     expect(filas.map((f) => f.usuario_id).sort()).toEqual([null, 'u1'])
   })
 })
@@ -228,6 +236,20 @@ describe('verificarCodigoPanel', () => {
     await solicitar('real@cali.gov.co', AHORA + 16 * 60_000)
     await esperar()
     expect(db.prepare('SELECT count(*) n FROM codigos_panel').get()).toEqual({ n: 2 })
+  })
+
+  it('R-P9: una cuenta demo no tiene tope por hora; la real sí (5)', async () => {
+    for (let i = 0; i < 7; i++) {
+      const r = await solicitar('demo@cali.gov.co', AHORA + i * 1000)
+      await esperar()
+      expect(await verificar(r.solicitud, CODIGO_DEMO_PANEL, AHORA + i * 1000)).toMatchObject({ ok: true })
+    }
+    expect(db.prepare(`SELECT count(*) n FROM codigos_panel WHERE usuario_id = 'demo'`).get()).toEqual({ n: 7 })
+    for (let i = 0; i < 6; i++) {
+      await solicitar('real@cali.gov.co', AHORA + i * 1000)
+      await esperar()
+    }
+    expect(db.prepare(`SELECT count(*) n FROM codigos_panel WHERE usuario_id = 'u1'`).get()).toEqual({ n: 5 })
   })
 
   it('nunca bloquea una cuenta demo: tres fallos no ponen bloqueado_hasta y 123456 sigue sirviendo', async () => {

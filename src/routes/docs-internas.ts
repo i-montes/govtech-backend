@@ -274,7 +274,7 @@ export function registrarDocsInternas(registro: Registro) {
         nombre: z.string().openapi({ example: 'Funcionaria Prueba' }),
         correo: z.string().openapi({ example: 'funcionaria@cali.gov.co' }),
         rol: z.enum(['funcionario', 'veeduria']),
-        entidad_id: z.string().optional().openapi({ example: 'demo_ent_cali', description: 'Obligatorio para `funcionario`.' }),
+        entidad_id: z.string().optional().openapi({ example: 'ent_cali', description: 'Obligatorio para `funcionario`.' }),
         telefono: z.string().openapi({ example: '+573000009101', description: 'Formato E.164.' }),
         tipo_documento: z.enum(['CC', 'PPT', 'PA']),
         numero: z.string().openapi({ example: '1000000201' }),

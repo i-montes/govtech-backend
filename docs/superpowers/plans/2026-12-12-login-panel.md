@@ -17,7 +17,7 @@
   - 6 digits, valid for 10 minutes, 3 attempts per solicitud.
   - Demo accounts (`es_demo = 1`) always use `123456` and send nothing.
   - Real accounts get a uniform random code. It goes to email (`enviarCorreo`) and to WhatsApp (`enviarTexto`). In local (`esLocal`), it is written to the log only.
-- **Lockout:** when the 3 attempts of a real solicitud run out, set `usuarios.bloqueado_hasta` = now + 15 min. While the lock lasts, `/panel/sesion/codigo` behaves as if the account did not exist.
+- **Lockout:** when the 3 attempts of a real solicitud run out, set `usuarios.bloqueado_hasta` = now + 15 min. While the lock lasts (R-P4), `/panel/sesion/codigo` shows the account's real masked celular, sends nothing, creates no code row and anchors a fake solicitud. Deactivated accounts and `operador` emails use `celularFalso`.
 - **Session:**
   - Token `vsp_<16 [a-z0-9]>_<43 base64url>`. The stored hash is `hmacHex(TOKEN_PEPPER, secreto)`.
   - Expires 8 h after issuance.
@@ -48,8 +48,8 @@
 
 ## Review Focus
 
-1. **Enumeration through `/panel/sesion/codigo`.** Compare an existing email, a nonexistent one, an `operador` email, a locked account and a deactivated one. Status, fields, `intentos_max`, and the format of `enviado_a` must match. The real celular appears only for an active panel account.
-2. **Lockout side channel.** The 3rd failure on a real solicitud locks the account. The `/verificar` response must look the same as a fake solicitud's 3rd failure. A locked account's next `/codigo` must look like a nonexistent email.
+1. **Enumeration through `/panel/sesion/codigo`.** Compare an existing email, a nonexistent one, an `operador` email, a locked account and a deactivated one. Status, fields, `intentos_max`, and the format of `enviado_a` must match. The real celular appears only for an active panel account (locked or not, R-P4).
+2. **Lockout side channel.** The 3rd failure on a real solicitud locks the account. The `/verificar` response must look the same as a fake solicitud's 3rd failure. Per R-P4, a locked account's next `/codigo` shows its real masked celular, sends nothing, creates no code row and anchors a fake solicitud; deactivated accounts and `operador` emails use `celularFalso`.
 3. **Cross-token use.** `vsp_` on `/operador/sesion` and `/v1/programas`, and `vso_` or `vrd_` on `/panel/sesion`, all give 401 with the code of the route they were sent to.
 4. **Revocation.** After `/panel/sesion/cerrar` or deactivating the user, the very next request gives 401, even with a warm `sesp:` cache.
 5. **Log scoping.** A `funcionario` sees only events of accounts in its own entity. No event ever exposes `origen` or an email.

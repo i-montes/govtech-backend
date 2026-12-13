@@ -16,7 +16,7 @@ const raw = formatoSesion(ID, secreto, 'vsp')
 const futuro = new Date(Date.now() + 3600_000).toISOString()
 const pasado = new Date(Date.now() - 3600_000).toISOString()
 
-type Fila = { revocadaEn?: string | null; expira?: string; usuarioEstado?: string; hash?: string }
+type Fila = { revocadaEn?: string | null; expira?: string; usuarioEstado?: string; hash?: string; rol?: string }
 
 /** KV y D1 falsos. El SELECT devuelve `filas` en el orden de columnas de `obtenerSesionPanelVigente`. */
 async function entorno(filas: Fila[], kvInicial: Record<string, string> = {}) {
@@ -35,8 +35,9 @@ async function entorno(filas: Fila[], kvInicial: Record<string, string> = {}) {
             f.expira ?? futuro,
             f.revocadaEn ?? null,
             f.usuarioEstado ?? 'activo',
-            'funcionario',
+            f.rol ?? 'funcionario',
             'ent_1',
+            0,
             'Nombre'
           ])
         : []
@@ -76,6 +77,7 @@ const cacheada = (hash: string, extra: Record<string, unknown> = {}) =>
     usuarioId: 'usr_1',
     rol: 'funcionario',
     entidadId: 'ent_1',
+    esDemo: false,
     expiraEn: futuro,
     revocada: false,
     usuarioEstado: 'activo',
@@ -86,7 +88,7 @@ describe('verificarSesionPanel', () => {
   it('lee D1 en un fallo de caché, valida y guarda sesp: 60 s', async () => {
     const { env, log } = await entorno([{}])
     const s = await verificarSesionPanel(env, raw)
-    expect(s).toEqual({ sesionId: ID, usuarioId: 'usr_1', rol: 'funcionario', entidadId: 'ent_1', expiraEn: futuro })
+    expect(s).toEqual({ sesionId: ID, usuarioId: 'usr_1', rol: 'funcionario', entidadId: 'ent_1', esDemo: false, expiraEn: futuro })
     expect(log).toContain(`put sesp:${ID} 60`)
   })
 
@@ -132,6 +134,24 @@ describe('verificarSesionPanel', () => {
     const hash = await hmacHex(PEPPER, secreto)
     const { env } = await entorno([{}], { [`sesp:${ID}`]: cacheada(hash, { usuarioEstado: 'desactivado' }) })
     expect(await verificarSesionPanel(env, raw)).toBeNull()
+  })
+
+  it('rechaza un rol que no es del panel, desde D1 y desde la caché', async () => {
+    for (const rol of ['operador', 'admin', '']) {
+      const { env } = await entorno([{ rol }])
+      expect(await verificarSesionPanel(env, raw)).toBeNull()
+      const hash = await hmacHex(PEPPER, secreto)
+      const c = await entorno([{}], { [`sesp:${ID}`]: cacheada(hash, { rol }) })
+      expect(await verificarSesionPanel(c.env, raw)).toBeNull()
+    }
+    const { env } = await entorno([{ rol: 'veeduria' }])
+    expect((await verificarSesionPanel(env, raw))?.rol).toBe('veeduria')
+  })
+
+  it('esDemo viaja por D1 y por la caché', async () => {
+    const hash = await hmacHex(PEPPER, secreto)
+    const { env } = await entorno([{}], { [`sesp:${ID}`]: cacheada(hash, { esDemo: true }) })
+    expect((await verificarSesionPanel(env, raw))?.esDemo).toBe(true)
   })
 
   it('rechaza vso_ y vrd_ sin tocar KV ni D1', async () => {
@@ -278,7 +298,12 @@ describe('con D1 real: revocación del usuario y bitácora del operador', () => 
     e('b3', 'fx', 'ingreso', '2026-06-01T12:00:00.000Z')
     e('b4', null, 'codigo_fallido', '2026-06-01T13:00:00.000Z')
     const cali = await tokenPanel('demo_panel_cali', 'bbbbbbbbbbbbbbb1')
-    const vee = await tokenPanel('demo_panel_veeduria', 'bbbbbbbbbbbbbbb2')
+    // R-P8: la veeduría demo solo vería actividad demo; el "todo" de la spec es de una veeduría real.
+    db.exec(
+      `INSERT INTO usuarios (id, rol, nombre, documento_hash, tipo_documento, fecha_expedicion_hash, telefono, correo, estado, es_demo, creado_en)
+       VALUES ('vreal','veeduria','Vee Real','dvr','CC','f','+573006666','vreal@veridia.example','activo',0,'2026-01-01T00:00:00.000Z')`
+    )
+    const vee = await tokenPanel('vreal', 'bbbbbbbbbbbbbbb2')
     const get = (t: string, q = '') => panel.request(`/bitacora${q}`, { headers: { authorization: `Bearer ${t}` } }, env, ctx)
 
     const rc = await get(cali)
@@ -296,5 +321,28 @@ describe('con D1 real: revocación del usuario y bitácora del operador', () => 
     expect((await get(cali, '?pagina=-1')).status).toBe(400)
     expect((await get(cali, '?por_pagina=201')).status).toBe(400)
     expect((await get(cali, '?pagina=2&por_pagina=1')).status).toBe(200)
+  })
+
+  it('R-P8: una veeduría demo no ve a un usuario real; una veeduría real sí', async () => {
+    db.exec(
+      `INSERT INTO usuarios (id, rol, nombre, documento_hash, tipo_documento, fecha_expedicion_hash, telefono, correo, estado, es_demo, creado_en)
+       VALUES ('vr','veeduria','Vee Real','dr','CC','f','+573008888','vr@veridia.example','activo',0,'2026-01-01T00:00:00.000Z'),
+              ('fr','funcionario','Func Real','dfr','CC','f','+573007777','fr@otra.gov.co','activo',0,'2026-01-01T00:00:00.000Z')`
+    )
+    const e = (id: string, u: string | null, ev: string, t: string) =>
+      db.prepare('INSERT INTO bitacora_accesos (id, usuario_id, evento, origen, creado_en) VALUES (?,?,?,?,?)').run(id, u, ev, 'o', t)
+    e('c1', 'fr', 'bloqueo', '2026-06-01T10:00:00.000Z')
+    e('c2', 'demo_panel_cali', 'ingreso', '2026-06-01T11:00:00.000Z')
+    e('c3', null, 'codigo_fallido', '2026-06-01T12:00:00.000Z')
+    const demoV = await tokenPanel('demo_panel_veeduria', 'ccccccccccccccc1')
+    const demoF = await tokenPanel('demo_panel_cali', 'ccccccccccccccc3')
+    const realV = await tokenPanel('vr', 'ccccccccccccccc2')
+    const get = async (t: string) =>
+      ((await (await panel.request('/bitacora', { headers: { authorization: `Bearer ${t}` } }, env, ctx)).json()) as {
+        eventos: { evento: string }[]
+      }).eventos.map((x) => x.evento)
+    expect(await get(demoV)).toEqual(['ingreso'])
+    expect(await get(demoF)).toEqual(['ingreso'])
+    expect(await get(realV)).toEqual(['codigo_fallido', 'ingreso', 'bloqueo'])
   })
 })
