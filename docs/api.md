@@ -96,7 +96,7 @@ Las vistas del portal Verídia (diseño en [docs/superpowers/specs/2026-12-12-di
 | `/public/panorama/ciudad/{municipio}` | `mes`, `demo` | El `resumen` de la ciudad, su `confirmacion`, `por_comuna`, `por_programa` y `celdas_suprimidas`. `404 no_encontrado` si la ciudad no tiene ayudas. |
 | `/public/territorio` | `demo` | Atendidos por ciudad y `pct` del total. |
 | `/public/impacto` | `ciudad`, `demo` | `resumen` (atendidos frente a elegibles), `confirmacion`, `entregas_incompatibles_evitadas`, `recursos` (`verificado` frente a `reportado`) y `avance_mensual`. |
-| `/public/consulta` | `ciudad`, `comuna`, `mes`, `programa`, `demo` | «Resumen de tu consulta»: `filtros`, `fecha_corte` y el resumen de esa combinación. |
+| `/public/consulta` | `ciudad`, `comuna`, `mes`, `programa`, `demo` | «Resumen de tu consulta»: `filtros`, `fecha_corte` y el resumen de esa combinación. Si la celda está suprimida (menos de 5 personas), `fecha_corte` es `null`, igual que en una celda vacía, para no revelar que hay alguien ni cuándo recibió; lo mismo en `/public/panorama` y `/public/panorama/ciudad/{municipio}`. |
 | `/public/catalogos/ciudades` | `demo` | Municipios con ayudas publicables, con `departamento` y `divipola` (código DANE de 5 dígitos). Ambos se guardan en cada ayuda, no se deducen del nombre: hay municipios homónimos, como Armenia (63001, Quindío) y Armenia (05059, Antioquia). |
 | `/public/catalogos/comunas` | `ciudad` (obligatorio), `demo` | Comunas con ayudas publicables. |
 | `/public/catalogos/programas` | `ciudad`, `demo` | Programas con ayudas publicables y su `foco`. |

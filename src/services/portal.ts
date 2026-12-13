@@ -120,6 +120,12 @@ async function corte(db: D1Database, f: Filtros): Promise<string | null> {
   return (r?.corte as string | null) ?? null
 }
 
+/**
+ * `fecha_corte` sólo se publica con la celda: en una suprimida diría que hay entre 1 y 4 personas (una vacía da null)
+ * y la fecha de la última entrega, justo lo que la supresión oculta.
+ */
+export const corteVisible = (r: Resumen, c: string | null): string | null => (r.suprimido ? null : c)
+
 async function meses(db: D1Database, demo: boolean): Promise<string[]> {
   const filas = await todas(
     db,
@@ -187,12 +193,13 @@ export async function panorama(db: D1Database, f: Filtros) {
       : { municipio: m, pct_del_total: totAt ? redondeo(res.atendidos / totAt) : null, ...res }
   })
   const totEleg = [...eleg.por.values()].reduce((s, x) => s + x, 0)
+  const tot = resumen(total ?? undefined, totEleg)
   return {
     mes: f.mes ?? null,
     meses: ms,
-    fecha_corte: c,
+    fecha_corte: corteVisible(tot, c),
     elegibles_fuente: eleg.fuente,
-    total: resumen(total ?? undefined, totEleg),
+    total: tot,
     ciudades
   }
 }
@@ -222,12 +229,13 @@ export async function panoramaCiudad(db: D1Database, f: Filtros & { municipio: s
   const conf = await confirmaciones(db, f)
   const visibles = <T extends Fila>(xs: T[]) => xs.filter((r) => n(r.atendidos) >= K)
   const sinMonto = (r: Fila) => ({ atendidos: n(r.atendidos), reportado: n(r.reportado), confirmado: n(r.confirmado), auditado: n(r.auditado) })
+  const res = resumen(tot ?? undefined, eleg.por.get(''))
   return {
     municipio: f.municipio,
     mes: f.mes ?? null,
-    fecha_corte: c,
+    fecha_corte: corteVisible(res, c),
     elegibles_fuente: eleg.fuente,
-    resumen: resumen(tot ?? undefined, eleg.por.get('')),
+    resumen: res,
     confirmacion: conf,
     por_comuna: visibles(porComuna).map((r) => ({
       comuna: r.comuna,
@@ -315,11 +323,12 @@ export async function consulta(db: D1Database, f: Filtros) {
     elegibles(db, f, null),
     corte(db, f)
   ])
+  const res = resumen(tot ?? undefined, eleg.por.get(''))
   return {
     filtros: { ciudad: f.municipio ?? null, comuna: f.comuna ?? null, mes: f.mes ?? null, programa: f.programa ?? null },
-    fecha_corte: c,
+    fecha_corte: corteVisible(res, c),
     elegibles_fuente: eleg.fuente,
-    ...resumen(tot ?? undefined, eleg.por.get(''))
+    ...res
   }
 }
 

@@ -181,7 +181,7 @@ publicoPath(
     origen_datos: Origen,
     mes: z.string().nullable(),
     meses: z.array(z.string()),
-    fecha_corte: z.string().nullable(),
+    fecha_corte: z.string().nullable().openapi({ description: 'Fecha de la última ayuda de la celda; null si está vacía o suprimida (menos de 5 personas).' }),
     elegibles_fuente: z.enum(['elegibilidad', 'registrados']).openapi({
       description: '`elegibilidad`: beneficiarios evaluados elegibles; `registrados`: aún no hay evaluaciones y se usan los registrados.'
     }),
@@ -198,7 +198,7 @@ publicoPath(
     origen_datos: Origen,
     municipio: z.string(),
     mes: z.string().nullable(),
-    fecha_corte: z.string().nullable(),
+    fecha_corte: z.string().nullable().openapi({ description: 'Fecha de la última ayuda de la celda; null si está vacía o suprimida (menos de 5 personas).' }),
     elegibles_fuente: z.string(),
     resumen: Resumen,
     confirmacion: Confirmacion,
@@ -255,7 +255,7 @@ publicoPath(
     z.object({
       origen_datos: Origen,
       filtros: z.object({ ciudad: z.string().nullable(), comuna: z.string().nullable(), mes: z.string().nullable(), programa: z.string().nullable() }),
-      fecha_corte: z.string().nullable(),
+      fecha_corte: z.string().nullable().openapi({ description: 'Fecha de la última ayuda de la celda; null si está vacía o suprimida (menos de 5 personas).' }),
       elegibles_fuente: z.string()
     }),
     Resumen
