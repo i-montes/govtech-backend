@@ -122,7 +122,7 @@ bun run deploy --secrets-file .env.production
 
 Antes puedes validar con `bun run deploy --dry-run` (verifica, construye y revisa sin subir).
 
-`predeploy` también revisa, con la cuenta de Cloudflare, que el worker tenga **cada secreto declarado** como `bindings.secret()` en `cloudflare.config.ts` (un secreto nuevo entra solo al chequeo) y que el D1 de producción no tenga **migraciones pendientes**. Sin acceso a la cuenta: `bun scripts/verificar-deploy.ts --sin-remoto`.
+`predeploy` también revisa, con la cuenta de Cloudflare, que el worker tenga **cada secreto declarado** como `bindings.secret()` en `cloudflare.config.ts` (un secreto nuevo entra solo al chequeo) y que el D1 de producción no tenga **migraciones pendientes**. Sin acceso a la cuenta: `bun scripts/verificar-deploy.ts --sin-remoto`. Además, fuera de Workers Builds sólo deja desplegar `master` sin cambios sin commit y al día con `origin/master`: desplegar otra rama reemplazaría en producción lo que ya está en `master`. Para una emergencia: `--permitir-otra-rama`.
 
 **Despliegue con bitácora y verificación (`bun run desplegar`).** Hace todo lo anterior y además deja una bitácora en `logs/despliegues/<fecha>.log` (sin valores de secretos):
 
