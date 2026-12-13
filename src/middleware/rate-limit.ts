@@ -164,3 +164,42 @@ export const conTokenInterno = () => [requireToken('interno'), rateLimitToken] a
 export function excluidaDeLimiteIp(path: string): boolean {
   return path === '/v1/registro' || path === '/v1/openapi.json'
 }
+
+/** Stub del Durable Object `LimiteEstricto` de una llave (capa + IP), vía `ctx.exports` como `cuotaDe`. */
+function limiteDe(c: Context<AppEnv>, llave: string) {
+  const ctx = c.executionCtx as unknown as ExecutionContext
+  return ctx.exports.LimiteEstricto.getByName(llave)
+}
+
+export const VENTANA_ESTRICTA_MS = 60_000
+
+/**
+ * Límite exacto por IP (Durable Object `LimiteEstricto`) para rutas sensibles y de poco tráfico: login, registro y
+ * `/admin`. El limitador de Cloudflare es aproximado y una ráfaga lo supera; éste no. Si el DO falla, cae al
+ * limitador aproximado `respaldo` (si lo hay) y lo registra: nunca deja la ruta sin ningún límite.
+ */
+export function limiteEstricto(opciones: {
+  capa: string
+  limite: number
+  codigo: string
+  mensaje: string
+  respaldo?: (env: Env) => RateLimit
+}): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const ahora = Date.now()
+    let ok: boolean
+    let reiniciaEnMs = ahora + VENTANA_ESTRICTA_MS
+    try {
+      const r = await limiteDe(c, `${opciones.capa}:${claveIp(c)}`).consumir(opciones.limite, VENTANA_ESTRICTA_MS, ahora)
+      ok = r.permitido
+      reiniciaEnMs = r.reiniciaEnMs
+    } catch (err) {
+      console.error(`limite estricto ${opciones.capa}: el Durable Object falló; se usa el respaldo`, resumenError(err))
+      ok = opciones.respaldo ? await permitido(opciones.respaldo(c.env), claveIp(c), opciones.capa) : true
+    }
+    if (!ok) {
+      throw new ApiError(429, opciones.codigo, opciones.mensaje, { 'Retry-After': String(segundosHasta(reiniciaEnMs, ahora)) })
+    }
+    await next()
+  }
+}

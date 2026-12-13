@@ -17,8 +17,12 @@ export default defineConfig(({ mode }) => {
     entrypoint,
     exports: {
       default: exports.worker(),
-      CuotaToken: exports.durableObject({ storage: 'sqlite' })
+      CuotaToken: exports.durableObject({ storage: 'sqlite' }),
+      // Límite exacto por IP en login, registro y /admin (src/durable/limite-estricto.ts).
+      LimiteEstricto: exports.durableObject({ storage: 'sqlite' })
     },
+    // Logs del Worker en el panel de Cloudflare (Workers Logs): sin ellos no se ven los errores en producción.
+    observability: { enabled: true },
     // Dos crons diarios (src/index.ts los distingue por `controller.cron`):
     // - 05:05 UTC (00:05 de Colombia): jornada de ejemplo del operador y limpieza de contadores;
     // - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (src/workers/seguimiento.ts). SECOP actualiza sus

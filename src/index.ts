@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { AppEnv } from './types.ts'
 import { errorHandler, resumenError } from './lib/errors.ts'
-import { excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
+import { excluidaDeLimiteIp, limiteEstricto, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
 import {
   auditoriasRouter,
@@ -37,6 +37,7 @@ import { purgarContadoresVencidos } from './db/operador.ts'
 import { asegurarDemo } from './services/demo-operador.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
+export { LimiteEstricto } from './durable/limite-estricto.ts'
 
 const app = new Hono<AppEnv>()
 
@@ -59,6 +60,11 @@ app.use('/panel/*', sinCache)
 // Capa 1 (IP) antes que cualquier otra cosa; el resto de la cadena va en cada ruta con `conToken`.
 app.use('/v1/*', (c, next) => (excluidaDeLimiteIp(c.req.path) ? next() : rateLimitIp(c, next)))
 app.use('/admin/*', rateLimitIp)
+// Antes de la autenticación: frena también los intentos de adivinar ADMIN_TOKEN.
+app.use(
+  '/admin/*',
+  limiteEstricto({ capa: 'admin', limite: 30, codigo: 'limite_admin', mensaje: 'Demasiadas solicitudes de administración. Intenta de nuevo en un minuto.' })
+)
 app.use('/public/*', rateLimitIp)
 app.use('/operador/*', rateLimitIp)
 app.use('/panel/*', rateLimitIp)

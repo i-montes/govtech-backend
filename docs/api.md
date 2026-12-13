@@ -382,6 +382,16 @@ Hay tres capas. Cada una responde `429` con su propio código y el header `Retry
 
 Las direcciones IPv6 se agrupan por su prefijo /64: todas las de una misma red /64 comparten el límite por IP.
 
+Los límites por IP y por token son **aproximados**: el limitador de Cloudflare cuenta en cada instancia y se sincroniza después, así que una ráfaga puede pasarse del número. Las rutas sensibles tienen además un límite **exacto** por IP:
+
+| Rutas | Límite exacto | Código |
+| --- | --- | --- |
+| Pedir y verificar el código de login (`/panel/sesion/*` y `/operador/sesion/*`, contador compartido) | 5 por minuto | `limite_sesion` |
+| `POST /v1/registro` | 5 por minuto | `limite_registro` |
+| `/admin/*` (se cuenta antes de revisar el token) | 30 por minuto | `limite_admin` |
+
+La ventana empieza con la primera solicitud y dura 60 s; `Retry-After` dice los segundos que faltan.
+
 La cuota diaria se reinicia a las **00:00 UTC**. El límite por IP se aplica a todo `/v1`, a `/public`, a las rutas internas y a `/v1/registro/verificar`. No se aplica a `POST /v1/registro`, que tiene el suyo (5 por minuto e IP, `limite_registro`), ni a `/v1/openapi.json`.
 
 Las respuestas con token incluyen la cuota del día:
@@ -418,7 +428,8 @@ Todos los errores tienen la forma:
 | 404 | `entidad_no_encontrada` | Solo administración (`POST /admin/panel/cuentas`): no existe la entidad. |
 | 409 | `cuenta_existente` | Solo administración (`POST /admin/panel/cuentas`): el correo, el teléfono o el documento ya están en uso. |
 | 409 | `dispositivo_no_pendiente` | Solo administración: aprobar o rechazar un dispositivo que ya no está `pendiente`. |
-| 429 | `limite_sesion` | Solo `/operador/sesion/codigo` y `/verificar`, y los de `/panel`: más de 5 solicitudes por minuto desde la IP. Trae `Retry-After: 60`. |
+| 429 | `limite_sesion` | Solo `/operador/sesion/codigo` y `/verificar`, y los de `/panel`: más de 5 solicitudes por minuto desde la IP (límite exacto). `Retry-After` trae los segundos que faltan. |
+| 429 | `limite_admin` | Solo `/admin/*`: más de 30 solicitudes por minuto desde la IP (límite exacto, se cuenta antes de revisar el token). |
 | 400 | `clave_invalida` | El identificador del documento no es válido para buscar su archivo. |
 | 401 | `token_invalido` | Token ausente, mal formado, desconocido o revocado. |
 | 403 | `scope_insuficiente` | El token no tiene permiso para la ruta. |

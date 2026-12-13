@@ -4,7 +4,7 @@ import { HTTPException } from 'hono/http-exception'
 import type { Context, MiddlewareHandler } from 'hono'
 import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
 import { ApiError, errorHandler } from '../lib/errors.ts'
-import { claveIp } from '../middleware/rate-limit.ts'
+import { claveIp, limiteEstricto } from '../middleware/rate-limit.ts'
 import type { AppEnv } from '../types.ts'
 
 // Piezas comunes de los logins de `/operador` y `/panel`: mismas respuestas, mismo límite por IP.
@@ -23,16 +23,17 @@ export const datosInvalidos = (r: { success: boolean }): void => {
 export const errorDeLogin = (err: Error, c: Context): Response | Promise<Response> =>
   errorHandler(err instanceof HTTPException && err.status === 400 ? errorDatosInvalidos() : err, c)
 
-/** `RL_REGISTRO` (5 por minuto) por IP, después del validador. */
-export const limiteSesion: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const { success } = await c.env.RL_REGISTRO.limit({ key: claveIp(c) })
-  if (!success) {
-    throw new ApiError(429, 'limite_sesion', 'Demasiados intentos. Intenta de nuevo en un minuto.', {
-      'Retry-After': '60'
-    })
-  }
-  await next()
-}
+/**
+ * 5 por minuto por IP, exacto (Durable Object `LimiteEstricto`), después del validador. Si el DO falla cae a
+ * `RL_REGISTRO`, que es aproximado.
+ */
+export const limiteSesion: MiddlewareHandler<AppEnv> = limiteEstricto({
+  capa: 'sesion',
+  limite: 5,
+  codigo: 'limite_sesion',
+  mensaje: 'Demasiados intentos. Intenta de nuevo en un minuto.',
+  respaldo: (env) => env.RL_REGISTRO
+})
 
 /**
  * Origen = HMAC de la IP agrupada: no se guarda la IP en claro y, a diferencia de un sha256, no se
