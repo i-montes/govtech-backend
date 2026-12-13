@@ -375,7 +375,7 @@ export const referenciaDe = (id: number) => `REC-${String(id).padStart(4, '0')}`
 
 const COLUMNAS_ALERTA = `al.referencia_publica AS referencia, al.tipo, al.municipio AS ciudad, al.comuna,
   al.programa_id, p.nombre AS programa, substr(al.creada, 1, 10) AS fecha, al.estado_entrega, al.titulo,
-  al.detalle_disponible`
+  al.detalle_disponible, al.alertado_por, al.fuente_nombre, al.fuente_url, al.fuente_fecha`
 
 export type FiltrosAlertas = {
   demo: boolean

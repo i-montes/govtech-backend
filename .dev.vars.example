@@ -17,5 +17,7 @@ TWILIO_ACCOUNT_SID=
 TWILIO_API_KEY_SID=
 TWILIO_API_KEY_SECRET=
 TWILIO_WEBHOOK_CLAVE=dev-twilio-webhook
+# Llave de Claude para el agente Verídia; vacía = la tarea `veridia` no corre.
+ANTHROPIC_API_KEY=
 # 32 bytes en base64, sólo para desarrollo
 TELEFONO_CLAVE=ZGV2LXRlbGVmb25vLWNsYXZlLTMyLWJ5dGVzLW5vLXU=

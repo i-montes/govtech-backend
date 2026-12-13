@@ -6,10 +6,13 @@ import { alFallar } from '../lib/validators.ts'
 import { kvCache } from '../middleware/cache.ts'
 import {
   beneficiarios,
+  cifrasOficiales,
   contratos,
+  detalleContrato,
   control,
   FOCOS,
   fuentes,
+  listaContratos,
   programa,
   programas,
   resumen,
@@ -113,6 +116,46 @@ transparencia.get(
   consulta(TERRITORIO),
   kvCache(300),
   async (c) => c.json(await contratos(c.env.DB, c.req.valid('query')))
+)
+
+const PAGINA = z.coerce.number().int().min(1).max(10_000).default(1)
+
+transparencia.get(
+  '/contratos/lista',
+  soloParametros('departamento', 'ciudad', 'alcance', 'programa', 'con_alertas', 'pagina', 'por_pagina'),
+  consulta({
+    ...TERRITORIO,
+    alcance: z.string().regex(/^[a-z_]{1,40}$/).optional(),
+    programa: ID_PROGRAMA.optional(),
+    con_alertas: z.enum(['0', '1']).optional(),
+    pagina: PAGINA,
+    por_pagina: z.coerce.number().int().min(1).max(50).default(20)
+  }),
+  kvCache(300),
+  async (c) => {
+    const { con_alertas, por_pagina, ...q } = c.req.valid('query')
+    return c.json(await listaContratos(c.env.DB, { ...q, conAlertas: con_alertas === '1', porPagina: por_pagina }))
+  }
+)
+
+transparencia.get(
+  '/contratos/:id',
+  soloParametros(),
+  zValidator('param', z.object({ id: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/) }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const r = await detalleContrato(c.env.DB, c.req.valid('param').id)
+    if (!r) throw new ApiError(404, 'no_encontrado', 'El contrato no existe.')
+    return c.json(r)
+  }
+)
+
+transparencia.get(
+  '/cifras-oficiales',
+  soloParametros('ciudad'),
+  consulta({ ciudad: LUGAR.optional() }),
+  kvCache(300),
+  async (c) => c.json(await cifrasOficiales(c.env.DB, c.req.valid('query').ciudad))
 )
 
 transparencia.get(

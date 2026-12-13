@@ -332,7 +332,13 @@ export const alertas = sqliteTable(
     estadoEntrega: text('estado_entrega'),
     proximoPaso: text('proximo_paso'),
     detalleDisponible: integer('detalle_disponible').notNull().default(0),
-    actualizada: text('actualizada')
+    actualizada: text('actualizada'),
+    // Quién la levantó cuando no es una regla de contrato: 'veridia' es el agente que contrasta con fuentes
+    // oficiales. La fuente (nombre, URL exacta y fecha del dato) es pública: sale con la alerta.
+    alertadoPor: text('alertado_por'),
+    fuenteNombre: text('fuente_nombre'),
+    fuenteUrl: text('fuente_url'),
+    fuenteFecha: text('fuente_fecha')
   },
   (t) => [
     check('alertas_severidad_check', sql`${t.severidad} IN ('baja','media','alta')`),
@@ -344,6 +350,35 @@ export const alertas = sqliteTable(
     index('ix_alerta_contrato').on(t.contratoId),
     index('ix_alerta_ayuda').on(t.ayudaId),
     uniqueIndex('ux_alerta_referencia').on(t.referenciaPublica)
+  ]
+)
+
+/**
+ * Lo que el agente Verídia encontró en fuentes oficiales: una fila por ciudad, programa e indicador (la `clave`).
+ * Sólo cifras agregadas publicadas por entidades, con la cita y la URL de donde salen.
+ */
+export const cifrasOficiales = sqliteTable(
+  'cifras_oficiales',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    clave: text('clave').notNull(),
+    municipio: text('municipio').notNull(),
+    divipola: text('divipola'),
+    programaId: text('programa_id').references(() => programas.id),
+    programaNombre: text('programa_nombre').notNull(),
+    indicador: text('indicador').notNull(),
+    valor: real('valor').notNull(),
+    fechaDato: text('fecha_dato'),
+    fuenteNombre: text('fuente_nombre').notNull(),
+    fuenteUrl: text('fuente_url').notNull(),
+    cita: text('cita').notNull(),
+    revisadaEn: text('revisada_en').notNull(),
+    modelo: text('modelo')
+  },
+  (t) => [
+    check('cifras_oficiales_indicador_check', sql`${t.indicador} IN ('beneficiarios','monto')`),
+    uniqueIndex('ux_cifra_oficial_clave').on(t.clave),
+    index('ix_cifra_oficial_municipio').on(t.municipio)
   ]
 )
 

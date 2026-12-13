@@ -243,6 +243,62 @@ export function registrarDocsTransparencia(registro: Registro) {
       }))
     }).openapi('TransparenciaContratos')
   )
+  const Contrato = z.object({
+    id_contrato: z.string(), entidad: z.string().nullable(),
+    contratista: z.string().nullable().openapi({ description: 'Nombre si es una empresa; «Persona natural» si no. El documento nunca sale.' }),
+    objeto: z.string().nullable(), tipo_contrato: z.string().nullable(), modalidad: z.string().nullable(),
+    valor: z.number().nullable(), valor_pagado: z.number().nullable(), fecha_firma: z.string().nullable(),
+    fecha_inicio: z.string().nullable(), fecha_fin: z.string().nullable(), estado: z.string().nullable(),
+    municipio: z.string().nullable(), departamento: z.string().nullable(), alcance: z.string(),
+    programas: z.array(z.string()), alertas_abiertas: z.number(), url_secop: z.string().nullable()
+  }).openapi('ContratoPublico')
+  ruta(
+    '/public/transparencia/contratos/lista',
+    'Contratos uno por uno',
+    'Contratos del territorio, paginados: primero los que no son `no_entrega_apoyos` y, dentro, los de mayor valor. Filtros: `alcance`, `programa` y `con_alertas=1`.',
+    {
+      ...territorio,
+      alcance: z.string().regex(/^[a-z_]{1,40}$/).optional().openapi({ param: { description: 'apoyo_afectados_sismo, subsidio_otro, dudoso, no_entrega_apoyos o sin_clasificar.' } }),
+      programa: q.programa,
+      con_alertas: z.enum(['0', '1']).optional().openapi({ param: { description: '`1` = sólo los que tienen alertas abiertas.' } }),
+      pagina: z.number().int().min(1).optional(),
+      por_pagina: z.number().int().min(1).max(50).optional().openapi({ param: { description: 'De 1 a 50; por defecto 20.' } })
+    },
+    z.object({ territorio: Territorio, pagina: z.number(), por_pagina: z.number(), total: z.number(), datos: z.array(Contrato) })
+  )
+  ruta(
+    '/public/transparencia/contratos/{id}',
+    'Un contrato',
+    'El contrato y sus alertas: las de sus reglas y las del agente Verídia (`alertado_por: "veridia"`, con la fuente oficial).',
+    {},
+    z.intersection(Contrato, z.object({
+      alertas: z.array(z.object({
+        tipo: z.string(), severidad: z.string(), estado: z.string(), fecha: z.string().nullable(),
+        referencia: z.string().nullable(), titulo: z.string().nullable(), descripcion_publica: z.string().nullable(), alertado_por: z.string().nullable(), fuente_nombre: z.string().nullable(),
+        fuente_url: z.string().nullable(), fuente_fecha: z.string().nullable()
+      }))
+    })),
+    { params: z.object({ id: z.string().openapi({ example: 'CO1.PCCNTR.9809806' }) }), noEncontrado: '`no_encontrado`: el contrato no existe.' }
+  )
+  ruta(
+    '/public/transparencia/cifras-oficiales',
+    'Cifras oficiales de Verídia',
+    'Lo que el agente Verídia encontró en sitios oficiales (cifra, fecha de corte, fuente, URL y cita textual) junto a lo que reportamos (ayudas agregadas reales) de la misma ciudad.',
+    { ciudad: q.ciudad },
+    z.object({
+      ciudad: z.string().nullable(),
+      oficiales: z.array(z.object({
+        municipio: z.string(), divipola: z.string().nullable(), programa_id: z.string().nullable(), programa: z.string(),
+        indicador: z.enum(['beneficiarios', 'monto']), valor: z.number(), fecha_dato: z.string().nullable(),
+        fuente_nombre: z.string(), fuente_url: z.string(), cita: z.string(), revisada_en: z.string()
+      })),
+      reportadas: z.array(z.object({
+        municipio: z.string().nullable(), divipola: z.string().nullable(), programa_id: z.string().nullable(),
+        descripcion: z.string().nullable(), beneficiarios: z.number().nullable(), monto: z.number().nullable(),
+        fecha: z.string().nullable(), fuente: z.string().nullable(), fuente_url: z.string().nullable()
+      }))
+    })
+  )
   ruta(
     '/public/transparencia/ruta-del-dinero',
     'Ruta del dinero',

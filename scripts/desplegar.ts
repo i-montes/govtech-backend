@@ -80,6 +80,13 @@ export const VALIDADORES: Record<string, (valor: string, todos: Record<string, s
     }).catch((e: unknown) => ({ ok: false, status: 0, statusText: String(e) }) as Response)
     return r.ok ? null : `TypeSafe respondió ${r.status} ${r.statusText}`.trim()
   },
+  /** La llave de Claude (agente Verídia) tiene que poder listar los modelos: no gasta tokens. */
+  async ANTHROPIC_API_KEY(valor) {
+    const r = await fetch('https://api.anthropic.com/v1/models?limit=1', {
+      headers: { 'x-api-key': valor, 'anthropic-version': '2023-06-01', 'user-agent': 'veridia-deploy/1.0' }
+    }).catch((e: unknown) => ({ ok: false, status: 0, statusText: String(e) }) as Response)
+    return r.ok ? null : `Anthropic respondió ${r.status} ${r.statusText}`.trim()
+  },
   /** La API Key de Twilio (SID + secreto) tiene que poder leer la cuenta. */
   async TWILIO_API_KEY_SECRET(valor, todos) {
     const sid = todos.TWILIO_API_KEY_SID

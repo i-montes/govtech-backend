@@ -21,6 +21,7 @@
     "test:http": "rm -rf .cloudflare/state && bun run db:migrate:local && bun run db:seed:local && bun scripts/test-http.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@hono/zod-openapi": "^1.6.4",
     "@hono/zod-validator": "^0.9.1",
     "@scalar/hono-api-reference": "^0.12.31",

@@ -206,12 +206,15 @@ export async function fechaCorte(db: D1Database): Promise<string | null> {
   return max === null ? null : fechaCo(max)
 }
 
+/** Alertas que cuentan para un contrato: las de sus reglas y las de Verídia (las de ayudas individuales, no). */
+const ALERTA_DE_CONTRATO = `(al.ayuda_id IS NULL OR al.alertado_por = 'veridia')`
+
 async function alertasAbiertas(db: D1Database, t: Territorio) {
   const c = dondeContratos(t)
   const filas = await todas(
     db,
     `SELECT al.severidad, COUNT(*) AS total FROM alertas al JOIN contratos c ON c.id_contrato = al.contrato_id
-     WHERE al.ayuda_id IS NULL AND al.estado = 'abierta' AND ${c.sql} GROUP BY al.severidad`,
+     WHERE ${ALERTA_DE_CONTRATO} AND al.estado = 'abierta' AND ${c.sql} GROUP BY al.severidad`,
     c.args
   )
   const por = { alta: 0, media: 0, baja: 0 } as Record<string, number>
@@ -355,7 +358,7 @@ export async function programa(db: D1Database, id: string) {
     `SELECT c.id_contrato, cp.relacion, e.nombre AS entidad, c.contratista, c.documento_contratista, c.objeto, c.tipo_contrato,
        c.valor, c.valor_pagado, c.fecha_firma, c.fecha_inicio, c.fecha_fin, c.estado, c.url_proceso, a.alcance,
        (SELECT COUNT(*) FROM documentos d WHERE d.contrato_id = c.id_contrato) AS documentos,
-       (SELECT COUNT(*) FROM alertas al WHERE al.contrato_id = c.id_contrato AND al.ayuda_id IS NULL AND al.estado = 'abierta') AS alertas_abiertas
+       (SELECT COUNT(*) FROM alertas al WHERE al.contrato_id = c.id_contrato AND ${ALERTA_DE_CONTRATO} AND al.estado = 'abierta') AS alertas_abiertas
      FROM contrato_programa cp JOIN contratos c ON c.id_contrato = cp.contrato_id
      LEFT JOIN entidades e ON e.id = c.entidad_id LEFT JOIN contrato_alcance a ON a.contrato_id = c.id_contrato
      WHERE cp.programa_id = ? ORDER BY cp.relacion IN ('ejecuta','constituye') DESC, c.valor DESC`,
@@ -655,8 +658,8 @@ export async function contratos(db: D1Database, t: Territorio) {
     una(
       db,
       `SELECT COUNT(*) AS contratos, SUM(c.valor) AS valor, SUM(c.valor_pagado) AS pagado,
-         SUM(CASE WHEN EXISTS (SELECT 1 FROM alertas al WHERE al.contrato_id = c.id_contrato AND al.ayuda_id IS NULL
-           AND al.estado NOT IN ('resuelta', 'descartada')) THEN 1 ELSE 0 END) AS con_alertas
+         SUM(CASE WHEN EXISTS (SELECT 1 FROM alertas al WHERE al.contrato_id = c.id_contrato
+           AND ${ALERTA_DE_CONTRATO} AND al.estado NOT IN ('resuelta', 'descartada')) THEN 1 ELSE 0 END) AS con_alertas
        FROM contratos c WHERE ${c.sql}`,
       c.args
     ),
@@ -692,6 +695,128 @@ export async function contratos(db: D1Database, t: Territorio) {
       valor_contratado: f.contratado,
       pagado_secop: f.pagado_secop
     }))
+  }
+}
+
+/** Filtros de la lista de contratos individuales. */
+export type FiltrosContratos = Territorio & {
+  alcance?: string
+  programa?: string
+  conAlertas?: boolean
+  pagina: number
+  porPagina: number
+}
+
+const COLS_CONTRATO = `c.id_contrato, e.nombre AS entidad, c.contratista, c.documento_contratista, c.objeto, c.tipo_contrato,
+  c.modalidad, c.valor, c.valor_pagado, c.fecha_firma, c.fecha_inicio, c.fecha_fin, c.estado, c.municipio, c.departamento,
+  c.url_proceso, COALESCE(ca.alcance, 'sin_clasificar') AS alcance,
+  (SELECT group_concat(cp.programa_id, ';') FROM contrato_programa cp WHERE cp.contrato_id = c.id_contrato) AS programas,
+  (SELECT COUNT(*) FROM alertas al WHERE al.contrato_id = c.id_contrato AND ${ALERTA_DE_CONTRATO}
+     AND al.estado NOT IN ('resuelta', 'descartada')) AS alertas_abiertas`
+const FROM_CONTRATO = `FROM contratos c LEFT JOIN entidades e ON e.id = c.entidad_id
+  LEFT JOIN contrato_alcance ca ON ca.contrato_id = c.id_contrato`
+
+const filaContrato = (c: Fila) => ({
+  id_contrato: String(c.id_contrato),
+  entidad: c.entidad,
+  // persona natural: ni nombre ni documento (Ley 1581); empresa: el nombre
+  contratista:
+    contratistaPublico(c.contratista, c.documento_contratista) ??
+    (typeof c.documento_contratista === 'string' && esCedula(c.documento_contratista) ? 'Persona natural' : null),
+  objeto: c.objeto,
+  tipo_contrato: c.tipo_contrato,
+  modalidad: c.modalidad,
+  valor: num(c.valor),
+  valor_pagado: num(c.valor_pagado),
+  fecha_firma: c.fecha_firma,
+  fecha_inicio: c.fecha_inicio,
+  fecha_fin: c.fecha_fin,
+  estado: c.estado,
+  municipio: c.municipio,
+  departamento: c.departamento,
+  alcance: c.alcance,
+  programas: c.programas ? String(c.programas).split(';') : [],
+  alertas_abiertas: n(c.alertas_abiertas),
+  url_secop: c.url_proceso
+})
+
+/** Contratos uno por uno, paginados: los de apoyos primero y, dentro, los de mayor valor. */
+export async function listaContratos(db: D1Database, f: FiltrosContratos) {
+  const c = dondeContratos(f)
+  const w = [c.sql]
+  const args: Args = [...c.args]
+  if (f.alcance) (w.push(`COALESCE(ca.alcance, 'sin_clasificar') = ?`), args.push(f.alcance))
+  if (f.programa) (w.push('EXISTS (SELECT 1 FROM contrato_programa cp WHERE cp.contrato_id = c.id_contrato AND cp.programa_id = ?)'), args.push(f.programa))
+  if (f.conAlertas) {
+    w.push(`EXISTS (SELECT 1 FROM alertas al WHERE al.contrato_id = c.id_contrato AND ${ALERTA_DE_CONTRATO}
+      AND al.estado NOT IN ('resuelta', 'descartada'))`)
+  }
+  const donde = `${FROM_CONTRATO} WHERE ${w.join(' AND ')}`
+  const [total, filas] = await Promise.all([
+    una(db, `SELECT COUNT(*) AS n ${donde}`, args),
+    todas(
+      db,
+      `SELECT ${COLS_CONTRATO} ${donde}
+       ORDER BY COALESCE(ca.alcance, 'sin_clasificar') = 'no_entrega_apoyos', c.valor DESC, c.id_contrato
+       LIMIT ? OFFSET ?`,
+      [...args, f.porPagina, (f.pagina - 1) * f.porPagina]
+    )
+  ])
+  return {
+    territorio: territorioDe(f),
+    pagina: f.pagina,
+    por_pagina: f.porPagina,
+    total: n(total?.n),
+    datos: filas.map(filaContrato)
+  }
+}
+
+/**
+ * Un contrato con sus alertas (las de sus reglas y las de Verídia, con su fuente). El `detalle` interno nunca sale;
+ * título y descripción sólo si la alerta está publicada. null si no existe.
+ */
+export async function detalleContrato(db: D1Database, id: string) {
+  const c = await una(db, `SELECT ${COLS_CONTRATO} ${FROM_CONTRATO} WHERE c.id_contrato = ?`, [id])
+  if (!c) return null
+  const alertas = await todas(
+    db,
+    `SELECT al.tipo, al.severidad, al.estado, substr(al.creada, 1, 10) AS fecha, al.referencia_publica AS referencia,
+       CASE WHEN al.referencia_publica IS NOT NULL THEN al.titulo END AS titulo,
+       CASE WHEN al.referencia_publica IS NOT NULL AND al.detalle_disponible = 1 THEN al.descripcion_publica END AS descripcion_publica,
+       al.alertado_por, al.fuente_nombre, al.fuente_url, al.fuente_fecha
+     FROM alertas al WHERE al.contrato_id = ? AND ${ALERTA_DE_CONTRATO} ORDER BY al.creada DESC, al.id DESC`,
+    [id]
+  )
+  return { ...filaContrato(c), alertas }
+}
+
+/** Lo que Verídia encontró en fuentes oficiales, junto a lo que reportamos de la misma ciudad. */
+export async function cifrasOficiales(db: D1Database, ciudad?: string) {
+  const w = ciudad ? 'WHERE upper(o.municipio) = upper(?)' : ''
+  const args: Args = ciudad ? [ciudad] : []
+  const [oficiales, reportadas] = await Promise.all([
+    todas(
+      db,
+      `SELECT o.municipio, o.divipola, o.programa_id, o.programa_nombre AS programa, o.indicador, o.valor, o.fecha_dato,
+         o.fuente_nombre, o.fuente_url, o.cita, o.revisada_en FROM cifras_oficiales o ${w}
+       ORDER BY o.municipio, o.programa_nombre, o.indicador`,
+      args
+    ),
+    todas(
+      db,
+      `SELECT a.municipio, a.divipola, a.programa_id, COALESCE(p.nombre, c.objeto) AS descripcion, a.n_beneficiarios AS beneficiarios,
+         a.monto, a.fecha, f.nombre AS fuente, f.url AS fuente_url
+       FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id LEFT JOIN fuentes f ON f.id = a.fuente_id
+       LEFT JOIN contratos c ON c.id_contrato = substr(a.id, 5) AND a.id LIKE 'inf\\_%' ESCAPE '\\'
+       WHERE a.sintetico = 0 AND a.es_agregada = 1 ${ciudad ? 'AND upper(a.municipio) = upper(?)' : ''}
+       ORDER BY a.municipio, a.id`,
+      args
+    )
+  ])
+  return {
+    ciudad: ciudad ?? null,
+    oficiales: oficiales.map((o) => ({ ...o, valor: num(o.valor) })),
+    reportadas: reportadas.map((r) => ({ ...r, beneficiarios: num(r.beneficiarios), monto: num(r.monto) }))
   }
 }
 

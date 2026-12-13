@@ -31,8 +31,15 @@ Fecha: 2026-12-13 · Rama: `feat/agente-veridia` (sobre `feat/entregas-informes`
 - El resultado se guarda en la tabla nueva `cifras_oficiales` (una fila por ciudad, programa e indicador,
   con la fuente, la URL, la cita, la fecha del dato y cuándo se revisó). No lleva datos de personas.
 - **Contraste** en código, no en el modelo: compara la cifra oficial con lo que reportamos (ayudas agregadas
-  reales de la misma ciudad y programa; sin programa, el total de la ciudad). Si la diferencia supera el 20 %
-  crea una alerta `discrepancia_fuente_oficial` (media; alta si pasa del 50 %).
+  reales que el agente dice que miden lo mismo). Dos reglas:
+  - **misma medida**: si difieren más del 20 % hay alerta (media; alta si pasa del 50 %), salvo que la oficial sea
+    mayor y más reciente (las cifras acumuladas crecen) o venga de la misma fuente que nuestro reporte;
+  - **partes contra todo**: los reportes que son una parte de la cifra oficial (p. ej. el informe de un operador
+    dentro del total del programa) no pueden sumarla en más de un 20 % si el total oficial es del mismo corte o
+    posterior.
+  Tipos: `discrepancia_beneficiarios` y `discrepancia_monto`.
+- El código descarta toda cifra cuyo dominio no esté en la lista o cuya URL no aparezca en lo que el agente buscó
+  o leyó. Al modelo no se le mandan nombres de personas (se excluyen las líneas de SECOP I).
 - La alerta lleva `alertado_por = 'veridia'`, `fuente_nombre`, `fuente_url`, `fuente_fecha`, y se **publica**
   sola (`referencia_publica`, `titulo` «Alertado por Verídia: …», `descripcion_publica` con las dos cifras y
   la fuente, `estado_entrega = 'con_alerta'`). Es sobre cifras agregadas, sin datos de personas.
