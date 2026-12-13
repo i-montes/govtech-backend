@@ -36,7 +36,26 @@ describe('GET /v1/openapi.json', () => {
       ['post', '/reportes', 'Interno'],
       ['get', '/webhook/whatsapp', 'Webhooks'],
       ['post', '/webhook/whatsapp', 'Webhooks'],
-      ['get', '/health', 'Servicio'],
+      ['get', '/health', 'Servicio']
+    ]
+    for (const [metodo, ruta, tag] of esperadas) {
+      expect(doc.paths[ruta]?.[metodo]?.tags, `${metodo} ${ruta}`).toEqual([tag])
+    }
+    const info = (doc as unknown as { info: { description: string } }).info.description
+    expect(info).toContain('Cómo autenticarse y usuarios de prueba')
+    expect(info).toContain('admin.demo@cali.gov.co')
+    expect(info).not.toContain('dev-admin-token')
+  })
+})
+
+describe('GET /v1/openapi.json: transparencia (parte 2)', () => {
+  it('lista las rutas del observatorio con la etiqueta Transparencia', async () => {
+    const res = await app.fetch(new Request('http://x/v1/openapi.json'), { BASE_URL: 'http://x' } as Env, {
+      waitUntil() {},
+      passThroughOnException() {}
+    } as unknown as ExecutionContext)
+    const doc = (await res.json()) as { paths: Record<string, Record<string, { tags: string[] }>> }
+    const esperadas: [string, string, string][] = [
       ['get', '/public/transparencia/territorios', 'Transparencia'],
       ['get', '/public/transparencia/resumen', 'Transparencia'],
       ['get', '/public/transparencia/programas', 'Transparencia'],
@@ -52,9 +71,5 @@ describe('GET /v1/openapi.json', () => {
     for (const [metodo, ruta, tag] of esperadas) {
       expect(doc.paths[ruta]?.[metodo]?.tags, `${metodo} ${ruta}`).toEqual([tag])
     }
-    const info = (doc as unknown as { info: { description: string } }).info.description
-    expect(info).toContain('Cómo autenticarse y usuarios de prueba')
-    expect(info).toContain('admin.demo@cali.gov.co')
-    expect(info).not.toContain('dev-admin-token')
   })
 })
