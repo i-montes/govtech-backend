@@ -13,7 +13,8 @@
 //   desplegado (`cf workers secrets list`). Un secreto nuevo en la configuración entra solo al chequeo.
 // - Migraciones: cada archivo de migrations/ tiene que estar en `d1_migrations` del D1 de producción.
 //
-// Uso: bun scripts/verificar-deploy.ts [--sin-remoto]   (--sin-remoto: sólo lo que se lee del archivo)
+// Uso: bun scripts/verificar-deploy.ts [--sin-remoto]   (--sin-remoto: sólo lo que se lee del archivo; en
+// Workers Builds, con WORKERS_CI=1, se comporta igual)
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -173,7 +174,12 @@ if (import.meta.main) {
   const raiz = resolve(import.meta.dirname, '..')
   const fuente = readFileSync(resolve(raiz, 'cloudflare.config.ts'), 'utf8')
   const problemas = problemasDeploy(leerVarsTexto(fuente))
-  if (!process.argv.includes('--sin-remoto')) {
+  // En Workers Builds (WORKERS_CI=1) el token del build no puede consultar el D1 de producción: ahí sólo se
+  // revisa el archivo. `cf deploy` igual se niega a desplegar si al worker le falta un secreto declarado.
+  const enCi = process.env.WORKERS_CI === '1'
+  if (enCi) console.log('verificar-deploy: Workers Builds; se omiten los chequeos remotos (secretos y migraciones).')
+  const remoto = !process.argv.includes('--sin-remoto') && !enCi
+  if (remoto) {
     problemas.push(...(await problemasRemotos(fuente, readdirSync(resolve(raiz, 'migrations')))))
   }
   if (problemas.length > 0) {
@@ -183,5 +189,5 @@ if (import.meta.main) {
   }
   const n = leerSecretos(fuente).length
   console.log(`verificar-deploy: BASE_URL y CORREO_REMITENTE listos` +
-    (process.argv.includes('--sin-remoto') ? '.' : `; el worker tiene los ${n} secretos declarados y el D1 no tiene migraciones pendientes.`))
+    (!remoto ? '.' : `; el worker tiene los ${n} secretos declarados y el D1 no tiene migraciones pendientes.`))
 }
