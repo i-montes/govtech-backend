@@ -14,7 +14,8 @@
 // - Migraciones: cada archivo de migrations/ tiene que estar en `d1_migrations` del D1 de producción.
 //
 // Uso: bun scripts/verificar-deploy.ts [--sin-remoto]   (--sin-remoto: sólo lo que se lee del archivo; en
-// Workers Builds, con WORKERS_CI=1, se comporta igual)
+// Workers Builds, con WORKERS_CI=1, se comporta igual). Fuera de Workers Builds exige estar en master, sin cambios
+// sin commit y al día con origin/master; --permitir-otra-rama lo salta.
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -144,6 +145,37 @@ const esLocal = (host: string): boolean => {
 }
 
 /** Problemas que impiden el deploy, en español. Vacío si todo está bien. */
+/** Estado de git del checkout que se va a desplegar. `remoto` es el commit de origin/master (null si no se pudo leer). */
+export type EstadoGit = { rama: string; cambiosSinCommit: boolean; head: string; remoto: string | null }
+
+/**
+ * Sólo se despliega `master` al día con origin/master y sin cambios sin commit: desplegar otra rama (o un master
+ * viejo) reemplaza en producción lo que ya está en master. `--permitir-otra-rama` lo salta a propósito.
+ */
+export function problemasRama(g: EstadoGit): string[] {
+  const p: string[] = []
+  if (g.rama !== 'master') p.push(`Estás en la rama ${g.rama}: sólo se despliega master (o usa --permitir-otra-rama).`)
+  if (g.cambiosSinCommit) p.push('Hay cambios sin commit: el deploy no correspondería a ningún commit de master.')
+  if (!g.remoto) p.push('No se pudo leer origin/master (git fetch falló).')
+  else if (g.head !== g.remoto) p.push('master local no es igual a origin/master: haz git pull (o git push) antes de desplegar.')
+  return p
+}
+
+/** Lee el estado de git (hace `git fetch origin master`). */
+export function leerEstadoGit(raiz: string): EstadoGit {
+  const git = (...a: string[]) => {
+    const r = Bun.spawnSync(['git', ...a], { cwd: raiz })
+    return r.exitCode === 0 ? r.stdout.toString().trim() : null
+  }
+  const fetch = Bun.spawnSync(['git', 'fetch', '-q', 'origin', 'master'], { cwd: raiz }).exitCode === 0
+  return {
+    rama: git('rev-parse', '--abbrev-ref', 'HEAD') ?? '?',
+    cambiosSinCommit: (git('status', '--porcelain', '--untracked-files=no') ?? '') !== '',
+    head: git('rev-parse', 'HEAD') ?? '',
+    remoto: fetch ? git('rev-parse', 'origin/master') : null
+  }
+}
+
 export function problemasDeploy(vars: Record<string, string | undefined>): string[] {
   const problemas: string[] = []
   const base = vars.BASE_URL?.trim() ?? ''
@@ -179,6 +211,8 @@ if (import.meta.main) {
   const enCi = process.env.WORKERS_CI === '1'
   if (enCi) console.log('verificar-deploy: Workers Builds; se omiten los chequeos remotos (secretos y migraciones).')
   const remoto = !process.argv.includes('--sin-remoto') && !enCi
+  // Workers Builds ya despliega sólo la rama de producción; en local se exige master al día.
+  if (!enCi && !process.argv.includes('--permitir-otra-rama')) problemas.push(...problemasRama(leerEstadoGit(raiz)))
   if (remoto) {
     problemas.push(...(await problemasRemotos(fuente, readdirSync(resolve(raiz, 'migrations')))))
   }

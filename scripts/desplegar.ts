@@ -4,6 +4,10 @@
 //   bun run desplegar -- --secretos .env.production  # además sube los secretos de ese archivo (validados antes)
 //   bun run desplegar -- --sin-pruebas               # se salta typecheck y vitest (no los chequeos de producción)
 //   bun run desplegar -- --forzar-secretos-fijos     # permite reemplazar HMAC_SECRET o TOKEN_PEPPER (ver abajo)
+//   bun run desplegar -- --permitir-otra-rama        # despliega aunque no sea master al día (emergencias)
+//
+// Sólo despliega master, sin cambios sin commit y al día con origin/master: desplegar otra rama reemplaza en
+// producción lo que ya está en master.
 //
 // Pasos (si uno falla, no se despliega o se avisa y sale con error):
 //   1. cloudflare.config.ts: BASE_URL y CORREO_REMITENTE (verificar-deploy.ts).
@@ -29,6 +33,8 @@ import {
   leerVarsTexto,
   primerJson,
   problemasDeploy,
+  leerEstadoGit,
+  problemasRama,
   problemasRemotos,
   secretosDelWorker,
   secretosEnVersion,
@@ -169,6 +175,12 @@ async function main() {
   log(`Secretos declarados en cloudflare.config.ts (${declarados.length}): ${declarados.join(', ')}`)
 
   // 1-3. configuración, secretos y migraciones
+  if (args.includes('--permitir-otra-rama')) log('· Chequeo de rama omitido (--permitir-otra-rama)')
+  else {
+    const pr = problemasRama(leerEstadoGit(raiz))
+    if (pr.length) fallar('Rama', pr)
+    log('✓ master al día con origin/master y sin cambios sin commit')
+  }
   const p1 = problemasDeploy(leerVarsTexto(fuente))
   if (p1.length) fallar('cloudflare.config.ts', p1)
   log('✓ BASE_URL y CORREO_REMITENTE')

@@ -6,6 +6,7 @@ import {
   leerSecretos,
   leerVarsTexto,
   migracionesPendientes,
+  problemasRama,
   primerJson,
   problemasDeploy,
   secretosEnVersion,
@@ -119,5 +120,18 @@ describe('secretosEnVersion', () => {
   it('lee los secretos de una versión en forma de lista o de mapa', () => {
     expect(secretosEnVersion({ resources: { bindings: [{ name: 'B', type: 'secret_text' }, { name: 'X', type: 'plain_text' }] } })).toEqual(['B'])
     expect(secretosEnVersion({ exports: { default: { bindings: { A: { type: 'secret_text' }, T: { type: 'plain_text', text: '' } } } } })).toEqual(['A'])
+  })
+})
+
+describe('problemasRama', () => {
+  const ok = { rama: 'master', cambiosSinCommit: false, head: 'abc', remoto: 'abc' }
+  it('master al día y limpio: sin problemas', () => {
+    expect(problemasRama(ok)).toEqual([])
+  })
+  it('otra rama, cambios sin commit o master desfasado: cancela', () => {
+    expect(problemasRama({ ...ok, rama: 'chore/x' })[0]).toContain('chore/x')
+    expect(problemasRama({ ...ok, cambiosSinCommit: true })).toHaveLength(1)
+    expect(problemasRama({ ...ok, remoto: 'def' })[0]).toContain('origin/master')
+    expect(problemasRama({ ...ok, remoto: null })[0]).toContain('fetch')
   })
 })
