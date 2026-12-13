@@ -226,6 +226,23 @@ describe('consultas sobre las migraciones (node:sqlite)', () => {
     // 5 × 900 + 500.000 × 3 + 3 × 100 (11 personas)
     expect(hogar).toMatchObject({ a_usuarios_sintetico: 4500 + 1_500_000 + 300, coincide_con_simulacion: false })
     expect(demo.programas.find((p) => p.programa_id === 'p_cali')).toMatchObject({ a_usuarios_sintetico: 10_000_000 })
+    // Cali tiene dato real: el total sigue siendo sólo el real, con o sin demo
+    expect(real.totales).toMatchObject({ a_usuarios_publicado: 900, a_usuarios_origen: 'reales' })
+    expect(demo.totales).toMatchObject({ a_usuarios_publicado: 900, a_usuarios_origen: 'reales' })
+  })
+
+  it('subsidios frente a contratación: un territorio sin dato publicado muestra el total sintético sólo con demo', async () => {
+    for (let k = 1; k <= 5; k++) {
+      await DB.prepare(`INSERT INTO beneficiarios (id_protegido, municipio, sintetico) VALUES (?, 'Pereira', 1)`).bind(`per${k}`).run()
+      await DB.prepare(
+        `INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, fecha, fuente, estado, municipio, sintetico)
+         VALUES (?, ?, 'ent', 'p_pereira', 1000, '2026-10-01', 'csv', 'reportada', 'Pereira', 1)`
+      ).bind(`per_a${k}`, `per${k}`).run()
+    }
+    const real = await subsidiosContratacion(DB, { ciudad: 'Pereira' }, false)
+    expect(real.totales).toMatchObject({ a_usuarios_publicado: null, a_usuarios_origen: null })
+    const demo = await subsidiosContratacion(DB, { ciudad: 'Pereira' }, true)
+    expect(demo.totales).toMatchObject({ a_usuarios_publicado: 5000, a_usuarios_origen: 'sinteticos' })
   })
 
   it('territorio: k ≥ 5 por comuna y por negocios; fuera de comunas; agregados reales sin personas', async () => {

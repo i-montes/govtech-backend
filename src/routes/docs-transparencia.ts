@@ -166,7 +166,7 @@ export function registrarDocsTransparencia(registro: Registro) {
   ruta(
     '/public/transparencia/subsidios-contratacion',
     'Subsidios frente a contratación',
-    'Por programa: lo publicado a usuarios frente a lo contratado, n.º de contratos y lo pagado en SECOP. Con `demo=1` agrega `a_usuarios_sintetico` (si 5 o más personas) y `coincide_con_simulacion`. Real y sintético no se suman.',
+    'Por programa: lo publicado a usuarios frente a lo contratado, n.º de contratos y lo pagado en SECOP. Con `demo=1` agrega `a_usuarios_sintetico` (si 5 o más personas) y `coincide_con_simulacion`; si el territorio no tiene ningún dato publicado, `totales.a_usuarios_publicado` es la suma sintética (`a_usuarios_origen = sinteticos`). Real y sintético no se suman.',
     { ...territorio, demo: q.demo },
     z.object({
       origen_datos: OrigenMixto,
@@ -174,6 +174,7 @@ export function registrarDocsTransparencia(registro: Registro) {
       totales: z.object({
         programas: z.number(),
         a_usuarios_publicado: z.number().nullable(),
+        a_usuarios_origen: z.enum(['reales', 'sinteticos']).nullable(),
         contratado: z.number().nullable(),
         contratos: z.number(),
         programas_con_contratos: z.number(),

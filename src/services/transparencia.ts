@@ -551,12 +551,17 @@ export async function subsidiosContratacion(db: D1Database, t: Territorio, demo:
     }
   })
   const suma = (xs: (number | null)[]) => (xs.some((x) => x !== null) ? xs.reduce<number>((s, x) => s + (x ?? 0), 0) : null)
+  const publicado = suma(datos.map((d) => d.a_usuarios_publicado))
+  // Demostración en un territorio sin ningún dato publicado (p. ej. Pereira): el total a usuarios sale de la simulación,
+  // marcado en `a_usuarios_origen`, para que no se vea vacío. Si hay algún dato real, va sólo el real: nunca se suman.
+  const sintetico = demo && publicado === null ? suma(datos.map((d) => ('a_usuarios_sintetico' in d ? d.a_usuarios_sintetico : null))) : null
   return {
     origen_datos: demo ? 'reales_y_sinteticos' : 'reales',
     territorio: territorioDe(t),
     totales: {
       programas: datos.length,
-      a_usuarios_publicado: suma(datos.map((d) => d.a_usuarios_publicado)),
+      a_usuarios_publicado: publicado ?? sintetico,
+      a_usuarios_origen: publicado !== null ? 'reales' : sintetico !== null ? 'sinteticos' : null,
       contratado: suma(datos.map((d) => d.contratado)),
       contratos: datos.reduce((s, d) => s + d.contratos, 0),
       programas_con_contratos: datos.filter((d) => d.contratos > 0).length,
