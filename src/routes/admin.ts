@@ -13,13 +13,13 @@ import {
   tokenMasReciente
 } from '../db/queries.ts'
 import {
-  desactivarOtrosDispositivosAprobados,
+  aprobarDispositivoYDesactivarOtros,
+  rechazarDispositivoPendiente,
   desactivarUsuario,
   idsSesionesVivasDeUsuario,
   listarDispositivosPorEstado,
   obtenerDispositivoPorId,
-  obtenerUsuario,
-  resolverDispositivoPendiente
+  obtenerUsuario
 } from '../db/operador.ts'
 import { sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
 import { ApiError } from '../lib/errors.ts'
@@ -119,28 +119,29 @@ admin.get(
 )
 
 /**
- * Aprueba un dispositivo `pendiente`, desactiva los demás aprobados del usuario y revoca sus
- * sesiones vivas (marca `rses:` en KV incluida) para que el cambio rija en la petición siguiente.
+ * Aprueba un dispositivo `pendiente`, desactiva los demás aprobados del usuario (ambos en un batch)
+ * y revoca las sesiones vivas de esos otros dispositivos, con la marca `rses:` en KV, para que el
+ * cambio rija en la petición siguiente. Las sesiones se leen DESPUÉS del batch: antes, el
+ * dispositivo viejo seguía `aprobado` y podía abrir una sesión que no quedaría en la lista.
+ *
+ * Reintentable: si el dispositivo ya está `aprobado` (p. ej. falló `revocarSesiones` tras el batch)
+ * responde 409, pero antes repite la desactivación de los otros y la revocación de sus sesiones,
+ * que son idempotentes. Así un reintento termina el trabajo que quedó a medias.
  */
 admin.post('/dispositivos/:id/aprobar', async (c) => {
   const d = await dispositivoOError(c.env, c.req.param('id'))
-  if (d.estado !== 'pendiente') throw dispositivoNoPendiente()
-  // Primero las sesiones vivas: tras aprobar, la sesión de un dispositivo viejo no debe seguir sirviendo.
-  const ids = await idsSesionesVivasDeUsuario(c.env, d.usuarioId)
-  if (!(await resolverDispositivoPendiente(c.env, d.id, 'aprobado', new Date().toISOString()))) {
-    throw dispositivoNoPendiente()
-  }
-  await desactivarOtrosDispositivosAprobados(c.env, d.usuarioId, d.id)
+  if (d.estado !== 'pendiente' && d.estado !== 'aprobado') throw dispositivoNoPendiente()
+  const aprobadoAhora = await aprobarDispositivoYDesactivarOtros(c.env, d, new Date().toISOString())
+  const ids = await idsSesionesVivasDeUsuario(c.env, d.usuarioId, d.id)
   await revocarSesiones(c.env, ids)
+  if (!aprobadoAhora) throw dispositivoNoPendiente()
   return c.json({ id: d.id, estado: 'aprobado', sesiones_revocadas: ids.length })
 })
 
 admin.post('/dispositivos/:id/rechazar', async (c) => {
   const d = await dispositivoOError(c.env, c.req.param('id'))
   if (d.estado !== 'pendiente') throw dispositivoNoPendiente()
-  if (!(await resolverDispositivoPendiente(c.env, d.id, 'rechazado', new Date().toISOString()))) {
-    throw dispositivoNoPendiente()
-  }
+  if (!(await rechazarDispositivoPendiente(c.env, d.id))) throw dispositivoNoPendiente()
   return c.json({ id: d.id, estado: 'rechazado' })
 })
 

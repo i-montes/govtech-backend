@@ -382,42 +382,66 @@ export async function obtenerDispositivoPorId(env: EnvDb, id: string) {
   return rows[0] ?? null
 }
 
-/** Ids de las sesiones no revocadas del usuario, en cualquier dispositivo. */
-export async function idsSesionesVivasDeUsuario(env: EnvDb, usuarioId: string): Promise<string[]> {
+/** Ids de las sesiones no revocadas del usuario; con `exceptoDispositivoId`, sin las de ese dispositivo. */
+export async function idsSesionesVivasDeUsuario(
+  env: EnvDb,
+  usuarioId: string,
+  exceptoDispositivoId?: string
+): Promise<string[]> {
   const rows = await getDb(env as Env)
     .select({ id: sesiones.id })
     .from(sesiones)
-    .where(and(eq(sesiones.usuarioId, usuarioId), isNull(sesiones.revocadaEn)))
+    .where(
+      and(
+        eq(sesiones.usuarioId, usuarioId),
+        isNull(sesiones.revocadaEn),
+        exceptoDispositivoId ? ne(sesiones.dispositivoId, exceptoDispositivoId) : undefined
+      )
+    )
   return rows.map((r) => r.id)
 }
 
-/** Pasa `pendiente` a `aprobado` (o `rechazado`). Devuelve false si ya no estaba `pendiente`. */
-export async function resolverDispositivoPendiente(
-  env: EnvDb,
-  id: string,
-  estado: 'aprobado' | 'rechazado',
-  ahora: string
-): Promise<boolean> {
+/** Pasa `pendiente` a `rechazado`. Devuelve false si ya no estaba `pendiente`. */
+export async function rechazarDispositivoPendiente(env: EnvDb, id: string): Promise<boolean> {
   const rows = await getDb(env as Env)
     .update(dispositivos)
-    .set(estado === 'aprobado' ? { estado, aprobadoEn: ahora } : { estado })
+    .set({ estado: 'rechazado' })
     .where(and(eq(dispositivos.id, id), eq(dispositivos.estado, 'pendiente')))
     .returning({ id: dispositivos.id })
   return rows.length > 0
 }
 
-/** Desactiva los demás dispositivos aprobados del usuario. */
-export async function desactivarOtrosDispositivosAprobados(
+/**
+ * En un solo batch (atómico en D1): pasa el dispositivo de `pendiente` a `aprobado` y desactiva los
+ * demás aprobados del usuario. La segunda sentencia solo actúa si el dispositivo ya está `aprobado`
+ * (lo acaba de dejar la primera, o ya lo estaba), así que es idempotente y sirve para reintentar.
+ * Devuelve true si esta llamada fue la que lo aprobó.
+ */
+export async function aprobarDispositivoYDesactivarOtros(
   env: EnvDb,
-  usuarioId: string,
-  exceptoId: string
-): Promise<void> {
-  await getDb(env as Env)
-    .update(dispositivos)
-    .set({ estado: 'desactivado' })
-    .where(
-      and(eq(dispositivos.usuarioId, usuarioId), eq(dispositivos.estado, 'aprobado'), ne(dispositivos.id, exceptoId))
-    )
+  d: { id: string; usuarioId: string },
+  ahora: string
+): Promise<boolean> {
+  const db = getDb(env as Env)
+  const [aprobado] = await db.batch([
+    db
+      .update(dispositivos)
+      .set({ estado: 'aprobado', aprobadoEn: ahora })
+      .where(and(eq(dispositivos.id, d.id), eq(dispositivos.estado, 'pendiente')))
+      .returning({ id: dispositivos.id }),
+    db
+      .update(dispositivos)
+      .set({ estado: 'desactivado' })
+      .where(
+        and(
+          eq(dispositivos.usuarioId, d.usuarioId),
+          eq(dispositivos.estado, 'aprobado'),
+          ne(dispositivos.id, d.id),
+          sql`EXISTS (SELECT 1 FROM dispositivos WHERE id = ${d.id} AND estado = 'aprobado')`
+        )
+      )
+  ])
+  return aprobado.length > 0
 }
 
 /** Pone al usuario en `desactivado`. Devuelve false si no existe. */
