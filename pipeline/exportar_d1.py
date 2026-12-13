@@ -286,7 +286,7 @@ def main() -> None:
     con_departamento(con, ay)
     w.tabla("ayudas", ["id", "id_protegido", "entidad_id", "programa_id", "monto", "tipo", "fecha", "fuente", "fuente_id",
                        "estado", "estado_fuente", "municipio", "departamento", "divipola", "comuna", "es_agregada",
-                       "n_beneficiarios", "canal"], ["id"],
+                       "n_beneficiarios", "canal", "referencia_origen"], ["id"],
             [r for r in ay if r["entidad_id"] in ids_ent and (r.get("n_beneficiarios") or 0) >= 1])
 
     # ---------------------------------------------------------------- seguimiento

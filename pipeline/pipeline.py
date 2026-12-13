@@ -50,6 +50,7 @@ PASOS = [
     ("p09", "p09_cumplimiento_actividades.py", [], "cumplimiento por actividad en cada informe (Jev)"),
     ("p04c", "p04_descargar.py", ["--obligaciones"], "descarga los contratos que faltan para leer las obligaciones"),
     ("p09b", "p09b_cumplimiento_apoyos.py", [], "cumplimiento por obligación en los contratos de los programas (Jev)"),
+    ("p16", "p16_entregas_informes.py", [], "entregas que reportan los informes de contratos locales: beneficiarios y plata (Jev)"),
     ("p11c", "p11c_asignacion.py", [], "acto de asignación: ¿hay un acto publicado que asigne el apoyo a beneficiarios? (Jev)"),
     ("p12", "p12_sinteticos.py", [], "beneficiarios y ayudas sintéticos"),
     ("p12b", "p12b_sinteticos_ciudades.py", [], "sintéticos de Pereira, Manizales y Armenia (con casos que cuadran y que no)"),
