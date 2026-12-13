@@ -69,7 +69,7 @@ export default defineConfig(({ mode }) => {
       BASE_URL: bindings.text('https://govtech-backend.i-montes.workers.dev'),
       CUOTA_DIARIA_DEFAULT: bindings.text('10000'),
       // Orígenes del navegador que pueden llamar a /panel y /operador (CORS), separados por comas.
-      CORS_ORIGENES: bindings.text('http://localhost:4321,https://govtech-frontend-users.i-montes.workers.dev'),
+      CORS_ORIGENES: bindings.text('http://localhost:4321,https://govtech-frontend-users.i-montes.workers.dev,https://govtech-frontend-admin.i-montes.workers.dev'),
       // En local los enlaces de verificación se escriben en el log en vez de enviarse.
       ...(produccion ? {} : { BASE_URL: bindings.text('http://localhost:5173') })
     }

@@ -165,7 +165,7 @@ Como consumidor no puedes revocar un token sin reemplazarlo. Si tu token se filt
 
 ## CORS (navegador)
 
-`/v1` y `/public` aceptan cualquier origen. `/panel` y `/operador` solo los orígenes de la variable `CORS_ORIGENES` (en `cloudflare.config.ts`, separados por comas; hoy `http://localhost:4321` y `https://govtech-frontend-users.i-montes.workers.dev`). Para ellos el preflight `OPTIONS` responde `204` con `Access-Control-Allow-Methods: GET,POST,OPTIONS` y `Access-Control-Allow-Headers: Content-Type, Authorization`, y todas las respuestas, también las de error, llevan `Access-Control-Allow-Origin` con el origen. Los tokens van en `Authorization: Bearer`; no hay cookies. Para publicar el frontend en otro dominio, agrégalo a `CORS_ORIGENES` y despliega.
+`/v1` y `/public` aceptan cualquier origen. `/panel` y `/operador` solo los orígenes de la variable `CORS_ORIGENES` (en `cloudflare.config.ts`, separados por comas; hoy `http://localhost:4321`, `https://govtech-frontend-users.i-montes.workers.dev` y `https://govtech-frontend-admin.i-montes.workers.dev`). Para ellos el preflight `OPTIONS` responde `204` con `Access-Control-Allow-Methods: GET,POST,OPTIONS` y `Access-Control-Allow-Headers: Content-Type, Authorization`, y todas las respuestas, también las de error, llevan `Access-Control-Allow-Origin` con el origen. Los tokens van en `Authorization: Bearer`; no hay cookies. Para publicar el frontend en otro dominio, agrégalo a `CORS_ORIGENES` y despliega.
 
 ## App del operador
 
