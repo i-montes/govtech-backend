@@ -29,6 +29,8 @@ const ProgramaSeguimiento = z
     entidad: texto,
     foco: texto,
     en_cali: entera,
+    departamento: texto,
+    municipio: texto,
     unidad_beneficiaria: texto,
     monto_anunciado: numero,
     girado_nacion: numero,
@@ -117,7 +119,7 @@ const Par = z
   })
   .openapi('ParDeProgramas')
 
-const COLS_SEG = `s.programa_id, p.nombre, e.nombre AS entidad, s.foco, s.en_cali, s.unidad_beneficiaria, p.monto_anunciado,
+const COLS_SEG = `s.programa_id, p.nombre, e.nombre AS entidad, s.foco, s.en_cali, s.departamento, s.municipio, s.unidad_beneficiaria, p.monto_anunciado,
   s.girado_nacion, s.n_contratos, s.valor_contratos, s.pagado_secop, s.n_facturas, s.n_docs_ejecucion,
   s.dispersado_reportado, s.pagos_reportados, s.bpin, s.hacienda_asignado, s.hacienda_comprometido, s.hacienda_pagado,
   s.que_se_puede_seguir, s.pasos_si, s.pasos_aplican, s.falta, s.entrega_detalle, s.fuente_url, s.calculado_en,
@@ -132,12 +134,18 @@ seguimientoRouter.openapi(
       tags: ['Seguimiento'],
       summary: 'Programas de apoyo: hasta dónde se puede seguir la plata',
       description:
-        'Una fila por programa público: eslabones con evidencia (`que_se_puede_seguir`) y por qué falta cada uno (`falta`). ' +
+        'Una fila por programa público en todo el territorio afectado (filtrable por `departamento`): eslabones con evidencia (`que_se_puede_seguir`) y por qué falta cada uno (`falta`). ' +
         '`foco = reactivacion_negocios` es el núcleo del reto; `apoyo_hogares` es contexto para cruzar duplicidades.',
       request: {
         query: PaginacionQuery.extend({
           foco: z.enum(['reactivacion_negocios', 'apoyo_hogares', 'otro']).optional().openapi({ param: { description: 'Foco.' } }),
-          en_cali: z.enum(['0', '1']).optional().openapi({ param: { description: '1 = aplica en Cali.' } })
+          en_cali: z.enum(['0', '1']).optional().openapi({ param: { description: '1 = aplica en Cali.' } }),
+          departamento: z
+            .string()
+            .min(3)
+            .max(60)
+            .optional()
+            .openapi({ param: { description: 'Departamento (p. ej. `Risaralda`). Incluye los programas nacionales.' } })
         })
       },
       responses: { 200: json(Paginado(ProgramaSeguimiento, 'ProgramasSeguimiento')), ...erroresToken }
@@ -155,6 +163,10 @@ seguimientoRouter.openapi(
     if (q.en_cali) {
       w.push('s.en_cali = ?')
       args.push(Number(q.en_cali))
+    }
+    if (q.departamento) {
+      w.push("(s.departamento LIKE ? OR s.departamento = 'nacional')")
+      args.push(`%${q.departamento}%`)
     }
     const donde = w.length ? ` WHERE ${w.join(' AND ')}` : ''
     const total = await c.env.DB.prepare(`SELECT count(*) AS n ${FROM_SEG}${donde}`).bind(...args).first<{ n: number }>()
@@ -360,5 +372,79 @@ seguimientoRouter.openapi(
     // el nombre de la vista sale de la lista fija de arriba, nunca de la petición
     const filas = await c.env.DB.prepare(`SELECT * FROM ${v.vista}`).all<Record<string, string | number | null>>()
     return c.json(filas.results, 200)
+  }
+)
+
+const Evento = z
+  .object({
+    fecha: texto,
+    evento: z.string(),
+    programa_id: texto,
+    contrato_id: texto,
+    documento_id: texto,
+    monto: numero,
+    detalle: texto,
+    fecha_dudosa: entera
+  })
+  .openapi('EventoLineaDeTiempo')
+
+const fechaQ = (description: string) =>
+  z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().openapi({ param: { description } })
+
+seguimientoRouter.openapi(
+  createRoute(
+    rutaDatos({
+      path: '/seguimiento/linea-de-tiempo',
+      tags: ['Seguimiento'],
+      summary: 'Línea de tiempo: eventos con fecha de un programa o de un contrato',
+      description:
+        'Lee `v_linea_tiempo`: firma, inicio y fin de cada contrato, cada informe con su % de cumplimiento (mes reportado o de ' +
+        'publicación), facturas, giros de la Nación, ayudas por mes y actos de asignación. `fecha_dudosa = 1`: antes del sismo o ' +
+        'en el futuro (salvo el fin previsto del contrato); por defecto no se devuelven.',
+      request: {
+        query: PaginacionQuery.extend({
+          programa: z.string().min(1).max(200).optional().openapi({ param: { description: 'Id del programa.' } }),
+          contrato: z.string().min(1).max(200).optional().openapi({ param: { description: 'Id del contrato.' } }),
+          evento: z.string().min(1).max(60).optional().openapi({ param: { description: 'Tipo de evento (p. ej. `informe_cumplimiento`).' } }),
+          desde: fechaQ('Desde (YYYY-MM-DD).'),
+          hasta: fechaQ('Hasta (YYYY-MM-DD).'),
+          incluir_dudosas: z.enum(['0', '1']).default('0').openapi({ param: { description: '1 = también las fechas dudosas.' } })
+        })
+      },
+      responses: { 200: json(Paginado(Evento, 'LineaDeTiempo')), ...erroresToken }
+    })
+  ),
+  async (c) => {
+    const q = c.req.valid('query')
+    const { pagina, porPagina } = pag(q)
+    const w: string[] = []
+    const args: unknown[] = []
+    const igual = (col: string, v?: string) => {
+      if (v) {
+        w.push(`${col} = ?`)
+        args.push(v)
+      }
+    }
+    igual('programa_id', q.programa)
+    igual('contrato_id', q.contrato)
+    igual('evento', q.evento)
+    if (q.desde) {
+      w.push('fecha >= ?')
+      args.push(q.desde)
+    }
+    if (q.hasta) {
+      w.push('fecha <= ?')
+      args.push(q.hasta)
+    }
+    if (q.incluir_dudosas !== '1') w.push('fecha_dudosa = 0')
+    const donde = w.length ? ` WHERE ${w.join(' AND ')}` : ''
+    const total = await c.env.DB.prepare(`SELECT count(*) AS n FROM v_linea_tiempo${donde}`).bind(...args).first<{ n: number }>()
+    const filas = await c.env.DB.prepare(
+      `SELECT fecha, evento, programa_id, contrato_id, documento_id, monto, detalle, fecha_dudosa FROM v_linea_tiempo${donde}
+       ORDER BY fecha, evento LIMIT ? OFFSET ?`
+    )
+      .bind(...args, porPagina, (pagina - 1) * porPagina)
+      .all<z.infer<typeof Evento>>()
+    return c.json(paginado({ datos: filas.results, total: total?.n ?? 0 }, q), 200)
   }
 )

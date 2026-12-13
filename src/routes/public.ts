@@ -1,6 +1,24 @@
+import { zValidator } from '@hono/zod-validator'
 import { Hono, type MiddlewareHandler } from 'hono'
+import { z } from 'zod'
 import { conteoAlertasPublicas, indicadoresPublicos } from '../db/queries.ts'
 import { ApiError } from '../lib/errors.ts'
+import { alFallar } from '../lib/validators.ts'
+import {
+  alertaPorReferencia,
+  buscarAlertas,
+  catalogoCiudades,
+  catalogoComunas,
+  catalogoPeriodos,
+  catalogoProgramas,
+  consulta,
+  ESTADOS_ENTREGA,
+  impacto,
+  panorama,
+  panoramaCiudad,
+  REFERENCIA,
+  territorio
+} from '../services/portal.ts'
 import { kvCache } from '../middleware/cache.ts'
 import type { AppEnv } from '../types.ts'
 
@@ -59,3 +77,199 @@ publico.get('/alertas', soloParametros(), kvCache(300), async (c) => {
   const total = grupos.reduce((s, g) => s + g.total, 0)
   return c.json({ total, grupos })
 })
+
+// ------------------------------------------------------------ Diseño parte 1: búsqueda específica y veeduría
+//
+// Todo agregado con k ≥ 5 (`src/services/portal.ts`). `demo=1` lee sólo los datos sintéticos y lo dice en
+// `origen_datos`; sin él, sólo los reales. Los parámetros pasan por una lista cerrada y luego por zod, antes de la caché.
+
+const MES = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+const LUGAR = z.string().trim().min(1).max(80)
+const DEMO = z.enum(['0', '1']).optional()
+const ID_PROGRAMA = z.string().regex(/^[A-Za-z0-9._-]{1,120}$/)
+
+const conDemo = (demo: string | undefined) => ({
+  demo: demo === '1',
+  origen_datos: demo === '1' ? 'sinteticos' : 'reales'
+})
+
+/** Panorama general por ciudad (pestañas por mes: `mes` es un corte acumulado). */
+publico.get(
+  '/panorama',
+  soloParametros('mes', 'demo'),
+  zValidator('query', z.object({ mes: MES.optional(), demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const q = c.req.valid('query')
+    const { demo, origen_datos } = conDemo(q.demo)
+    return c.json({ origen_datos, ...(await panorama(c.env.DB, { demo, mes: q.mes })) })
+  }
+)
+
+/** Panel de una ciudad: resumen, confirmación, ayudas por comuna y por programa. */
+publico.get(
+  '/panorama/ciudad/:municipio',
+  soloParametros('mes', 'demo'),
+  zValidator('param', z.object({ municipio: LUGAR }), alFallar()),
+  zValidator('query', z.object({ mes: MES.optional(), demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const { municipio } = c.req.valid('param')
+    const q = c.req.valid('query')
+    const { demo, origen_datos } = conDemo(q.demo)
+    const r = await panoramaCiudad(c.env.DB, { demo, mes: q.mes, municipio })
+    if (!r) throw new ApiError(404, 'no_encontrado', 'No hay ayudas publicables para esa ciudad.')
+    return c.json({ origen_datos, ...r })
+  }
+)
+
+/** Comerciantes atendidos por ciudad y su porcentaje del total. */
+publico.get(
+  '/territorio',
+  soloParametros('demo'),
+  zValidator('query', z.object({ demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const { demo, origen_datos } = conDemo(c.req.valid('query').demo)
+    return c.json({ origen_datos, ...(await territorio(c.env.DB, { demo })) })
+  }
+)
+
+/** Impacto: atendidos vs elegibles, confirmación, entregas incompatibles evitadas, recursos y avance mensual. */
+publico.get(
+  '/impacto',
+  soloParametros('ciudad', 'demo'),
+  zValidator('query', z.object({ ciudad: LUGAR.optional(), demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const q = c.req.valid('query')
+    const { demo, origen_datos } = conDemo(q.demo)
+    return c.json({ origen_datos, ...(await impacto(c.env.DB, { demo, municipio: q.ciudad })) })
+  }
+)
+
+/** «Consulta específica»: resumen de una combinación de ciudad, comuna, mes y programa. */
+publico.get(
+  '/consulta',
+  soloParametros('ciudad', 'comuna', 'mes', 'programa', 'demo'),
+  zValidator(
+    'query',
+    z.object({
+      ciudad: LUGAR.optional(),
+      comuna: LUGAR.optional(),
+      mes: MES.optional(),
+      programa: ID_PROGRAMA.optional(),
+      demo: DEMO
+    }),
+    alFallar()
+  ),
+  kvCache(300),
+  async (c) => {
+    const q = c.req.valid('query')
+    const { demo, origen_datos } = conDemo(q.demo)
+    const r = await consulta(c.env.DB, { demo, municipio: q.ciudad, comuna: q.comuna, mes: q.mes, programa: q.programa })
+    return c.json({ origen_datos, ...r })
+  }
+)
+
+publico.get(
+  '/catalogos/ciudades',
+  soloParametros('demo'),
+  zValidator('query', z.object({ demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const { demo, origen_datos } = conDemo(c.req.valid('query').demo)
+    return c.json({ origen_datos, ciudades: await catalogoCiudades(c.env.DB, demo) })
+  }
+)
+
+publico.get(
+  '/catalogos/comunas',
+  soloParametros('ciudad', 'demo'),
+  zValidator('query', z.object({ ciudad: LUGAR, demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const q = c.req.valid('query')
+    const { demo, origen_datos } = conDemo(q.demo)
+    return c.json({ origen_datos, ciudad: q.ciudad, comunas: await catalogoComunas(c.env.DB, demo, q.ciudad) })
+  }
+)
+
+publico.get(
+  '/catalogos/programas',
+  soloParametros('ciudad', 'demo'),
+  zValidator('query', z.object({ ciudad: LUGAR.optional(), demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const q = c.req.valid('query')
+    const { demo, origen_datos } = conDemo(q.demo)
+    return c.json({ origen_datos, programas: await catalogoProgramas(c.env.DB, demo, q.ciudad) })
+  }
+)
+
+publico.get(
+  '/catalogos/periodos',
+  soloParametros('demo'),
+  zValidator('query', z.object({ demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const { demo, origen_datos } = conDemo(c.req.valid('query').demo)
+    return c.json({ origen_datos, meses: await catalogoPeriodos(c.env.DB, demo) })
+  }
+)
+
+/** Buscador de alertas públicas: sólo las que la entidad publicó (con referencia `REC-…`). */
+publico.get(
+  '/alertas/buscar',
+  soloParametros('referencia', 'ciudad', 'comuna', 'programa', 'mes', 'tipo', 'estado', 'pagina', 'por_pagina', 'demo'),
+  zValidator(
+    'query',
+    z.object({
+      referencia: z.string().regex(REFERENCIA).optional(),
+      ciudad: LUGAR.optional(),
+      comuna: LUGAR.optional(),
+      programa: ID_PROGRAMA.optional(),
+      mes: MES.optional(),
+      tipo: z.string().regex(/^[a-z_]{1,60}$/).optional(),
+      estado: z.enum(ESTADOS_ENTREGA).optional(),
+      pagina: z.coerce.number().int().min(1).max(10_000).default(1),
+      por_pagina: z.coerce.number().int().min(1).max(100).default(20),
+      demo: DEMO
+    }),
+    alFallar()
+  ),
+  kvCache(300),
+  async (c) => {
+    const q = c.req.valid('query')
+    const { demo, origen_datos } = conDemo(q.demo)
+    const r = await buscarAlertas(c.env.DB, {
+      demo,
+      referencia: q.referencia,
+      ciudad: q.ciudad,
+      comuna: q.comuna,
+      programa: q.programa,
+      mes: q.mes,
+      tipo: q.tipo,
+      estado: q.estado,
+      pagina: q.pagina,
+      porPagina: q.por_pagina
+    })
+    return c.json({ origen_datos, ...r })
+  }
+)
+
+/** El recorrido de una alerta publicada. */
+publico.get(
+  '/alertas/:referencia',
+  soloParametros('demo'),
+  zValidator('param', z.object({ referencia: z.string().regex(REFERENCIA) }), alFallar()),
+  zValidator('query', z.object({ demo: DEMO }), alFallar()),
+  kvCache(300),
+  async (c) => {
+    const { referencia } = c.req.valid('param')
+    const { demo, origen_datos } = conDemo(c.req.valid('query').demo)
+    const r = await alertaPorReferencia(c.env.DB, demo, referencia)
+    if (!r) throw new ApiError(404, 'no_encontrado', 'Alerta no encontrada.')
+    return c.json({ origen_datos, ...r })
+  }
+)

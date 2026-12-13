@@ -10,3 +10,5 @@
 {"method":"GET","path":"/v1/seguimiento/vistas/subsidios-por-persona","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200}}
 {"method":"GET","path":"/v1/seguimiento/vistas/no-existe","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":400}}
 {"method":"GET","path":"/seguimiento/estado","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":403}}
+{"method":"GET","path":"/v1/seguimiento/linea-de-tiempo?contrato=CO1.PCCNTR.9000001","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":200,"body":{"pagina":1}}}
+{"method":"GET","path":"/v1/seguimiento/linea-de-tiempo?desde=ayer","headers":{"authorization":"Bearer {{tok}}","cf-connecting-ip":"203.0.113.11"},"expect":{"status":400}}

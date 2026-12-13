@@ -221,7 +221,7 @@ https://sitio-veridia-demo.vercel.app (personas sintéticas y cédulas de contra
 
 | Pieza del dashboard | Endpoint | Notas |
 |---|---|---|
-| Tarjetas por programa, «hasta dónde se puede seguir» | `GET /v1/seguimiento/programas?foco=reactivacion_negocios&en_cali=1` | Ordenado: núcleo primero, luego por % de eslabones con evidencia |
+| Tarjetas por programa, «hasta dónde se puede seguir» | `GET /v1/seguimiento/programas?foco=reactivacion_negocios&departamento=Risaralda` | Todo el territorio afectado; `departamento` filtra (los nacionales salen en todos), `en_cali=1` sólo Cali. Ordenado: núcleo primero, luego por % de eslabones con evidencia |
 | Ficha de un programa | `GET /v1/seguimiento/programas/{id}` | Trae sus contratos (con la relación y la evidencia) y sus proyectos BPIN |
 | Cumplimiento de un contrato (matriz obligación × informe) | `GET /v1/seguimiento/contratos/{id}/cumplimiento` | Una fila por obligación y documento; el texto de gestión no se publica |
 | Usuarios con ayuda por programa (persona/hogar o negocio) | `GET /v1/seguimiento/beneficiarios-por-programa?incluir_sinteticos=1` | Sin el parámetro sólo trae lo real |
@@ -230,6 +230,7 @@ https://sitio-veridia-demo.vercel.app (personas sintéticas y cédulas de contra
 | Subsidios por persona, anonimizado (demo) | `GET /v1/seguimiento/vistas/subsidios-por-persona?incluir_sinteticos=1` | Programas por persona × rango de plata, k ≥ 5 |
 | Subsidios por comuna o barrio (demo) | `GET /v1/seguimiento/vistas/subsidios-por-comuna?incluir_sinteticos=1` | Personas, negocios y plata por comuna; para el mapa |
 | Personas en dos programas a la vez (demo) | `GET /v1/seguimiento/vistas/combinaciones-programas?incluir_sinteticos=1` | Pares de programas con 5 o más personas en común |
+| Línea de tiempo de un programa o contrato | `GET /v1/seguimiento/linea-de-tiempo?programa={id}` (o `contrato=`, `evento=`, `desde=`, `hasta=`) | Firma, inicio y fin, informes con su % de cumplimiento, facturas, giros, ayudas por mes y actos. Las fechas dudosas (antes del sismo o futuras) sólo con `incluir_dudosas=1` |
 | Contratos, documentos, alertas, catálogos | `/v1/contratos`, `/v1/contratos/{id}/documentos`, `/v1/alertas`, `/v1/programas` | Ya existían |
 
 ### Cómo leer `que_se_puede_seguir`
@@ -250,6 +251,13 @@ Texto `eslabón: estado · eslabón: estado · …` con los 11 eslabones en orde
 
 `pasos_si / pasos_aplican` es el puntaje del programa. `falta` explica cada eslabón que no está en `sí`
 (separado por ` | `, cada parte empieza por el nombre del eslabón).
+
+### Territorio
+
+El seguimiento cubre **todo el territorio afectado**: los 16 departamentos con damnificados en el RUD (Valle del Cauca,
+Risaralda, Caldas, Antioquia, Quindío, Chocó, Cauca…), no sólo Cali. Cada programa trae `departamento` (uno o varios,
+separados por `; `, o `nacional`) y `municipio` cuando se sabe. Para el mapa por municipio: `rud_municipio` (damnificados)
+y `cenu_municipio` (unidades productivas). El tablero de la Alcaldía, Hacienda y los puntos de calor sólo existen para Cali.
 
 ### Campos que confunden
 

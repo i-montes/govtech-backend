@@ -64,6 +64,7 @@ Todas las rutas de datos son `GET`, exigen token y responden JSON.
 | `/v1/ayudas/agregados` | Ayudas agregadas (k ≥ 5). Filtros: `municipio`, `mes` (`YYYY-MM`). |
 | `/v1/programas`, `/v1/entidades`, `/v1/fuentes` | Catálogos. |
 | `/v1/alertas` | Alertas sobre contratos. Filtros: `estado`, `severidad`, `tipo`. |
+| `/v1/seguimiento/*` | Seguimiento de programas: cadena de 11 eslabones, contratos, cumplimiento por obligación, línea de tiempo y vistas recomendadas. Ver [seguimiento-para-el-front.md](seguimiento-para-el-front.md). |
 
 Sin token, con límite por IP y caché de 5 minutos:
 
@@ -72,7 +73,43 @@ Sin token, con límite por IP y caché de 5 minutos:
 | `/public/indicadores` | `{ ayudas: { beneficiarios, monto }, contratos: { total, valor, pagado, con_alertas }, por_municipio: [...] }` |
 | `/public/alertas` | `{ total, grupos: [{ tipo, severidad, total }] }`: alertas abiertas de contratos, solo conteos. |
 
-Las rutas `/public` no aceptan parámetros: cualquier parámetro de query responde `400 parametro_invalido`.
+`/public/indicadores` y `/public/alertas` no aceptan parámetros. Las demás rutas `/public` aceptan sólo los de su lista; cualquier otro parámetro responde `400 parametro_invalido`, y un valor fuera de formato `400 solicitud_invalida`.
+
+### Portal: búsqueda específica y veeduría (sin token)
+
+Las vistas del portal Verídia (diseño en [docs/superpowers/specs/2026-12-12-diseno-parte-1-vistas-y-endpoints.md](superpowers/specs/2026-12-12-diseno-parte-1-vistas-y-endpoints.md)). Todas son `GET`, sin token, con límite por IP y caché de 5 minutos.
+
+| Ruta | Parámetros | Contenido |
+| --- | --- | --- |
+| `/public/panorama` | `mes`, `demo` | Por ciudad: atendidos, `pct_del_total`, `reportado`, `confirmado`, `auditado`, `elegibles`, `por_atender`, `cobertura`; el `total` y los `meses` disponibles (pestañas). |
+| `/public/panorama/ciudad/{municipio}` | `mes`, `demo` | El `resumen` de la ciudad, su `confirmacion`, `por_comuna`, `por_programa` y `celdas_suprimidas`. `404 no_encontrado` si la ciudad no tiene ayudas. |
+| `/public/territorio` | `demo` | Atendidos por ciudad y `pct` del total. |
+| `/public/impacto` | `ciudad`, `demo` | `resumen` (atendidos frente a elegibles), `confirmacion`, `entregas_incompatibles_evitadas`, `recursos` (`verificado` frente a `reportado`) y `avance_mensual`. |
+| `/public/consulta` | `ciudad`, `comuna`, `mes`, `programa`, `demo` | «Resumen de tu consulta»: `filtros`, `fecha_corte` y el resumen de esa combinación. |
+| `/public/catalogos/ciudades` | `demo` | Municipios con ayudas publicables, con `departamento` y `divipola`. |
+| `/public/catalogos/comunas` | `ciudad` (obligatorio), `demo` | Comunas con ayudas publicables. |
+| `/public/catalogos/programas` | `ciudad`, `demo` | Programas con ayudas publicables y su `foco`. |
+| `/public/catalogos/periodos` | `demo` | Meses (`YYYY-MM`) con ayudas publicables. |
+| `/public/alertas/buscar` | `referencia`, `ciudad`, `comuna`, `programa`, `mes`, `tipo`, `estado`, `pagina`, `por_pagina` (1 a 100, por defecto 20), `demo` | Alertas publicadas: `referencia` (`REC-0248`), `tipo`, `ciudad`, `comuna`, `programa`, `fecha`, `estado_entrega` (`autorizada`, `con_alerta`, `bloqueada`), `titulo`, `detalle_disponible`. Paginado como `/v1`. |
+| `/public/alertas/{referencia}` | `demo` | El recorrido: la alerta, `descripcion_publica`, `proximo_paso` y su `historial`. Descripción e historial sólo si `detalle_disponible = 1`. `404 no_encontrado` si no existe o no está publicada. |
+
+Parámetros comunes:
+
+- `mes` (`YYYY-MM`) es un **corte acumulado**: todo lo entregado hasta ese mes inclusive. En `/public/alertas/buscar` es el mes en que se creó la alerta.
+- `demo=1` lee **sólo** los datos sintéticos de la demo; sin él, sólo los reales. Nunca se mezclan. Cada respuesta lo dice en `origen_datos` (`reales` o `sinteticos`).
+
+Cada cifra que cuenta personas es una celda con k ≥ 5: si tiene menos de 5 beneficiarios distintos llega como `{ "suprimido": true }`, sin cifras. Cómo se calcula cada una:
+
+| Campo | Cálculo |
+| --- | --- |
+| `atendidos` | Beneficiarios distintos con al menos una ayuda, más los `n_beneficiarios` de las ayudas agregadas. |
+| `reportado` | Suma de los montos que reportan las entidades. |
+| `confirmado` | Monto de las ayudas `confirmada` o `verificada`. |
+| `auditado` | Monto de las ayudas `verificada` o con una auditoría `conforme`. |
+| `elegibles` | Beneficiarios con elegibilidad `elegible`. Si la entidad aún no registró ninguna, los beneficiarios registrados; `elegibles_fuente` dice cuál (`elegibilidad` o `registrados`). |
+| `por_atender`, `cobertura` | `elegibles − atendidos` y `atendidos / elegibles` (de 0 a 1). |
+| `confirmacion` | Qué dicen los beneficiarios de lo reportado: `cuadra` (recibió todo), `recibio_menos`, `no_recibio` y `no_cuadra` con su `diferencia` (lo reportado menos lo que dicen haber recibido). Cada grupo es `null` si tiene menos de 5 personas. |
+| `entregas_incompatibles_evitadas` | Verificaciones con la entrega bloqueada más duplicados confirmados (`null` si son menos de 5). |
 
 ### Paginación
 
@@ -107,7 +144,24 @@ Rutas para el equipo que opera el servicio. Todas exigen `Authorization: Bearer 
 
 Las rutas con `:id` de consumidor responden `404 consumidor_no_encontrado` si no existe.
 
-**Scopes.** `publico` (datos de `/v1`), `interno` (rutas internas: `/import`, `/beneficiarios`, `/entregas`, `/semaforo`, `/alertas`, `/reportes`) y `admin`. El scope `admin` está **reservado**: se acepta al emitir un token, pero hoy ninguna ruta lo exige; la administración usa `ADMIN_TOKEN`.
+**Scopes.** `publico` (datos de `/v1`), `interno` (rutas internas: `/import`, `/beneficiarios`, `/entregas`, `/semaforo`, `/alertas`, `/reportes`, `/seguimiento` y las de registro del portal, abajo) y `admin`. El scope `admin` está **reservado**: se acepta al emitir un token, pero hoy ninguna ruta lo exige; la administración usa `ADMIN_TOKEN`.
+
+## Registro del portal (scope `interno`)
+
+La vista de administración del portal: lo que registran los funcionarios. Exigen un token con scope `interno` (`403 scope_insuficiente` si no lo tiene). Ninguna recibe ni devuelve documento, nombre o teléfono: el beneficiario va siempre por su `id_protegido` (el que devuelve `POST /beneficiarios`). Si el beneficiario, el programa o la ayuda no existen: `400 referencia_invalida`, sin repetir el valor.
+
+| Ruta | Qué hace |
+| --- | --- |
+| `POST /negocios` | Registra el negocio de un beneficiario: `{ id_protegido, municipio, comuna?, sector?, es_informal?, tipo_puesto?, nivel_afectacion?, estado? }`. `201 { id }`. |
+| `POST /elegibilidad` | `{ id_protegido, programa_id, estado: elegible \| no_elegible \| pendiente, motivo?, fecha_evaluacion? }`. Una por beneficiario y programa: `201` la primera vez, `200` al actualizar. |
+| `GET /elegibilidad` | Evaluaciones; filtros `programa`, `estado`, `municipio`; paginado (`por_pagina` hasta 200). |
+| `POST /verificaciones` | Cruce antes de entregar: `{ id_protegido, programa_id, resultado: compatible \| incompatible \| duplicado \| sin_info, motivo?, bloqueo_validado? }`. El resultado lo decide la entidad. La respuesta trae el contexto que ya existe: `otros_programas` del beneficiario (con en qué coinciden con éste) y `condicion_otros_apoyos` del programa. |
+| `POST /auditorias` | `{ ayuda_id, monto_auditado, resultado: conforme \| con_diferencias \| no_conforme, auditor?, fecha_auditoria? }`. `201 { id }`. |
+| `POST /consentimientos` | `{ id_protegido, autorizado, finalidad, version_politica }` (Ley 1581 de 2012). Cada cambio es una fila nueva. |
+| `PATCH /alertas/{id}` | Revisa una alerta: `estado`, `titulo`, `descripcion_publica`, `estado_entrega`, `proximo_paso`, `detalle_disponible`, `municipio`, `comuna`, `programa_id`. `publicar: true` le asigna la referencia `REC-` + id y la publica en `/public/alertas/buscar`; `publicar: false` la retira. `404 no_encontrado` si no existe. |
+| `POST /alertas/{id}/historial` | Agrega un evento al recorrido: `{ titulo, descripcion_publica?, fecha_evento }`. |
+
+Los campos públicos de una alerta (`titulo`, `descripcion_publica`, `proximo_paso` y el historial) los lee cualquiera: no deben llevar nombres, documentos ni teléfonos.
 
 ## Límites
 
@@ -121,7 +175,7 @@ Hay tres capas. Cada una responde `429` con su propio código y el header `Retry
 
 Las direcciones IPv6 se agrupan por su prefijo /64: todas las de una misma red /64 comparten el límite por IP.
 
-La cuota diaria se reinicia a las **00:00 UTC**. El límite por IP se aplica a todo `/v1`, a `/public` y a `/v1/registro/verificar`. No se aplica a `POST /v1/registro`, que tiene el suyo (5 por minuto e IP, `limite_registro`), ni a `/v1/openapi.json`.
+La cuota diaria se reinicia a las **00:00 UTC**. El límite por IP se aplica a todo `/v1`, a `/public`, a las rutas internas y a `/v1/registro/verificar`. No se aplica a `POST /v1/registro`, que tiene el suyo (5 por minuto e IP, `limite_registro`), ni a `/v1/openapi.json`.
 
 Las respuestas con token incluyen la cuota del día:
 
@@ -175,7 +229,8 @@ Todos los errores tienen la forma:
 ## Política de datos
 
 - **Ayudas solo agregadas, con k ≥ 5.** Las ayudas se publican por celdas (municipio, programa, entidad, estado y mes). Una celda con menos de 5 beneficiarios no se publica: k ≥ 5 personas distintas por celda. Las ayudas individuales cuentan solo por `id_protegido` distinto (una individual sin él no cuenta como persona) y las agregadas cuentan su número declarado de beneficiarios. `con_alertas` cuenta los contratos con al menos una alerta publicable (sin ayuda asociada) que no esté resuelta ni descartada. Los totales de `/public/indicadores` se calculan solo con celdas publicadas, así que **excluyen las celdas suprimidas** y pueden ser menores que el total real.
-- **Sin datos personales de beneficiarios.** Ninguna ruta devuelve nombres, teléfonos, documentos ni identificadores de beneficiarios, ni ayudas individuales. Las alertas sobre ayudas no se publican; `/v1/alertas` solo trae alertas sobre contratos.
+- **Sin datos personales de beneficiarios.** Ninguna ruta pública devuelve nombres, teléfonos, documentos ni identificadores de beneficiarios, ni ayudas individuales. `/v1/alertas` solo trae alertas sobre contratos. Una alerta sobre una ayuda sale por `/public/alertas/*` sólo si la entidad la publica (`PATCH /alertas/{id}` con `publicar: true`), y sólo con sus campos públicos: nunca el detalle interno, la ayuda ni la persona.
+- **Datos sintéticos aparte.** Las personas, negocios y ayudas de la demo están marcados como sintéticos: las vistas públicas no los cuentan, y las rutas del portal sólo los devuelven con `demo=1`, marcados `origen_datos: "sinteticos"`.
 - **Datos de contratistas.** `contratista` y `documento_contratista` son datos públicos de SECOP sobre quien contrata con el Estado, no datos de beneficiarios, y se publican tal como aparecen allí.
 - Los documentos de los contratos son los publicados en SECOP; se sirven como adjuntos.
 
@@ -208,4 +263,21 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 # Indicadores públicos, sin token
 curl https://veridia.example/public/indicadores
+
+# Portal: panorama hasta octubre y el panel de Pereira con la confirmación (datos de la demo)
+curl 'https://veridia.example/public/panorama?mes=2026-10&demo=1'
+curl 'https://veridia.example/public/panorama/ciudad/Pereira?demo=1'
+
+# Consulta específica: Cali, comuna 15, arriendo UNGRD
+curl 'https://veridia.example/public/consulta?ciudad=Cali&comuna=15&programa=ps_ungrd_arriendo'
+
+# Una alerta publicada y su recorrido
+curl https://veridia.example/public/alertas/REC-0248
+
+# Funcionario: publicar una alerta (scope interno)
+curl -X PATCH -H "Authorization: Bearer $TOKEN_INTERNO" -H 'Content-Type: application/json' \
+  -d '{"publicar":true,"titulo":"Pago no recibido","estado_entrega":"con_alerta"}' \
+  https://veridia.example/alertas/248
 ```
+
+La especificación completa (parámetros, respuestas y errores de cada ruta) está en `GET /v1/openapi.json` y se navega en `/docs`.

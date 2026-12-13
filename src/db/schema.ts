@@ -65,7 +65,10 @@ export const programas = sqliteTable('programas', {
   fechaInicio: text('fecha_inicio'),
   fechaFin: text('fecha_fin'),
   fuenteId: text('fuente_id').references(() => fuentes.id),
-  urlReferencia: text('url_referencia')
+  urlReferencia: text('url_referencia'),
+  // Diseño parte 1: texto para el portal y estado (activo, cerrado, suspendido)
+  descripcion: text('descripcion'),
+  estado: text('estado')
 })
 
 // ------------------------------------------------------------ personas (sin PII en claro)
@@ -78,6 +81,8 @@ export const beneficiarios = sqliteTable(
     municipio: text('municipio').notNull(),
     comuna: text('comuna'),
     telefonoHash: text('telefono_hash'),
+    // persona o negocio (Diseño parte 1)
+    tipoBeneficiario: text('tipo_beneficiario'),
     creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`),
     // 1 = dato sintético del piloto (pipeline p12): nunca sale por las vistas públicas
     sintetico: integer('sintetico').notNull().default(0)
@@ -99,7 +104,9 @@ export const unidadesProductivas = sqliteTable('unidades_productivas', {
   tipoPuesto: text('tipo_puesto'),
   nivelAfectacion: text('nivel_afectacion'),
   fuenteId: text('fuente_id').references(() => fuentes.id),
-  sintetico: integer('sintetico').notNull().default(0)
+  sintetico: integer('sintetico').notNull().default(0),
+  // activo, cerrado, reubicado (Diseño parte 1)
+  estado: text('estado')
 })
 
 export const posiblesDuplicados = sqliteTable(
@@ -151,7 +158,10 @@ export const ayudas = sqliteTable(
     nBeneficiarios: integer('n_beneficiarios'),
     // operador que entrega la plata (MOVII, SUPERGIROS…): es el canal, no el programa
     canal: text('canal'),
-    sintetico: integer('sintetico').notNull().default(0)
+    sintetico: integer('sintetico').notNull().default(0),
+    // Diseño parte 1: el negocio que recibe el apoyo y la referencia del reporte de la entidad
+    negocioId: text('negocio_id'),
+    referenciaOrigen: text('referencia_origen')
   },
   (t) => [
     check(
@@ -304,7 +314,19 @@ export const alertas = sqliteTable(
     severidad: text('severidad').notNull().default('media'),
     estado: text('estado').notNull().default('abierta'),
     detalle: text('detalle'),
-    creada: text('creada').default(sql`CURRENT_TIMESTAMP`)
+    creada: text('creada').default(sql`CURRENT_TIMESTAMP`),
+    // Diseño parte 1: lo que se publica de la alerta. Sólo sale por /public si tiene referencia_publica.
+    referenciaPublica: text('referencia_publica'),
+    municipio: text('municipio'),
+    comuna: text('comuna'),
+    programaId: text('programa_id'),
+    titulo: text('titulo'),
+    descripcionPublica: text('descripcion_publica'),
+    // autorizada, con_alerta, bloqueada
+    estadoEntrega: text('estado_entrega'),
+    proximoPaso: text('proximo_paso'),
+    detalleDisponible: integer('detalle_disponible').notNull().default(0),
+    actualizada: text('actualizada')
   },
   (t) => [
     check('alertas_severidad_check', sql`${t.severidad} IN ('baja','media','alta')`),
@@ -314,8 +336,118 @@ export const alertas = sqliteTable(
     ),
     check('alertas_referencia_check', sql`${t.ayudaId} IS NOT NULL OR ${t.contratoId} IS NOT NULL`),
     index('ix_alerta_contrato').on(t.contratoId),
-    index('ix_alerta_ayuda').on(t.ayudaId)
+    index('ix_alerta_ayuda').on(t.ayudaId),
+    uniqueIndex('ux_alerta_referencia').on(t.referenciaPublica)
   ]
+)
+
+// ------------------------------------------------------------ Diseño parte 1 (portal y administración)
+
+/** Catálogo de comunas por municipio: hasta ahora la comuna sólo era texto en cada fila. */
+export const comunas = sqliteTable(
+  'comunas',
+  {
+    municipio: text('municipio').notNull(),
+    comuna: text('comuna').notNull(),
+    nombre: text('nombre')
+  },
+  (t) => [primaryKey({ columns: [t.municipio, t.comuna] })]
+)
+
+/** Si un beneficiario es elegible para un programa (lo registra la entidad). */
+export const elegibilidad = sqliteTable(
+  'elegibilidad',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    idProtegido: text('id_protegido')
+      .notNull()
+      .references(() => beneficiarios.idProtegido),
+    programaId: text('programa_id')
+      .notNull()
+      .references(() => programas.id),
+    estado: text('estado').notNull(),
+    motivo: text('motivo'),
+    fechaEvaluacion: text('fecha_evaluacion').notNull()
+  },
+  (t) => [
+    check('elegibilidad_estado_check', sql`${t.estado} IN ('elegible','no_elegible','pendiente')`),
+    uniqueIndex('ux_elegibilidad').on(t.idProtegido, t.programaId)
+  ]
+)
+
+/** Auditoría de una ayuda: monto auditado y resultado. «Auditado» en el portal = resultado conforme. */
+export const auditorias = sqliteTable(
+  'auditorias',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    ayudaId: text('ayuda_id')
+      .notNull()
+      .references(() => ayudas.id),
+    montoAuditado: real('monto_auditado'),
+    resultado: text('resultado').notNull(),
+    auditor: text('auditor'),
+    fechaAuditoria: text('fecha_auditoria').notNull()
+  },
+  (t) => [
+    check('auditorias_resultado_check', sql`${t.resultado} IN ('conforme','con_diferencias','no_conforme')`),
+    index('ix_auditoria_ayuda').on(t.ayudaId)
+  ]
+)
+
+/** Cruce antes de entregar: compatibilidad con otros programas y duplicados. `bloqueo_validado = 1`: la entrega se frenó. */
+export const verificacionesBeneficiario = sqliteTable(
+  'verificaciones_beneficiario',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    idProtegido: text('id_protegido')
+      .notNull()
+      .references(() => beneficiarios.idProtegido),
+    programaId: text('programa_id')
+      .notNull()
+      .references(() => programas.id),
+    resultado: text('resultado').notNull(),
+    motivo: text('motivo'),
+    bloqueoValidado: integer('bloqueo_validado').notNull().default(0),
+    fecha: text('fecha').notNull()
+  },
+  (t) => [
+    check(
+      'verificaciones_beneficiario_resultado_check',
+      sql`${t.resultado} IN ('compatible','incompatible','duplicado','sin_info')`
+    ),
+    index('ix_verif_benef').on(t.idProtegido)
+  ]
+)
+
+/** Recorrido público de una alerta: cada evento con su texto para la ciudadanía. */
+export const alertasHistorial = sqliteTable(
+  'alertas_historial',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    alertaId: integer('alerta_id')
+      .notNull()
+      .references(() => alertas.id),
+    titulo: text('titulo').notNull(),
+    descripcionPublica: text('descripcion_publica'),
+    fechaEvento: text('fecha_evento').notNull()
+  },
+  (t) => [index('ix_historial_alerta').on(t.alertaId)]
+)
+
+/** Consentimiento de tratamiento de datos (Ley 1581 de 2012). */
+export const consentimientos = sqliteTable(
+  'consentimientos',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    idProtegido: text('id_protegido')
+      .notNull()
+      .references(() => beneficiarios.idProtegido),
+    autorizado: integer('autorizado').notNull(),
+    finalidad: text('finalidad').notNull(),
+    versionPolitica: text('version_politica').notNull(),
+    fecha: text('fecha').notNull()
+  },
+  (t) => [index('ix_consentimiento_benef').on(t.idProtegido)]
 )
 
 // ------------------------------------------------------------ publicación
@@ -415,6 +547,9 @@ export const programaSeguimiento = sqliteTable(
     foco: text('foco'),
     focoRegla: text('foco_regla'),
     enCali: integer('en_cali'),
+    // territorio afectado: departamento(s) separados por «; » o «nacional», y municipio(s) si se saben
+    departamento: text('departamento'),
+    municipio: text('municipio'),
     unidadBeneficiaria: text('unidad_beneficiaria'),
     operador: text('operador'),
     giradoNacion: real('girado_nacion'),
@@ -529,7 +664,9 @@ export const actosAsignacion = sqliteTable(
     pasaje: text('pasaje'),
     tipo: text('tipo'),
     probabilidad: real('probabilidad'),
-    metodo: text('metodo')
+    metodo: text('metodo'),
+    // fecha del acto (de su número o del pasaje), para la línea de tiempo
+    fechaActo: text('fecha_acto')
   },
   (t) => [primaryKey({ columns: [t.programaId, t.n] }), index('ix_actos_tipo').on(t.tipo)]
 )

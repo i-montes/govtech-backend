@@ -4,6 +4,13 @@ import type { AppEnv } from './types.ts'
 import { errorHandler } from './lib/errors.ts'
 import { excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
+import {
+  auditoriasRouter,
+  consentimientosRouter,
+  elegibilidadRouter,
+  negociosRouter,
+  verificacionesRouter
+} from './routes/administracion.ts'
 import { alertasRouter } from './routes/alertas.ts'
 import { beneficiariosRouter } from './routes/beneficiarios.ts'
 import { cuenta } from './routes/cuenta.ts'
@@ -39,7 +46,8 @@ app.use('/public/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
 // `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
-for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook', '/seguimiento']) {
+for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook', '/seguimiento',
+  '/negocios', '/elegibilidad', '/verificaciones', '/auditorias', '/consentimientos']) {
   app.use(`${ruta}/*`, rateLimitIp)
 }
 
@@ -57,6 +65,11 @@ app.route('/alertas', alertasRouter)
 app.route('/reportes', reportesRouter)
 app.route('/webhook/whatsapp', whatsappRouter)
 app.route('/seguimiento', seguimientoRouter)
+app.route('/negocios', negociosRouter)
+app.route('/elegibilidad', elegibilidadRouter)
+app.route('/verificaciones', verificacionesRouter)
+app.route('/auditorias', auditoriasRouter)
+app.route('/consentimientos', consentimientosRouter)
 
 app.notFound((c) =>
   c.json({ error: { codigo: 'no_encontrado', mensaje: 'Recurso no encontrado.' } }, 404)

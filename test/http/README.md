@@ -107,3 +107,12 @@ documentación (RFC 5737), y su presupuesto es independiente del resto:
 `scripts/test-http.ts` falla si un archivo nuevo tiene un paso sin `cf-connecting-ip`, mezcla IPs
 o repite la IP de otro archivo. Un archivo nuevo toma la siguiente (`203.0.113.10`, …) y debe
 quedarse por debajo de 100 peticiones por sí solo.
+
+`portal.jsonl` (IP 203.0.113.12) prueba las rutas del portal (Diseño parte 1): `/public/panorama`, el panel de una
+ciudad (Cali visible; Yumbo, con 1 persona, llega `suprimido: true` y sin cifras), `/public/territorio`, `/public/impacto`
+(con `demo=1` el seed no tiene sintéticos: suprimido), los catálogos y `/public/consulta`, con sus 400 por formato o por
+parámetro no admitido. Con un token `interno` registra un negocio, elegibilidad (201 y luego 200 al actualizar), una
+verificación (que devuelve los otros programas del beneficiario), una auditoría y un consentimiento; con uno `publico`, 403.
+Publica la alerta 2 (de una ayuda) con `PATCH /alertas/2`: sale por `/public/alertas/buscar?referencia=REC-0002` sin su
+detalle interno ni la ayuda, y su recorrido por `/public/alertas/REC-0002` después de agregar un evento y marcar
+`detalle_disponible`. Corre después de `import.jsonl` y `beneficiarios.jsonl`, así que no compara conteos exactos.
