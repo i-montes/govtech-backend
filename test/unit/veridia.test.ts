@@ -50,7 +50,10 @@ const reporte: Reporte = {
   monto: 439_110_000,
   fecha: '2026-10-07',
   fuente: 'Informes de operadores en SECOP II',
-  fuente_url: 'https://community.secop.gov.co/'
+  fuente_url: 'https://community.secop.gov.co/',
+  origen: 'agregado',
+  sintetico: false,
+  ancla: 'inf_CO1.PCCNTR.1'
 }
 
 const cifra = (c: Partial<Cifra> = {}): Cifra => ({
@@ -195,7 +198,9 @@ describe('correrVeridia', () => {
     const contrato = await detalleContrato(db, 'CO1.PCCNTR.1')
     expect(contrato?.alertas_abiertas).toBe(1)
     expect(contrato?.contratista).toBe('OPERADOR SAS')
-    expect((await cifrasOficiales(db, 'Manizales')).oficiales).toHaveLength(1)
+    const manizalesCifras = await cifrasOficiales(db, 'Manizales', false)
+    expect(manizalesCifras.oficiales).toHaveLength(1)
+    expect(manizalesCifras.reportadas).toEqual([expect.objectContaining({ origen: 'agregado', unidad: 'beneficiarios', beneficiarios: 1230 })])
 
     // segunda corrida el mismo día: no llama al modelo
     const otra = clienteSimulado({ cifras: [] })
@@ -208,6 +213,45 @@ describe('correrVeridia', () => {
       ahoraMs, ciudades: [manizales], forzar: true
     })
     expect(r3).toMatchObject({ nuevas: 0, actualizadas: 1 })
+  })
+
+  it('regla fija: sin agregado, la cifra nuestra sale de los registros individuales; lo sintético sólo alerta en la demo', async () => {
+    const sqlite = nuevaBase()
+    const armenia = CIUDADES_VERIDIA.find((c) => c.municipio === 'Armenia')!
+    const URL_AR = 'https://armenia.gov.co/noticias/balance-ayudas'
+    sqlite.exec(`INSERT INTO entidades (id, nombre, tipo) VALUES ('ent', 'Alcaldía', 'alcaldia');
+      INSERT INTO programas (id, nombre, entidad_id) VALUES ('ps_armenia_alianza', 'Alianza por la Reactivación Empresarial de Armenia', 'ent');`)
+    const ins = sqlite.prepare(`INSERT INTO beneficiarios (id_protegido, municipio, sintetico) VALUES (?, 'Armenia', 1)`)
+    const ay = sqlite.prepare(`INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, fecha, fuente, estado, municipio, comuna, divipola, sintetico)
+      VALUES (?, ?, 'ent', 'ps_armenia_alianza', 1000000, '2026-10-01', 'api', 'reportada', 'Armenia', '7', '63001', 1)`)
+    for (let i = 1; i <= 6; i++) (ins.run(`b${i}`), ay.run(`s${i}`, `b${i}`))
+    const db = d1(sqlite)
+    const cifraAr = cifra({
+      programa: 'Alianza por la Reactivación Empresarial', programa_id: 'ps_armenia_alianza',
+      corresponde_a: ['ind_demo_ps_armenia_alianza'], valor: 40, fecha_dato: '2026-09-30', fuente_url: URL_AR
+    })
+    const cliente: ClienteClaude = {
+      crear: async () => ({
+        stop_reason: 'tool_use',
+        content: [
+          { type: 'web_fetch_tool_result', tool_use_id: 'f1', content: { type: 'web_fetch_result', url: URL_AR } },
+          { type: 'tool_use', id: 't1', name: 'reportar_cifras', input: { cifras: [cifraAr] } }
+        ]
+      }) as never
+    }
+    const r = await correrVeridia(db, cliente, { ciudades: [armenia] })
+    expect(r).toMatchObject({ cifras: 1, nuevas: 1 })
+    const demo = await buscarAlertas(db, { demo: true, ciudad: 'Armenia', pagina: 1, porPagina: 10 })
+    expect(demo.total).toBe(1)
+    // sin la comuna de una persona: la alerta es del agregado de registros individuales
+    expect(demo.datos[0]).toMatchObject({ alertado_por: 'veridia', comuna: null, tipo: 'discrepancia_beneficiarios' })
+    expect((await buscarAlertas(db, { demo: false, ciudad: 'Armenia', pagina: 1, porPagina: 10 })).total).toBe(0)
+
+    const demoCifras = await cifrasOficiales(db, 'Armenia', true)
+    expect(demoCifras.reportadas).toEqual([
+      expect.objectContaining({ origen: 'registros_individuales', unidad: 'personas', beneficiarios: 6, monto: 6000000 })
+    ])
+    expect((await cifrasOficiales(db, 'Armenia', false)).reportadas).toEqual([])
   })
 
   it('un error del cliente queda en el resultado y no rompe la corrida', async () => {

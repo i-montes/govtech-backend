@@ -790,11 +790,16 @@ export async function detalleContrato(db: D1Database, id: string) {
   return { ...filaContrato(c), alertas }
 }
 
-/** Lo que Verídia encontró en fuentes oficiales, junto a lo que reportamos de la misma ciudad. */
-export async function cifrasOficiales(db: D1Database, ciudad?: string) {
+/**
+ * Lo que Verídia encontró en fuentes oficiales, junto a nuestra cifra de la misma ciudad. Regla fija para la nuestra:
+ * el agregado que reportó la entidad u operador y, si un programa no tiene, la suma de los registros individuales
+ * (personas distintas, k ≥ 5). Sin `demo` sólo lo real; con `demo=1` sólo los registros sintéticos.
+ */
+export async function cifrasOficiales(db: D1Database, ciudad: string | undefined, demo: boolean) {
   const w = ciudad ? 'WHERE upper(o.municipio) = upper(?)' : ''
   const args: Args = ciudad ? [ciudad] : []
-  const [oficiales, reportadas] = await Promise.all([
+  const enCiudad = ciudad ? 'AND upper(a.municipio) = upper(?)' : ''
+  const [oficiales, agregadas, individuales] = await Promise.all([
     todas(
       db,
       `SELECT o.municipio, o.divipola, o.programa_id, o.programa_nombre AS programa, o.indicador, o.valor, o.fecha_dato,
@@ -802,23 +807,52 @@ export async function cifrasOficiales(db: D1Database, ciudad?: string) {
        ORDER BY o.municipio, o.programa_nombre, o.indicador`,
       args
     ),
+    demo
+      ? Promise.resolve([] as Fila[])
+      : todas(
+          db,
+          `SELECT a.municipio, a.divipola, a.programa_id, COALESCE(p.nombre, c.objeto) AS descripcion, a.n_beneficiarios AS beneficiarios,
+             a.monto, a.fecha, f.nombre AS fuente, f.url AS fuente_url
+           FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id LEFT JOIN fuentes f ON f.id = a.fuente_id
+           LEFT JOIN contratos c ON c.id_contrato = substr(a.id, 5) AND a.id LIKE 'inf\\_%' ESCAPE '\\'
+           WHERE a.sintetico = 0 AND a.es_agregada = 1 ${enCiudad}
+           ORDER BY a.municipio, a.id`,
+          args
+        ),
     todas(
       db,
-      `SELECT a.municipio, a.divipola, a.programa_id, COALESCE(p.nombre, c.objeto) AS descripcion, a.n_beneficiarios AS beneficiarios,
-         a.monto, a.fecha, f.nombre AS fuente, f.url AS fuente_url
-       FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id LEFT JOIN fuentes f ON f.id = a.fuente_id
-       LEFT JOIN contratos c ON c.id_contrato = substr(a.id, 5) AND a.id LIKE 'inf\\_%' ESCAPE '\\'
-       WHERE a.sintetico = 0 AND a.es_agregada = 1 ${ciudad ? 'AND upper(a.municipio) = upper(?)' : ''}
-       ORDER BY a.municipio, a.id`,
-      args
+      `SELECT a.municipio, a.divipola, a.programa_id, p.nombre AS descripcion, COUNT(DISTINCT a.id_protegido) AS beneficiarios,
+         SUM(a.monto) AS monto, MAX(a.fecha) AS fecha
+       FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
+       WHERE a.sintetico = ? AND a.es_agregada = 0 AND a.id_protegido IS NOT NULL ${enCiudad}
+         AND NOT EXISTS (SELECT 1 FROM ayudas g WHERE g.sintetico = a.sintetico AND g.es_agregada = 1
+           AND g.municipio = a.municipio AND g.programa_id IS a.programa_id)
+       GROUP BY a.municipio, a.divipola, a.programa_id HAVING COUNT(DISTINCT a.id_protegido) >= ${K}
+       ORDER BY a.municipio, beneficiarios DESC`,
+      [demo ? 1 : 0, ...args]
     )
   ])
   return {
+    origen_datos: demo ? 'sinteticos' : 'reales',
     ciudad: ciudad ?? null,
     oficiales: oficiales.map((o) => ({ ...o, valor: num(o.valor) })),
-    reportadas: reportadas.map((r) => ({ ...r, beneficiarios: num(r.beneficiarios), monto: num(r.monto) }))
+    reportadas: [
+      ...agregadas.map((r) => ({ ...r, origen: 'agregado', unidad: unidadAgregado(r.fuente), beneficiarios: num(r.beneficiarios), monto: num(r.monto) })),
+      ...individuales.map((r) => ({
+        ...r,
+        origen: 'registros_individuales',
+        unidad: 'personas',
+        fuente: demo ? 'Registros individuales de Verídia (sintéticos, demo)' : 'Registros individuales de Verídia',
+        fuente_url: null,
+        beneficiarios: num(r.beneficiarios),
+        monto: num(r.monto)
+      }))
+    ]
   }
 }
+
+/** El tablero de Cali cuenta registros de pago (un hogar recibe varios giros); los informes, beneficiarios. */
+const unidadAgregado = (fuente: Valor) => (/tablero/i.test(String(fuente ?? '')) ? 'registros_de_pago' : 'beneficiarios')
 
 // ------------------------------------------------------------ 07 · ruta del dinero
 

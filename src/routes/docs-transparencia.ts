@@ -283,9 +283,10 @@ export function registrarDocsTransparencia(registro: Registro) {
   ruta(
     '/public/transparencia/cifras-oficiales',
     'Cifras oficiales de Verídia',
-    'Lo que el agente Verídia encontró en sitios oficiales (cifra, fecha de corte, fuente, URL y cita textual) junto a lo que reportamos (ayudas agregadas reales) de la misma ciudad.',
-    { ciudad: q.ciudad },
+    'Lo que el agente Verídia encontró en sitios oficiales (cifra, fecha de corte, fuente, URL y cita textual) junto a nuestra cifra de la misma ciudad. Regla fija para la nuestra: el agregado que reportó la entidad u operador (`origen: agregado`) y, si un programa no tiene, la suma de los registros individuales (`origen: registros_individuales`, personas distintas, k ≥ 5). Sin `demo` sólo lo real; con `demo=1` sólo los registros sintéticos.',
+    { ciudad: q.ciudad, demo: q.demo },
     z.object({
+      origen_datos: z.enum(['reales', 'sinteticos']),
       ciudad: z.string().nullable(),
       oficiales: z.array(z.object({
         municipio: z.string(), divipola: z.string().nullable(), programa_id: z.string().nullable(), programa: z.string(),
@@ -294,7 +295,8 @@ export function registrarDocsTransparencia(registro: Registro) {
       })),
       reportadas: z.array(z.object({
         municipio: z.string().nullable(), divipola: z.string().nullable(), programa_id: z.string().nullable(),
-        descripcion: z.string().nullable(), beneficiarios: z.number().nullable(), monto: z.number().nullable(),
+        descripcion: z.string().nullable(), origen: z.enum(['agregado', 'registros_individuales']),
+        unidad: z.enum(['beneficiarios', 'registros_de_pago', 'personas']), beneficiarios: z.number().nullable(), monto: z.number().nullable(),
         fecha: z.string().nullable(), fuente: z.string().nullable(), fuente_url: z.string().nullable()
       }))
     })

@@ -152,10 +152,13 @@ transparencia.get(
 
 transparencia.get(
   '/cifras-oficiales',
-  soloParametros('ciudad'),
-  consulta({ ciudad: LUGAR.optional() }),
+  soloParametros('ciudad', 'demo'),
+  consulta({ ciudad: LUGAR.optional(), demo: DEMO }),
   kvCache(300),
-  async (c) => c.json(await cifrasOficiales(c.env.DB, c.req.valid('query').ciudad))
+  async (c) => {
+    const q = c.req.valid('query')
+    return c.json(await cifrasOficiales(c.env.DB, q.ciudad, q.demo === '1'))
+  }
 )
 
 transparencia.get(

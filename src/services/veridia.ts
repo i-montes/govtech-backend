@@ -39,6 +39,12 @@ export type Reporte = {
   fecha: string | null
   fuente: string
   fuente_url: string | null
+  /** De dónde sale: lo que reportó la entidad u operador, o la suma de nuestros registros individuales. */
+  origen: 'agregado' | 'registros_individuales'
+  /** Lo real y lo sintético nunca se comparan juntos: cada alerta queda del lado (real o demo) de su ayuda. */
+  sintetico: boolean
+  /** Ayuda a la que se ancla la alerta (la agregada misma, o una de los registros individuales del grupo). */
+  ancla: string
 }
 
 export type ProgramaLocal = { id: string; nombre: string }
@@ -115,6 +121,7 @@ function preguntaCiudad(ciudad: Ciudad, programas: ProgramaLocal[], reportes: Re
       programas_conocidos: programas,
       nuestros_reportes: reportes.map((r) => ({
         id: r.id,
+        origen: r.origen,
         descripcion: r.descripcion,
         unidad_de_beneficiarios: r.unidad,
         beneficiarios: r.beneficiarios,
@@ -205,6 +212,8 @@ export type Contraste = {
   fuenteReportado: string
   /** `igual`: miden lo mismo. `partes`: nuestros reportes son partes de la cifra oficial y la superan. */
   regla: 'igual' | 'partes'
+  individual: boolean
+  sintetico: boolean
 }
 
 /**
@@ -217,9 +226,9 @@ export function contrastar(cifras: Cifra[], reportes: Reporte[]): Contraste[] {
   const out: Contraste[] = []
   const valorDe = (c: Cifra, r: Reporte) => (c.indicador === 'beneficiarios' ? r.beneficiarios : r.monto)
   for (const cifra of cifras) {
-    for (const regla of ['igual', 'partes'] as const) {
+    for (const [regla, sintetico] of [['igual', false], ['partes', false], ['igual', true], ['partes', true]] as const) {
       const ids = regla === 'igual' ? cifra.corresponde_a : cifra.partes
-      const propios = ids.map((id) => porId.get(id)).filter((r): r is Reporte => !!r)
+      const propios = ids.map((id) => porId.get(id)).filter((r): r is Reporte => !!r && r.sintetico === sintetico)
       const valores = propios.map((r) => valorDe(cifra, r))
       if (propios.length === 0 || valores.some((v) => v === null)) continue
       if (propios.some((r) => r.fuente_url && hostDe(r.fuente_url) === hostDe(cifra.fuente_url))) continue
@@ -239,13 +248,15 @@ export function contrastar(cifras: Cifra[], reportes: Reporte[]): Contraste[] {
       }
       out.push({
         cifra,
-        ayudaId: propios[0]!.id,
+        ayudaId: propios[0]!.ancla,
         reportado,
         fechaReportado,
         diferencia,
         severidad: diferencia > UMBRAL_ALTA ? 'alta' : 'media',
         fuenteReportado: [...new Set(propios.map((r) => r.fuente))].join(' y '),
-        regla
+        regla,
+        individual: propios.every((r) => r.origen === 'registros_individuales'),
+        sintetico
       })
     }
   }
@@ -339,7 +350,7 @@ const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 
 /** Programas locales de la ciudad y nuestras cifras agregadas reales, que es lo que se contrasta. */
 export async function datosCiudad(db: D1Database, ciudad: Ciudad): Promise<{ programas: ProgramaLocal[]; reportes: Reporte[] }> {
-  const [programas, reportes] = await Promise.all([
+  const [programas, reportes, individualesFilas] = await Promise.all([
     db
       .prepare(
         // Las líneas de SECOP I (`linea_S1…`) son solicitudes sueltas que a veces nombran a personas naturales:
@@ -361,11 +372,10 @@ export async function datosCiudad(db: D1Database, ciudad: Ciudad): Promise<{ pro
          ORDER BY a.id`
       )
       .bind(ciudad.divipola, ciudad.municipio)
-      .all<Fila>()
+      .all<Fila>(),
+    db.prepare(SQL_INDIVIDUALES).bind(ciudad.divipola, ciudad.municipio).all<Fila>()
   ])
-  return {
-    programas: (programas.results ?? []).map((p) => ({ id: String(p.id), nombre: String(p.nombre) })),
-    reportes: (reportes.results ?? []).map((r) => ({
+  const agregados: Reporte[] = (reportes.results ?? []).map((r) => ({
       id: String(r.id),
       descripcion: [r.programa ?? r.objeto ?? 'Ayuda agregada', r.estado_fuente ? `(${r.estado_fuente})` : '']
         .join(' ')
@@ -379,16 +389,56 @@ export async function datosCiudad(db: D1Database, ciudad: Ciudad): Promise<{ pro
       monto: n(r.monto),
       fecha: r.fecha === null ? null : String(r.fecha).slice(0, 10),
       fuente: String(r.fuente ?? 'fuente sin nombre'),
-      fuente_url: r.fuente_url === null ? null : String(r.fuente_url)
-    }))
+      fuente_url: r.fuente_url === null ? null : String(r.fuente_url),
+      origen: 'agregado' as const,
+      sintetico: false,
+      ancla: String(r.id)
+  }))
+  // Regla fija: si de un programa no hay agregado reportado, la cifra nuestra es la suma de los registros
+  // individuales (personas distintas, plata, última fecha), cada modo por su lado.
+  const conAgregado = new Set(agregados.map((r) => r.programa_id ?? ''))
+  const individuales: Reporte[] = (individualesFilas.results ?? [])
+    .filter((r) => Number(r.sintetico) === 1 || !conAgregado.has(String(r.programa_id ?? '')))
+    .map((r) => {
+      const sintetico = Number(r.sintetico) === 1
+      const prog = r.programa_id === null ? 'sin_programa' : String(r.programa_id)
+      return {
+        id: `ind_${sintetico ? 'demo' : 'real'}_${prog}`,
+        descripcion: `${r.programa ?? 'Ayudas sin programa'}: suma de registros individuales${sintetico ? ' (sintéticos de la demo)' : ''}`.slice(0, 400),
+        unidad: 'beneficiarios (personas distintas, de registros individuales)',
+        programa_id: r.programa_id === null ? null : String(r.programa_id),
+        beneficiarios: n(r.personas),
+        monto: n(r.monto),
+        fecha: r.fecha === null ? null : String(r.fecha).slice(0, 10),
+        fuente: sintetico ? 'Registros individuales de Verídia (sintéticos, demo)' : 'Registros individuales de Verídia',
+        fuente_url: null,
+        origen: 'registros_individuales' as const,
+        sintetico,
+        ancla: String(r.ancla)
+      }
+    })
+  return {
+    programas: (programas.results ?? []).map((p) => ({ id: String(p.id), nombre: String(p.nombre) })),
+    reportes: [...agregados, ...individuales]
   }
 }
+
+/**
+ * Registros individuales por programa y modo (real o sintético), con k ≥ 5 personas distintas. Comparte la
+ * definición de «atendidos» del portal: beneficiarios distintos con al menos una ayuda.
+ */
+export const SQL_INDIVIDUALES = `SELECT a.programa_id, p.nombre AS programa, a.sintetico,
+    COUNT(DISTINCT a.id_protegido) AS personas, SUM(a.monto) AS monto, MAX(a.fecha) AS fecha, MIN(a.id) AS ancla
+  FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
+  WHERE a.es_agregada = 0 AND a.id_protegido IS NOT NULL AND (a.divipola = ? OR (a.divipola IS NULL AND a.municipio = ?))
+  GROUP BY a.programa_id, a.sintetico HAVING COUNT(DISTINCT a.id_protegido) >= 5
+  ORDER BY a.sintetico, personas DESC`
 
 /** Fuentes cuyo conteo son registros de pago, no personas: el tablero de Cali cuenta giros, y un hogar recibe varios. */
 const FUENTES_POR_REGISTRO = new Set(['cali_api_subsidios'])
 
 const slug = (s: string) =>
-  s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80)
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80)
 
 /** Guarda las cifras (una por ciudad, programa e indicador) y crea o actualiza las alertas públicas. */
 export async function guardarRevision(
@@ -476,7 +526,7 @@ export async function guardarRevision(
         k.severidad,
         detalle,
         (ayuda?.municipio as string | null) ?? ciudad.municipio,
-        (ayuda?.comuna as string | null) ?? null,
+        k.individual ? null : ((ayuda?.comuna as string | null) ?? null),
         programa,
         t.titulo,
         t.descripcion_publica,

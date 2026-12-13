@@ -30,8 +30,12 @@ Fecha: 2026-12-13 · Rama: `feat/agente-veridia` (sobre `feat/entregas-informes`
   Si no hay una cifra que cumpla, el agente no reporta nada para ese programa.
 - El resultado se guarda en la tabla nueva `cifras_oficiales` (una fila por ciudad, programa e indicador,
   con la fuente, la URL, la cita, la fecha del dato y cuándo se revisó). No lleva datos de personas.
-- **Contraste** en código, no en el modelo: compara la cifra oficial con lo que reportamos (ayudas agregadas
-  reales que el agente dice que miden lo mismo). Dos reglas:
+- **Nuestra cifra, regla fija**: primero el agregado que reportó la entidad o el operador (ayudas agregadas
+  reales). Si un programa no tiene agregado, la suma de nuestros registros individuales (personas distintas,
+  con k ≥ 5). Cada modo va por su lado: real con real, sintético (demo) con sintético; nunca se mezclan. Una
+  alerta salida de registros sintéticos es de demo y no lleva comuna.
+- **Contraste** en código, no en el modelo: compara la cifra oficial con lo que reportamos (los reportes que
+  el agente dice que miden lo mismo, en la misma unidad). Dos reglas:
   - **misma medida**: si difieren más del 20 % hay alerta (media; alta si pasa del 50 %), salvo que la oficial sea
     mayor y más reciente (las cifras acumuladas crecen) o venga de la misma fuente que nuestro reporte;
   - **partes contra todo**: los reportes que son una parte de la cifra oficial (p. ej. el informe de un operador
