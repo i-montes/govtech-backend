@@ -65,9 +65,11 @@ export default defineConfig(({ mode }) => {
       // AES-256 (32 bytes en base64) del teléfono de los beneficiarios. Cambiarla deja ilegibles los guardados.
       TELEFONO_CLAVE: bindings.secret(),
       TWILIO_WHATSAPP_FROM: bindings.text('whatsapp:+18555077533'),
-      // Plantillas aprobadas por Meta (HX…); vacías mientras se aprueban.
-      TWILIO_PLANTILLA_PAGO: bindings.text(''),
-      TWILIO_PLANTILLA_RECORDATORIO: bindings.text(''),
+      // Plantillas de la Content API de Twilio (HX…). Pago y recordatorio: aprobación de Meta (utility); sin ella el
+      // envío falla y se reintenta cada hora. Tipo de documento: lista que sólo va dentro de la conversación.
+      TWILIO_PLANTILLA_PAGO: bindings.text('HXafd349bd674a099fc4eb21a34fc4cb9d'),
+      TWILIO_PLANTILLA_RECORDATORIO: bindings.text('HXbed5e268e726bc17afc1db9181159e6e'),
+      TWILIO_PLANTILLA_TIPO_DOC: bindings.text('HXc475e57bdeb2fa288fa0f4fadf662add'),
       MAX_RECORDATORIOS: bindings.text('3'),
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),

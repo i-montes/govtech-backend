@@ -8,7 +8,7 @@ import { enviarAviso, procesarAvisos, registrarAviso } from '../../src/services/
 import { hashTelefono } from '../../src/services/beneficiarios.ts'
 import { idProtegido } from '../../src/services/identity.ts'
 import type { enviarPlantilla } from '../../src/services/twilio.ts'
-import { procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
+import { leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
 import type { AppEnv } from '../../src/types.ts'
 import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
 
@@ -232,5 +232,62 @@ describe('mensajes entrantes', () => {
     expect(contar(`SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = 'sin_ayudas'`)).toBe(1)
     // un texto corriente sigue siendo reporte
     expect(await procesarEntrante(env, entrante('pa cuando llega el pago'))).toBe('reporte')
+  })
+})
+
+describe('consulta por WhatsApp: tipo de documento en lista y luego el número', () => {
+  const consultas = (resultado: string) => contar('SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = ?', resultado)
+
+  it('CONSULTAR → opción de la lista → número: responde con las ayudas', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    expect(await procesarEntrante(env, entrante('CONSULTAR'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('Cédula de ciudadanía', { boton: 'tipo_doc_CC' }))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('70.000.001'))).toBe('consulta')
+    expect(consultas('respondida')).toBe(1)
+    expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(0)
+  })
+
+  it('sin la lista configurada va el menú en texto; se responde con el número de la opción', async () => {
+    await beneficiario('70000001', TEL_A)
+    await procesarEntrante(env, entrante('consultar'))
+    await procesarEntrante(env, entrante('1'))
+    await procesarEntrante(env, entrante('70000001'))
+    expect(consultas('sin_ayudas')).toBe(1)
+  })
+
+  it('con la lista configurada, CONSULTAR la envía como plantilla (sin variables)', async () => {
+    env = { ...env, TWILIO_PLANTILLA_TIPO_DOC: 'HX' + 'a'.repeat(32) } as Env
+    await procesarEntrante(env, entrante('Consultar mis ayudas'))
+    expect(contar(`SELECT COUNT(*) AS n FROM notificaciones WHERE tipo = 'respuesta_consulta' AND plantilla = ?`, 'HX' + 'a'.repeat(32))).toBe(1)
+  })
+
+  it('el número con otro tipo de documento no coincide', async () => {
+    await beneficiario('70000001', TEL_A)
+    await procesarEntrante(env, entrante('consultar'))
+    await procesarEntrante(env, entrante('Pasaporte', { boton: 'tipo_doc_PA' }))
+    await procesarEntrante(env, entrante('70000001'))
+    expect(consultas('no_coincide')).toBe(1)
+  })
+
+  it('una opción o un número inválidos vuelven a preguntar sin cerrar la consulta', async () => {
+    await beneficiario('70000001', TEL_A)
+    await procesarEntrante(env, entrante('consultar'))
+    expect(await procesarEntrante(env, entrante('9'))).toBe('consulta')
+    await procesarEntrante(env, entrante('CC'))
+    expect(await procesarEntrante(env, entrante('abc'))).toBe('consulta')
+    expect(consultas('datos_invalidos')).toBe(1)
+    await procesarEntrante(env, entrante('70000001'))
+    expect(consultas('sin_ayudas')).toBe(1)
+  })
+
+  it('leerTipoDocumento: id de la lista, número, sigla o título', () => {
+    expect(leerTipoDocumento('x', 'tipo_doc_PPT')).toBe('PPT')
+    expect(leerTipoDocumento('2', null)).toBe('CE')
+    expect(leerTipoDocumento('3.', null)).toBe('TI')
+    expect(leerTipoDocumento('pep', null)).toBe('PEP')
+    expect(leerTipoDocumento('Cédula de ciudadanía', null)).toBe('CC')
+    expect(leerTipoDocumento('7', null)).toBeNull()
+    expect(leerTipoDocumento('x', 'tipo_doc_NIT')).toBeNull()
   })
 })

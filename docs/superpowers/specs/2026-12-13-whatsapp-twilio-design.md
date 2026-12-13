@@ -21,7 +21,7 @@ lo reemplaza por **Twilio**, que ya tiene el número y la cuenta de WhatsApp Bus
 | Remitente WhatsApp | `whatsapp:+18555077533`, **ONLINE**, con cuenta de WhatsApp Business; nombre visible «Aleph co» |
 | Límite del remitente | 250 personas distintas por 24 h (nivel inicial de Meta; sube con el uso y la calidad) |
 | Webhook del remitente | **ninguno**: hay que configurarlo hacia Verídia |
-| Plantillas (Content API) | **ninguna** |
+| Plantillas (Content API) | `veridia_pago_registrado` y `veridia_recordatorio_confirmacion` enviadas a Meta (utility) el 2026-12-13; `veridia_tipo_documento` (lista, sin aprobación) |
 | Auth Token | la API Key no lo puede leer, así que la firma `X-Twilio-Signature` no se puede verificar con lo que tenemos |
 
 Dos consecuencias:
@@ -117,6 +117,7 @@ suma cuántos avisos se enviaron y cuántos siguen sin respuesta (agregado, k �
 | `TWILIO_WEBHOOK_CLAVE` | secreto | clave del Basic del webhook (aleatoria) |
 | `TELEFONO_CLAVE` | secreto | clave AES-256 del teléfono (aleatoria, 32 bytes en base64) |
 | `TWILIO_PLANTILLA_PAGO`, `TWILIO_PLANTILLA_RECORDATORIO` | texto | `HX…` de las plantillas aprobadas |
+| `TWILIO_PLANTILLA_TIPO_DOC` | texto | `HX…` de la lista de tipos de documento (sin ella va un menú numerado en texto) |
 
 `bun run desplegar` ya exige que el worker tenga cada `bindings.secret()`: los nuevos entran solos al chequeo, y
 `--secretos` los sube validados (se agrega un validador que pida la cuenta a Twilio con la API Key).
@@ -168,4 +169,6 @@ después de que la persona escribe y no necesitan plantilla.
 
 ## Pendiente
 
-- **Flujo de consulta**: se ajusta a la página que envía el equipo.
+- ~~**Flujo de consulta**~~: CONSULTAR → lista de tipos de documento (CC, CE, TI, PEP, PPT, PA; o el número 1–6 del
+  menú en texto) → número del documento → ayudas, sólo si el documento está inscrito con ese WhatsApp. «CC 123…» en un
+  solo mensaje sigue sirviendo.

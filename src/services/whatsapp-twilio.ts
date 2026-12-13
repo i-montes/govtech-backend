@@ -12,10 +12,13 @@ import { generarAlertasAyuda } from './alerts.ts'
 import { cerrarSeguimiento, fechaLarga, pesos, revocarAvisos } from './avisos.ts'
 import { hashTelefono } from './beneficiarios.ts'
 import { idProtegido } from './identity.ts'
-import { enviarTexto } from './twilio.ts'
+import { enviarPlantilla, enviarTexto, plantillaValida } from './twilio.ts'
 import { interpretarRespuesta, marcarProcesado, yaProcesado } from './whatsapp.ts'
 
-/** `respondeA`: el `MessageSid` del mensaje al que responde (Twilio `OriginalRepliedMessageSid`; lo trae un botón). */
+/**
+ * `boton`: el id del botón (`ButtonPayload`) o de la opción de la lista (`ListId`) que tocó la persona.
+ * `respondeA`: el `MessageSid` del mensaje al que responde (Twilio `OriginalRepliedMessageSid`; lo trae un botón).
+ */
 export type EntranteTwilio = { sid: string; telefono: string; texto: string; boton: string | null; respondeA: string | null }
 
 const SID = /^[A-Za-z0-9]{10,64}$/
@@ -30,7 +33,7 @@ export function leerEntrante(f: URLSearchParams): EntranteTwilio | null {
     sid,
     telefono: from.slice('whatsapp:+'.length),
     texto: (f.get('Body') ?? '').slice(0, 2000),
-    boton: f.get('ButtonPayload') || null,
+    boton: f.get('ButtonPayload') || f.get('ListId') || null,
     respondeA: SID.test(respondeA) ? respondeA : null
   }
 }
@@ -51,10 +54,15 @@ export const TEXTOS = {
   ayuda:
     'Hola, soy el asistente de Verídia. Para consultar tus ayudas escribe CONSULTAR. Para responder sobre un pago ' +
     'usa los botones del mensaje que te enviamos o escribe TODO, MENOS o NADA. Para no recibir más mensajes escribe BAJA.',
-  pedirDocumento:
-    'Para consultar tus ayudas escribe tu tipo y número de documento, por ejemplo: CC 1234567890. ' +
-    'Solo lo usamos para buscar tus ayudas y no lo guardamos.',
-  documentoInvalido: 'No entendí el documento. Escríbelo así: CC 1234567890 (tipos: CC, CE, TI, PEP, PPT, PA).',
+  pedirTipo:
+    'Para consultar tus ayudas, elige tu tipo de documento. Solo lo usamos para buscar tus ayudas y no lo guardamos.\n' +
+    'Responde con el número de la opción:\n' +
+    '1. Cédula de ciudadanía\n2. Cédula de extranjería\n3. Tarjeta de identidad\n' +
+    '4. Permiso especial (PEP)\n5. Permiso temporal (PPT)\n6. Pasaporte',
+  tipoInvalido: 'No entendí la opción. Responde con un número del 1 al 6 o elige tu tipo de documento en la lista.',
+  pedirNumero: (tipo: string) => `Escribe el número de tu ${NOMBRE_TIPO[tipo] ?? 'documento'}, sin puntos ni espacios.`,
+  numeroInvalido: 'No entendí el número. Escríbelo sin puntos ni espacios, por ejemplo 1234567890.',
+  documentoInvalido: 'No entendí el documento. Escribe CONSULTAR para empezar de nuevo.',
   noCoincide:
     'No encontramos ayudas asociadas a este número de WhatsApp con ese documento. Si crees que es un error, ' +
     'comunícate con la entidad que te inscribió.',
@@ -74,13 +82,46 @@ const ESTADO_LEGIBLE: Record<string, string> = {
   en_disputa: 'en revisión'
 }
 
+/** Tipos de documento en el orden de la lista (`tipo_doc_CC`…) y del menú de texto (1…6). */
+const TIPOS_DOC = ['CC', 'CE', 'TI', 'PEP', 'PPT', 'PA'] as const
+const NOMBRE_TIPO: Record<string, string> = {
+  CC: 'cédula de ciudadanía', CE: 'cédula de extranjería', TI: 'tarjeta de identidad',
+  PEP: 'Permiso Especial de Permanencia', PPT: 'Permiso por Protección Temporal', PA: 'pasaporte'
+}
+const TITULO_TIPO: Record<string, string> = {
+  'cedula de ciudadania': 'CC', 'cedula de extranjeria': 'CE', 'tarjeta de identidad': 'TI',
+  'permiso especial (pep)': 'PEP', 'permiso temporal (ppt)': 'PPT', pasaporte: 'PA'
+}
+
 const normal = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 const DOC = /^(CC|CE|TI|PEP|PPT|PA)\s*([0-9A-Za-z.\- ]{3,20})$/i
 /** Sin conversación abierta, un mensaje cuenta como documento sólo si el número trae al menos 5 dígitos. */
 const pareceDocumento = (numero: string) => (numero.match(/\d/g)?.length ?? 0) >= 5
 const TTL_S = 30 * 60
 
-type Conversacion = { paso: 'documento' } | { paso: 'monto'; confirmacionId: number }
+/** `documento`: conversaciones abiertas antes de la lista de tipos (esperan «CC 123…»); vencen en 30 min. */
+type Conversacion =
+  | { paso: 'documento' }
+  | { paso: 'tipo' }
+  | { paso: 'numero'; tipo: string }
+  | { paso: 'monto'; confirmacionId: number }
+
+/** La opción elegida: el id de la lista, el número del menú (1…6), la sigla o el título de la opción. */
+export function leerTipoDocumento(texto: string, boton: string | null): string | null {
+  const id = /^tipo_doc_([A-Z]{2,3})$/.exec(boton ?? '')?.[1]
+  if (id && (TIPOS_DOC as readonly string[]).includes(id)) return id
+  const t = normal(texto).replace(/[.)]$/, '')
+  if (/^[1-6]$/.test(t)) return TIPOS_DOC[Number(t) - 1]!
+  const sigla = t.toUpperCase()
+  if ((TIPOS_DOC as readonly string[]).includes(sigla)) return sigla
+  return TITULO_TIPO[t] ?? null
+}
+
+/** Número de documento sin puntos, guiones ni espacios: 3 a 20 letras o dígitos. */
+function leerNumero(texto: string): string | null {
+  const n = texto.replace(/[\s.\-]/g, '')
+  return /^[0-9A-Za-z]{3,20}$/.test(n) && pareceDocumento(n) ? n : null
+}
 const llave = (telHash: string) => `wa-conv:${telHash}`
 
 async function leerConv(kv: KVNamespace, telHash: string): Promise<Conversacion | null> {
@@ -178,18 +219,47 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
   const r = (m.boton ? interpretarRespuesta(m.boton) : null) ?? interpretarRespuesta(m.texto)
   const doc = DOC.exec(m.texto.trim())
 
-  // consulta de ayudas: «consultar…» abre la conversación; el siguiente mensaje trae el documento. Un mensaje que ya
-  // es un documento también es una consulta (si la conversación venció, no debe quedar guardado como reporte).
-  if (t.startsWith('consultar') || (conv?.paso === 'documento' && !r) || (doc && pareceDocumento(doc[2]!))) {
-    if (!doc) {
-      const primera = conv?.paso !== 'documento'
-      await guardarConv(env.CACHE, telHash, { paso: 'documento' })
-      await responder(env, m, primera ? TEXTOS.pedirDocumento : TEXTOS.documentoInvalido, 'respuesta_consulta', null)
-      if (!primera) await registrarConsulta(env, telHash, null, 'datos_invalidos')
+  // consulta de ayudas: «consultar…» abre la conversación con la lista de tipos de documento; luego se pide el número.
+  // Un mensaje que ya es «CC 123…» también es una consulta (si la conversación venció, no debe quedar como reporte).
+  const enConsulta = conv !== null && conv.paso !== 'monto' && !r
+  if (t.startsWith('consultar') || enConsulta || (doc && pareceDocumento(doc[2]!))) {
+    let tipo: string
+    let numero: string
+    if (doc && pareceDocumento(doc[2]!)) {
+      tipo = doc[1]!.toUpperCase()
+      numero = doc[2]!
+    } else if (!t.startsWith('consultar') && conv?.paso === 'numero') {
+      const n = leerNumero(m.texto)
+      if (!n) {
+        await guardarConv(env.CACHE, telHash, conv)
+        await registrarConsulta(env, telHash, null, 'datos_invalidos')
+        await responder(env, m, TEXTOS.numeroInvalido, 'respuesta_consulta', null)
+        return 'consulta'
+      }
+      tipo = conv.tipo
+      numero = n
+    } else if (!t.startsWith('consultar') && conv?.paso === 'tipo') {
+      const elegido = leerTipoDocumento(m.texto, m.boton)
+      if (!elegido) {
+        await guardarConv(env.CACHE, telHash, conv)
+        await responder(env, m, TEXTOS.tipoInvalido, 'respuesta_consulta', null)
+        return 'consulta'
+      }
+      await guardarConv(env.CACHE, telHash, { paso: 'numero', tipo: elegido })
+      await responder(env, m, TEXTOS.pedirNumero(elegido), 'respuesta_consulta', null)
+      return 'consulta'
+    } else if (!t.startsWith('consultar') && conv?.paso === 'documento') {
+      await guardarConv(env.CACHE, telHash, null)
+      await registrarConsulta(env, telHash, null, 'datos_invalidos')
+      await responder(env, m, TEXTOS.documentoInvalido, 'respuesta_consulta', null)
+      return 'consulta'
+    } else {
+      await guardarConv(env.CACHE, telHash, { paso: 'tipo' })
+      await pedirTipo(env, m)
       return 'consulta'
     }
     await guardarConv(env.CACHE, telHash, null)
-    const idProt = await idProtegido(env, doc[1]!, doc[2]!)
+    const idProt = await idProtegido(env, tipo, numero)
     const b = await env.DB.prepare('SELECT telefono_hash FROM beneficiarios WHERE id_protegido = ?').bind(idProt)
       .first<{ telefono_hash: string | null }>()
     if (!b || b.telefono_hash !== telHash) {
@@ -260,6 +330,25 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
   await insertarReporte(env, { canal: 'whatsapp', texto: m.texto, telefonoHash: telHash })
   await responder(env, m, TEXTOS.reporte, 'acuse', null)
   return 'reporte'
+}
+
+/**
+ * Lista de tipos de documento (`TWILIO_PLANTILLA_TIPO_DOC`, una lista de Twilio que sólo va dentro de la conversación,
+ * sin aprobación de Meta). Sin ella, o si falla, el mismo menú en texto numerado.
+ */
+async function pedirTipo(env: Env, m: EntranteTwilio) {
+  if (plantillaValida(env.TWILIO_PLANTILLA_TIPO_DOC)) {
+    try {
+      const r = await enviarPlantilla(env, m.telefono, env.TWILIO_PLANTILLA_TIPO_DOC, {})
+      await env.DB.prepare(
+        `INSERT INTO notificaciones (ayuda_id, id_protegido, tipo, plantilla, twilio_sid, estado, creada_en) VALUES (NULL, NULL, 'respuesta_consulta', ?, ?, ?, ?)`
+      ).bind(env.TWILIO_PLANTILLA_TIPO_DOC, r.sid, r.simulado ? 'simulado' : 'enviado', new Date().toISOString()).run()
+      return
+    } catch (err) {
+      console.error('whatsapp-twilio: la lista de tipos falló; va el menú en texto', resumenError(err))
+    }
+  }
+  await responder(env, m, TEXTOS.pedirTipo, 'respuesta_consulta', null)
 }
 
 async function registrarConsulta(env: Env, telHash: string, idProt: string | null, resultado: string) {
