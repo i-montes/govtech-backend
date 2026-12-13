@@ -164,13 +164,27 @@ El inicio de sesión de la app del operador (`/operador`, ver [`docs/api.md`](do
 - La jornada de ejemplo (`demo_jor_AAAAMMDD`) reparte Mercado, 1 por persona, cupo 200 y tope de 3 amarillos, de 00:00 a 23:59 de hoy en hora de Colombia, para que funcione a cualquier hora.
 - Flujo de aprobación: B verifica con un dispositivo nuevo y queda `pendiente`; el equipo lo ve con `GET /admin/dispositivos?estado=pendiente` y lo aprueba con `POST /admin/dispositivos/:id/aprobar`. Para dar de baja a un operador: `POST /admin/usuarios/:id/desactivar` (sus sesiones dejan de valer de inmediato).
 
-**Sembrar producción la primera vez** (idempotente; hay que repetirlo solo si hace falta):
+**Puesta en producción, en este orden:**
 
-```sh
-curl -X POST "$BASE_URL/admin/demo/sembrar" -H "Authorization: Bearer $ADMIN_TOKEN"
-```
+1. Aplicar la migración 0004 en producción **antes** de hacer merge o desplegar. Solo agrega tablas (no cambia ni borra nada), así que el código que ya está desplegado sigue funcionando igual sobre ella:
 
-Después, un Cron Trigger diario (`5 5 * * *` UTC, las **00:05 hora de Colombia**) crea la jornada del día. Está declarado en `cloudflare.config.ts`.
+   ```sh
+   DATABASE_ID=4d7624ce-b41c-4266-b70a-675b660af9c2 bun run migrate:remote
+   ```
+
+2. Hacer merge y desplegar (`bun run deploy`).
+3. Sembrar la demo una vez (idempotente; se puede repetir):
+
+   ```sh
+   curl -X POST "$BASE_URL/admin/demo/sembrar" -H "Authorization: Bearer $ADMIN_TOKEN"
+   ```
+
+Después, un Cron Trigger diario (`5 5 * * *` UTC, las **00:05 hora de Colombia**) crea la jornada del día y borra los contadores de solicitud vencidos. Está declarado en `cloudflare.config.ts`.
+
+**Qué toca la demo**
+
+- **El login de la demo es público a propósito.** Cualquiera con los documentos y fechas de esta tabla entra y ve solo datos sintéticos. Para que una acción de admin no la deje rota, la siembra (el cron diario y cada `POST /admin/demo/sembrar`) restaura `demo_op_a` y `demo_op_b` a `activo` y sin bloqueo, y el dispositivo demo de A a `aprobado`. Solo toca esas filas `demo_…`; desactivar un operador de ejemplo dura, como mucho, hasta la siguiente siembra.
+- **10 filas sintéticas en `beneficiarios`.** La lista de la jornada (`lista_jornada`) tiene una llave foránea a `beneficiarios`, así que la demo siembra ahí las 10 personas de ejemplo (documentos CC `2000000001` a `2000000010`). No aparecen en `/public`, que sale de `ayudas`, pero sí suman en cualquier conteo interno de `beneficiarios`.
 
 **Advertencias**
 

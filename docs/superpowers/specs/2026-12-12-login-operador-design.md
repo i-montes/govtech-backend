@@ -66,8 +66,11 @@ Todas las tablas son nuevas, salvo que se indique otra cosa. Los nombres siguen 
 - `id` PK; `usuario_id`; `codigo_hash` = HMAC(`TOKEN_PEPPER`, `id + ":" + código`); `expira_en` (5 minutos); `intentos` (0 a 3); `usado_en`; `creado_en`.
 - Pedir un código nuevo invalida los anteriores del mismo usuario.
 
+**`contadores_solicitud`**: intentos de una solicitud sin fila vigente en `codigos_acceso` (falsa, pasada del límite, desconocida o real de 24 h o más). Ver `POST /operador/sesion/verificar`.
+- `id` (el de la solicitud) PK; `intentos` (0 a 3, CHECK); `expira_en` (emisión + 24 h). Una fila vencida se reinicia en la siguiente falla; el cron diario borra las vencidas.
+
 **`sesiones`**: sesiones de la app.
-- `id` (16 caracteres [a-z0-9]) PK; `usuario_id`; `dispositivo_id`; `jornada_id` (nulo si no hay jornada hoy); `hash`; `expira_en`; `revocada_en`; `creado_en`.
+- `id` (16 caracteres [a-z0-9]) PK; `usuario_id`; `dispositivo_id`; `jornada_id` → `jornadas` (nulo si no hay jornada hoy); `hash`; `expira_en`; `revocada_en`; `creado_en`.
 - El token tiene la forma `vso_<id>_<43 base64url>`, distinta de `vrd_…`, para que un token de sesión nunca sirva en `/v1` y viceversa.
 
 **`puntos`**: `id`, `entidad_id`, `nombre` ("Punto Centro"), `municipio`, `comuna`.
@@ -101,6 +104,8 @@ La app tiene que encontrar a una persona por su documento sin conexión. El back
 - la lista solo trae lo que la pantalla muestra (nombre y documento enmascarados, historial sin montos);
 - el admin desactiva el dispositivo.
 
+**Riesgo conocido (pendiente antes de cargar listas reales):** con la `clave_lista` y los últimos 4 dígitos que trae `documento_enmascarado`, quien tenga una sesión puede averiguar fuera de línea el número completo de cada persona de la lista: solo le faltan los demás dígitos, unos 10^6 intentos de HMAC por entrada, que se calculan en segundos. Con datos sintéticos no importa, pero hay que resolverlo antes de cargar listas reales, por ejemplo no enviando los últimos 4 dígitos en la lista o derivando la `clave` con una función lenta (KDF) que haga caro cada intento.
+
 ## API
 
 Rutas bajo `/operador`. Todas pasan por `rateLimitIp`. Errores en el formato actual `{ error: { codigo, mensaje } }`.
@@ -129,7 +134,7 @@ Cuerpo: `{ solicitud, codigo: "4 dígitos", dispositivo: "<id de instalación, 2
 **Si falla:** responde 401 `{ error: { codigo: "codigo_invalido", mensaje: "Datos o código incorrectos." }, intentos_restantes }`, siempre igual, sin importar si falló el documento, la fecha, el código, el vencimiento o el uso previo. *(Decisiones de Claude.)*
 - Cada `solicitud`, real o falsa, empieza con 3 intentos y cada fallo resta uno.
   - En una real, el contador vive en `codigos_acceso.intentos`.
-  - En una falsa o desconocida, vive en KV (`sol:<id>`, TTL de 5 minutos), así que da 2, 1, 0 igual que una real.
+  - En una falsa, pasada del límite, desconocida o real de 24 h o más, vive en D1, en `contadores_solicitud` (R7', R10): se ancla al emitirse y vence a las 24 h de la emisión. Cada falla es un solo upsert atómico (`INSERT … ON CONFLICT DO UPDATE … RETURNING`), así que una ráfaga simultánea da 2, 1, 0 igual que una real; un contador en KV (leer y luego escribir) daba 2, 2, 2 y delataba que la solicitud era falsa.
 - Con 0 restantes, ese código muere. La app vuelve a la pantalla 1 ("Pedir otro código").
 - No hay bloqueo por usuario: el "bloqueo temporal" del artefacto lo cumplen el código muerto más los límites de códigos por hora. Un bloqueo por usuario dejaría que cualquiera con el documento y la fecha de un operador le impida trabajar. La columna `usuarios.bloqueado_hasta` queda para que el admin bloquee a mano; mientras esté vigente, el usuario se trata como inexistente.
 
@@ -211,6 +216,8 @@ Hay tres modos, según el entorno:
 
 **Cómo se mantiene la demo al día** *(decisión de Claude)*:
 - Una función `asegurarJornadaDemo(env, fecha)` crea, si faltan, la jornada del día, su lista y su entrega amarilla para los operadores con `es_demo = 1`. Es idempotente y solo toca filas de ejemplo, que tienen ids con prefijo `demo_`.
+- En cada corrida también restaura (R11), con UPDATE limitados a esos ids, lo que el login de la demo necesita: `estado = 'activo'` y `bloqueado_hasta = NULL` en `demo_op_a` y `demo_op_b`, y el dispositivo demo de A como `aprobado`. El login de la demo es público a propósito, así que una acción de admin sobre esas filas no puede dejarlo roto para siempre. Esas restauraciones no cuentan en `creadas`.
+- Siembra 10 filas sintéticas en `beneficiarios` (las exige la FK de `lista_jornada`) (R9). No salen en `/public`, que se arma desde `ayudas`, pero sí cuentan en los conteos internos de `beneficiarios`.
 - La llama un **Cron Trigger** diario a las 00:05 hora de Colombia (05:05 UTC), declarado en `cloudflare.config.ts`.
 - La llaman también los dos caminos de semilla:
   - En local, `bun scripts/semilla-operador.ts`, que corre después de `seed/synthetic.sql` dentro de `db:seed:local` y de `test:http`. Usa el mismo enfoque de Miniflare que `scripts/db-local.ts`.
