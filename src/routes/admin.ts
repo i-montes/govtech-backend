@@ -26,6 +26,7 @@ import { ApiError } from '../lib/errors.ts'
 import { adminTokenSchema, alFallar, correo } from '../lib/validators.ts'
 import { tokenInvalido } from '../middleware/auth.ts'
 import { revocarSesiones } from '../services/acceso-operador.ts'
+import { revocarSesionesPanelDeUsuario } from '../services/acceso-panel.ts'
 import { asegurarDemo } from '../services/demo-operador.ts'
 import { AVISO_TOKEN } from '../services/registro.ts'
 import {
@@ -152,7 +153,8 @@ admin.post('/usuarios/:id/desactivar', async (c) => {
   await desactivarUsuario(c.env, id)
   const ids = await idsSesionesVivasDeUsuario(c.env, id)
   await revocarSesiones(c.env, ids)
-  return c.json({ id, estado: 'desactivado', sesiones_revocadas: ids.length })
+  const panel = await revocarSesionesPanelDeUsuario(c.env, id)
+  return c.json({ id, estado: 'desactivado', sesiones_revocadas: ids.length + panel })
 })
 
 // ------------------------------------------------------------ revocación y recuperación

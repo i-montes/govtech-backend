@@ -12,6 +12,7 @@ import {
 } from '../db/operador.ts'
 import { requireSesionOperador, sesionInvalida } from '../middleware/sesion.ts'
 import {
+  registrarAccesoDiferido,
   revocarSesiones,
   solicitarCodigo,
   verificarCodigo,
@@ -52,7 +53,8 @@ operador.post('/sesion/codigo', zValidator('json', codigoSchema, datosInvalidos)
 })
 
 operador.post('/sesion/verificar', zValidator('json', verificarSchema, datosInvalidos), limiteSesion, async (c) => {
-  const r = await verificarCodigo(c.env, c.req.valid('json'))
+  const origen = await origenDe(c)
+  const r = await verificarCodigo(c.env, c.req.valid('json'), Date.now(), { ctx: c.executionCtx, origen })
   if (r.tipo === 'fallo') return c.json({ error: FALLO, intentos_restantes: r.intentos_restantes }, 401)
   if (r.tipo === 'pendiente') return c.json({ estado: 'pendiente_aprobacion' }, 202)
   const { tipo: _, ...sesion } = r
@@ -127,5 +129,6 @@ operador.get('/compatibilidad', requireSesionOperador, async (c) => {
 operador.post('/sesion/cerrar', requireSesionOperador, async (c) => {
   const s = sesionActual(c)
   await revocarSesiones(c.env, [s.sesionId])
+  registrarAccesoDiferido(c.env, c.executionCtx, 'cierre', s.usuarioId, await origenDe(c))
   return c.body(null, 204)
 })

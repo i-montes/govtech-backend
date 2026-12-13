@@ -70,9 +70,10 @@ duplicado con la misma fecha e id mayor ganaría y daría `verde`; un botón `re
 
 ## Llaves extra del runner
 
-`scripts/test-http.ts` añade tres llaves que `hono batch` ignora:
+`scripts/test-http.ts` añade cuatro llaves que `hono batch` ignora:
 
 - `expectSaved`: compara valores guardados con `save` (p. ej. headers).
+- `expectContains`: lista de cadenas que el cuerpo de la respuesta debe contener (p. ej. `"rol":"operador"` en la bitácora del panel).
 - `expectNotContains`: lista de cadenas que el cuerpo de la respuesta no debe contener. Se usa
   para comprobar que no salen PII (`id_protegido`, `nombre_normalizado`, `telefono_hash` y los
   valores sintéticos del beneficiario del seed).

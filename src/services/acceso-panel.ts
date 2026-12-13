@@ -7,23 +7,32 @@ import {
   obtenerCodigoPanel,
   obtenerUsuarioPanelPorId,
   obtenerUsuarioPorCorreo,
-  registrarAcceso,
   registrarIntentoFallidoPanel,
-  type EventoAcceso
+  obtenerSesionPanelVigente,
+  idsSesionesPanelVivas,
+  revocarSesionPanel
 } from '../db/panel.ts'
 import { enviarCorreo } from './correo.ts'
 import { esLocal } from '../lib/entorno.ts'
 import { resumenError } from '../lib/errors.ts'
 import { exigirSecreto, hmacHex, randomToken, timingSafeEqual } from '../lib/crypto.ts'
 import {
+  anotarAcceso,
   anclarSolicitud,
   contadorDe,
   falloSinFila,
   INTENTOS_MAX,
   restantesCodigo
 } from './acceso-operador.ts'
-import { celularEnmascarado, celularFalso, correoEnmascarado, formatoSesion, normalizarCorreo } from './sesion-token.ts'
-import { nuevoTokenId } from './tokens.ts'
+import {
+  celularEnmascarado,
+  celularFalso,
+  correoEnmascarado,
+  formatoSesion,
+  normalizarCorreo,
+  parsearSesion
+} from './sesion-token.ts'
+import { expirado, nuevoTokenId } from './tokens.ts'
 import { enviarTexto } from './whatsapp.ts'
 
 // Nada de este módulo registra el correo, el código (salvo en local), el teléfono ni el token: solo
@@ -84,16 +93,7 @@ function habilitada(
   return u !== null && ROLES_PANEL.includes(u.rol) && u.estado === 'activo' && !bloqueado(u.bloqueadoHasta, ahoraMs)
 }
 
-/** Escribe un evento de la bitácora; el llamador lo espera dentro de un `waitUntil`. */
-function anotar(env: Env, evento: EventoAcceso, usuarioId: string | null, origen: string, ahoraMs: number) {
-  return registrarAcceso(env, {
-    id: nuevoTokenId(),
-    usuarioId,
-    evento,
-    origen,
-    creadoEn: new Date(ahoraMs).toISOString()
-  })
-}
+const anotar = anotarAcceso
 
 /**
  * `POST /panel/sesion/codigo`. Existan o no, todos los caminos generan el id de la solicitud, calculan
@@ -260,4 +260,83 @@ export async function verificarCodigoPanel(
         : null
     }
   }
+}
+
+export type SesionPanelValida = {
+  sesionId: string
+  usuarioId: string
+  rol: string
+  entidadId: string | null
+  expiraEn: string
+}
+
+type SesionPanelCacheada = Omit<SesionPanelValida, 'sesionId'> & {
+  hash: string
+  revocada: boolean
+  usuarioEstado: string
+}
+
+/** Vida de la caché `sesp:`; la lápida `rsesp:` dura más para ganarle a una recarga concurrente. */
+const TTL_CACHE_SESION_PANEL = 60
+const TTL_LAPIDA_SESION_PANEL = 120
+
+/**
+ * Valida un `vsp_…`: lápida `rsesp:<id>` → caché `sesp:<id>` → D1. Exige hash igual, sin vencer ni
+ * revocar y usuario `activo`. Un `vso_` o `vrd_` se descarta sin tocar KV ni D1. Null en cualquier
+ * otro caso.
+ */
+export async function verificarSesionPanel(env: Env, raw: string): Promise<SesionPanelValida | null> {
+  const pepper = exigirSecreto(env.TOKEN_PEPPER)
+  const parsed = parsearSesion(raw, 'vsp')
+  if (!parsed) return null
+  const { id, secreto } = parsed
+  const clave = `sesp:${id}`
+
+  if ((await env.CACHE.get(`rsesp:${id}`)) !== null) return null
+
+  let datos = await env.CACHE.get<SesionPanelCacheada>(clave, 'json')
+  if (!datos) {
+    const fila = await obtenerSesionPanelVigente(env, id)
+    if (!fila) return null
+    datos = {
+      hash: fila.hash,
+      usuarioId: fila.usuarioId,
+      rol: fila.rol,
+      entidadId: fila.entidadId,
+      expiraEn: fila.expiraEn,
+      revocada: fila.revocadaEn !== null,
+      usuarioEstado: fila.usuarioEstado
+    }
+    await env.CACHE.put(clave, JSON.stringify(datos), { expirationTtl: TTL_CACHE_SESION_PANEL })
+  }
+
+  const hash = await hmacHex(pepper, secreto)
+  if (!timingSafeEqual(hash, datos.hash)) return null
+  if (datos.revocada || datos.usuarioEstado !== 'activo' || expirado(datos.expiraEn)) return null
+  return {
+    sesionId: id,
+    usuarioId: datos.usuarioId,
+    rol: datos.rol,
+    entidadId: datos.entidadId,
+    expiraEn: datos.expiraEn
+  }
+}
+
+/**
+ * Revoca con efecto inmediato: primero la lápida `rsesp:` (120 s), después D1 y al final se borra
+ * la caché `sesp:`, para que ninguna recarga concurrente reviva la sesión.
+ */
+export async function revocarSesionesPanel(env: Env, ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  await Promise.all(ids.map((id) => env.CACHE.put(`rsesp:${id}`, '1', { expirationTtl: TTL_LAPIDA_SESION_PANEL })))
+  const ahora = new Date().toISOString()
+  await Promise.all(ids.map((id) => revocarSesionPanel(env, id, ahora)))
+  await Promise.all(ids.map((id) => env.CACHE.delete(`sesp:${id}`)))
+}
+
+/** Revoca todas las sesiones vivas del usuario y devuelve cuántas eran. */
+export async function revocarSesionesPanelDeUsuario(env: Env, usuarioId: string): Promise<number> {
+  const ids = await idsSesionesPanelVivas(env, usuarioId, new Date().toISOString())
+  await revocarSesionesPanel(env, ids)
+  return ids.length
 }

@@ -183,7 +183,7 @@ Rutas para el equipo que opera el servicio. Todas exigen `Authorization: Bearer 
 | `GET /admin/dispositivos?estado=` | Dispositivos de operadores por estado (`pendiente` por defecto; también `aprobado`, `rechazado`, `desactivado`): `[{ id, usuario: { id, nombre, entidad }, estado, creado_en }]`. Nunca trae la huella. |
 | `POST /admin/dispositivos/:id/aprobar` | Aprueba un dispositivo `pendiente`, desactiva los demás aprobados del usuario y revoca sus sesiones. `200 { id, estado, sesiones_revocadas }`. `404 dispositivo_no_encontrado`; `409 dispositivo_no_pendiente`. |
 | `POST /admin/dispositivos/:id/rechazar` | Pasa un dispositivo `pendiente` a `rechazado`. `200 { id, estado }`. Mismos 404 y 409. |
-| `POST /admin/usuarios/:id/desactivar` | Desactiva al operador y revoca todas sus sesiones vivas; la siguiente petición con ese token da 401. `200 { id, estado, sesiones_revocadas }`. `404 usuario_no_encontrado`. |
+| `POST /admin/usuarios/:id/desactivar` | Desactiva al usuario (operador o cuenta del panel) y revoca todas sus sesiones vivas, `vso_…` y `vsp_…`; la siguiente petición con ese token da 401. `200 { id, estado, sesiones_revocadas }`, donde `sesiones_revocadas` suma las de ambos tipos. `404 usuario_no_encontrado`. |
 | `POST /admin/demo/sembrar` | Crea (idempotente) los datos de ejemplo del operador y la jornada de hoy. `200 { jornada_id, creadas }`. |
 
 Las rutas con `:id` de consumidor responden `404 consumidor_no_encontrado` si no existe. Las de dispositivos y usuarios son **provisionales**: las reemplazará el panel del funcionario.

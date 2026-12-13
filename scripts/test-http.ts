@@ -9,6 +9,9 @@ import { join } from 'node:path'
  *
  * `"expectSavedMatch":{"x":"^regex$"}` exige que lo guardado cumpla la expresión regular.
  *
+ * `"expectContains":["a","b"]` falla si el cuerpo de la respuesta (texto, o el JSON serializado) no
+ * contiene alguna de esas cadenas.
+ *
  * `"expectNotContains":["a","b"]` falla si el cuerpo de la respuesta (texto, o el JSON serializado)
  * contiene alguna de esas cadenas; si el paso no trae body, también falla. batch solo sabe comprobar lo que sí está.
  */
@@ -18,6 +21,7 @@ type Extras = {
   expectSavedPrefix?: Record<string, string>
   /** Exige que lo guardado sea una cadena que cumpla la expresión regular (sin flags). */
   expectSavedMatch?: Record<string, string>
+  expectContains?: string[]
   expectNotContains?: string[]
 }
 
@@ -39,6 +43,11 @@ function compararExtras(pasos: any[], extras: Extras[]) {
       errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> sin body para verificar expectNotContains`)
     }
     const cuerpo = typeof paso.body === 'string' ? paso.body : JSON.stringify(paso.body ?? '')
+    for (const requerida of extras[i]?.expectContains ?? []) {
+      if (!cuerpo.includes(requerida)) {
+        errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> el cuerpo no contiene ${JSON.stringify(requerida)}`)
+      }
+    }
     for (const prohibida of prohibidas) {
       if (cuerpo.includes(prohibida)) {
         errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> el cuerpo contiene ${JSON.stringify(prohibida)}`)

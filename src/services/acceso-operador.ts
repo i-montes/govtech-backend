@@ -15,6 +15,7 @@ import {
   revocarSesionesPorId,
   sumarFalloContador
 } from '../db/operador.ts'
+import { registrarAcceso, type EventoAcceso } from '../db/panel.ts'
 import { esLocal } from '../lib/entorno.ts'
 import { resumenError } from '../lib/errors.ts'
 import { exigirSecreto, hmacHex, randomToken, sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
@@ -237,7 +238,8 @@ export function restantesCodigo(intentosTrasFallo: number | null): number {
 export async function verificarCodigo(
   env: Env,
   entrada: { solicitud: string; codigo: string; dispositivo: string },
-  ahoraMs: number = Date.now()
+  ahoraMs: number = Date.now(),
+  acceso?: { ctx: { waitUntil(p: Promise<unknown>): void }; origen: string }
 ): Promise<ResultadoVerificacion> {
   const pepper = exigirSecreto(env.TOKEN_PEPPER)
   const ahoraIso = new Date(ahoraMs).toISOString()
@@ -279,6 +281,8 @@ export async function verificarCodigo(
   if (dispositivo.estado !== 'aprobado') return fallo()
 
   const s = await crearSesion(env, usuario.id, dispositivo.id, ahoraMs)
+  // R-P3: el ingreso del operador queda en la bitácora del equipo de su entidad, después de responder.
+  if (acceso) registrarAccesoDiferido(env, acceso.ctx, 'ingreso', usuario.id, acceso.origen, ahoraMs)
   return {
     tipo: 'sesion',
     token: s.token,
@@ -337,6 +341,33 @@ export async function crearSesion(
     creadoEn: new Date(ahoraMs).toISOString()
   })
   return { token: formatoSesion(id, secreto), expiraEn, jornadaId }
+}
+
+/** Escribe un evento de la bitácora de accesos (id nuevo, hora `ahoraMs`); el llamador lo espera. */
+export function anotarAcceso(env: Env, evento: EventoAcceso, usuarioId: string | null, origen: string, ahoraMs: number) {
+  return registrarAcceso(env, {
+    id: nuevoTokenId(),
+    usuarioId,
+    evento,
+    origen,
+    creadoEn: new Date(ahoraMs).toISOString()
+  })
+}
+
+/** Como `anotarAcceso`, dentro de `waitUntil` y sin que un fallo de la bitácora afecte la respuesta. */
+export function registrarAccesoDiferido(
+  env: Env,
+  ctx: { waitUntil(p: Promise<unknown>): void },
+  evento: EventoAcceso,
+  usuarioId: string | null,
+  origen: string,
+  ahoraMs: number = Date.now()
+): void {
+  ctx.waitUntil(
+    anotarAcceso(env, evento, usuarioId, origen, ahoraMs).catch((err) =>
+      console.error('bitacora', resumenError(err))
+    )
+  )
 }
 
 export type SesionValida = {
