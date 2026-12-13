@@ -41,17 +41,27 @@ Dos consecuencias:
 1. Una ayuda individual entra por `POST /entregas` o por `POST /import?tipo=ayudas` (o el pipeline) con `id_protegido`.
 2. Si el beneficiario tiene teléfono cifrado y no ha revocado el consentimiento, se encola el aviso
    (`notificaciones`, estado `en_cola`, con la hora permitida de envío) en `waitUntil`, sin demorar la respuesta.
-3. Se envía la plantilla `pago_registrado`: programa, monto y fecha, con tres botones de respuesta rápida
-   (**Recibí todo**, **Recibí menos**, **No lo recibí**). La ayuda queda en `seguimiento_confirmacion` como `pendiente`.
-4. Twilio informa el estado del mensaje (`sent`, `delivered`, `read`, `failed`) en el webhook de estado.
+3. El aviso sale **2 horas después** de registrada la entrega (`ESPERA_AVISO_MS`), cuando la persona ya no está
+   frente al funcionario, corrido fuera de la franja nocturna. `POST /notificaciones/ayudas/{id}` lo envía ya.
+4. Se envía la plantilla `pago_registrado` (v2): programa, monto y fecha, «Verídia nunca te envía enlaces ni te pide
+   dinero» y tres botones: **Sí, completo** (`respuesta_si`), **No o incompleto** (`respuesta_no`) y **Me pidieron
+   algo** (`respuesta_cobro`). La ayuda queda en `seguimiento_confirmacion` como `pendiente`.
+5. Twilio informa el estado del mensaje (`sent`, `delivered`, `read`, `failed`) en el webhook de estado.
 
 ### B. Respuesta del beneficiario
 
 1. Llega por `POST /webhook/twilio` (formulario de Twilio: `From`, `Body`, `ButtonPayload`, `MessageSid`).
 2. Se identifica al beneficiario por el HMAC del teléfono (como hoy) y se busca su ayuda pendiente más reciente.
-3. Botón o texto `todo` / `menos [monto]` / `nada` → `confirmaciones` (canal `whatsapp`), la ayuda pasa a
-   `confirmada` o `en_disputa`, se reevalúan sus alertas y se cierra `seguimiento_confirmacion`.
-   Si dice «menos» sin monto, se le pregunta cuánto recibió (texto libre, dentro de las 24 h).
+3. **Sí, completo** (o SÍ / TODO) → confirmación `todo`, la ayuda pasa a `confirmada`.
+   **No o incompleto** (o NO) → «¿Recibiste algo?» con **Nada** (`respuesta_nada`) / **Una parte** (`respuesta_parte`)
+   (`TWILIO_PLANTILLA_RECIBIO_ALGO`; en texto NADA / PARTE). Nada → confirmación `nada`, la ayuda pasa a
+   `en_disputa`, alerta y un caso con número. Una parte → se pregunta cuánto; con el monto, alerta
+   `confirmacion_menos` y un caso con número.
+   **Me pidieron algo** (o COBRO) → un caso y una alerta alta `cobro_indebido` para la veeduría; no cuenta como
+   confirmación ni cambia el estado de la ayuda, y cierra los recordatorios.
+   En todos se reevalúan las alertas y se cierra `seguimiento_confirmacion`. Los botones de los avisos anteriores
+   (Recibí todo / menos / No lo recibí) siguen valiendo.
+   El número de caso es el año y el id del reporte con 4 dígitos: `2026-0417`.
 4. Se le responde con un acuse corto. Lo que no sea una respuesta ni parte de una conversación abierta lleva al menú de
    inicio (sección E).
 
@@ -80,8 +90,7 @@ Todo queda contado en `seguimiento_confirmacion` (avisos, último aviso, estado)
 4. Se guarda la consulta (`consultas_whatsapp`: resultado y fecha, sin documento ni teléfono) y el mensaje enviado
    (`notificaciones`, tipo `respuesta_consulta`). El estado de la conversación vive en KV con 30 min de vida.
 5. Después de la lista, si hay una ayuda por confirmar o en revisión, pregunta por la más reciente: «¿Recibiste
-   {{1}}?» con «Recibí todo» / «Recibí menos» / «No lo recibí» (`TWILIO_PLANTILLA_CONFIRMAR`; sin ella, TODO / MENOS /
-   NADA en texto). La respuesta queda sobre esa ayuda (no sobre la del último aviso). «No lo recibí» la deja en
+   {{1}}?» con los mismos tres botones del aviso (`TWILIO_PLANTILLA_CONFIRMAR`; sin ella, SÍ / NO / COBRO en texto). La respuesta queda sobre esa ayuda (no sobre la del último aviso). «No lo recibí» la deja en
    disputa, con alerta y número de caso, igual que «No recibí una ayuda» del menú.
 
 El detalle de este flujo (pasos y textos) se ajusta a la página que envía el equipo de diseño.
@@ -90,12 +99,14 @@ El detalle de este flujo (pasos y textos) se ajusta a la página que envía el e
 
 1. Un saludo («hola», «buenas tardes»…) o MENÚ / INICIO / CANCELAR / VOLVER, en cualquier paso, cierra la conversación
    abierta y envía el menú (`TWILIO_PLANTILLA_MENU`, dos botones; sin ella, el menú numerado en texto):
-   **Consultar mis ayudas** (`menu_consultar`, o 1) y **No recibí una ayuda** (`menu_reportar`, o 2). Un mensaje
+   **Consultar mis ayudas** (`menu_consultar`, o 1) y **Reportar un problema** (`menu_reportar`, o 2). Un mensaje
    cualquiera sin conversación abierta también recibe el menú (ya no se guarda como reporte).
 2. Reportar pide los mismos datos que la consulta (tipo, número y fecha de expedición, con el teléfono inscrito) y lista
-   hasta 8 ayudas individuales (`reportada`, `confirmada` o `verificada`), más «Otra ayuda que no aparece aquí».
-   - Elegir una registra la confirmación `nada`: la ayuda pasa a `en_disputa`, se cierra su seguimiento y se generan
-     sus alertas, igual que el botón «No lo recibí».
+   hasta 8 ayudas individuales (`reportada`, `confirmada`, `verificada` o `en_disputa`), más «Otra ayuda que no
+   aparece aquí».
+   - Elegida una, pregunta «¿Qué pasó?» (`TWILIO_PLANTILLA_QUE_PASO`, lista; o 1 a 4): **No llegó** (como Nada),
+     **Llegó menos** (como Una parte), **Me cobraron** (como Me pidieron algo) u **Otro** (se describe en un mensaje y
+     queda como reporte ligado a esa ayuda).
    - «Otra», sin ayudas registradas, o si los datos no coinciden: se pide describirla en un mensaje, que queda en
      `reportes_ciudadanos` (sin documento; el texto nunca se publica).
 3. La lista de tipos de documento trae «Volver al menú» (`menu_volver`, o 7 en el menú en texto) y cada pregunta recuerda
@@ -163,7 +174,9 @@ suma cuántos avisos se enviaron y cuántos siguen sin respuesta (agregado, k �
 | `TWILIO_PLANTILLA_MENU` | texto | `HX…` del menú de inicio con dos botones (sin él va un menú numerado en texto) |
 | `TWILIO_PLANTILLA_BIENVENIDA` | texto | `HX…` de la bienvenida al inscribirse (aprobación de Meta) |
 | `TWILIO_PLANTILLA_NO_COINCIDE` | texto | `HX…` de «no encontramos registros {{1}}» con «Intentar de nuevo» / «Reportar un error» / «Volver al menú» |
-| `TWILIO_PLANTILLA_CONFIRMAR` | texto | `HX…` de «¿Recibiste {{1}}?» con «Recibí todo» / «Recibí menos» / «No lo recibí» |
+| `TWILIO_PLANTILLA_CONFIRMAR` | texto | `HX…` de «¿Recibiste {{1}}?» con «Sí, completo» / «No o incompleto» / «Me pidieron algo» |
+| `TWILIO_PLANTILLA_RECIBIO_ALGO` | texto | `HX…` de «¿Recibiste algo?» con «Nada» / «Una parte» |
+| `TWILIO_PLANTILLA_QUE_PASO` | texto | `HX…` de la lista «¿Qué pasó con {{1}}?»: No llegó / Llegó menos / Me cobraron / Otro |
 
 `bun run desplegar` ya exige que el worker tenga cada `bindings.secret()`: los nuevos entran solos al chequeo, y
 `--secretos` los sube validados (se agrega un validador que pida la cuenta a Twilio con la API Key).

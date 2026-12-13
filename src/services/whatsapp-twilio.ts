@@ -62,13 +62,13 @@ export function autorizado(clave: string | undefined, header: string | undefined
 export const TEXTOS = {
   menu:
     'Hola, soy el asistente de Verídia. ¿Qué quieres hacer?\nResponde con el número de la opción:\n' +
-    '1. Consultar mis ayudas\n2. Reportar una ayuda que no recibí',
+    '1. Consultar mis ayudas\n2. Reportar un problema',
   volverMenu: 'Escribe MENÚ para volver al inicio.',
   sinAudio: 'Por ahora no podemos escuchar audios. Escríbenos en un mensaje de texto, por favor.',
   soloTexto: 'Por ahora solo podemos leer mensajes de texto. Escríbenos en un mensaje de texto, por favor.',
   reinicio: 'No pude entender tus respuestas. Empecemos de nuevo.',
-  menuInvalido: 'Responde 1 para consultar tus ayudas o 2 para reportar una ayuda que no recibiste.',
-  introReporte: 'Para reportar una ayuda que no recibiste, primero buscamos tus ayudas con tus datos.',
+  menuInvalido: 'Responde 1 para consultar tus ayudas o 2 para reportar un problema con una ayuda.',
+  introReporte: 'Para reportar un problema con una ayuda, primero buscamos tus ayudas con tus datos.',
   pedirTipo:
     'Para consultar tus ayudas, elige tu tipo de documento. Solo lo usamos para buscar tus ayudas y no lo guardamos.\n' +
     'Responde con el número de la opción:\n' +
@@ -97,14 +97,26 @@ export const TEXTOS = {
   todo: '¡Gracias! Registramos que recibiste el pago completo.',
   pedirMonto: 'Gracias. ¿Cuánto recibiste? Escribe solo el valor, por ejemplo 800000.',
   menos: (m: number) => `Gracias. Registramos que recibiste ${pesos(m)}. La entidad revisará la diferencia.`,
+  menosCaso: (m: number, caso: string) =>
+    `Gracias. Registramos que recibiste ${pesos(m)} y generamos una alerta por la diferencia. El número de tu caso es ` +
+    `${caso}. Escribe MENÚ si necesitas algo más.`,
   nada: 'Gracias por avisar. Registramos que no recibiste el pago; la entidad lo revisará.',
   baja: 'Listo, no te enviaremos más mensajes sobre tus pagos.',
   confirmarAyuda: (ayuda: string) =>
-    `¿Recibiste ${ayuda}? Responde TODO si la recibiste completa, MENOS si recibiste menos o NADA si no te llegó.`,
+    `¿Recibiste ${ayuda}? Responde SÍ si la recibiste completa, NO si no o incompleta, o COBRO si te pidieron algo a cambio.`,
+  recibioAlgo: 'Gracias por avisar. ¿Recibiste algo? Responde NADA si no recibiste nada o PARTE si recibiste una parte.',
+  quePaso: (ayuda: string) =>
+    [`¿Qué pasó con ${ayuda}? Responde con el número de la opción:`, '1. No llegó', '2. Llegó menos', '3. Me cobraron algo',
+      '4. Otro', 'Escribe MENÚ para volver al inicio.'].join('\n'),
+  quePasoInvalido: 'Responde con un número del 1 al 4.',
+  pedirOtro: 'Cuéntanos en un solo mensaje qué pasó con esa ayuda. No incluyas tu número de documento. Escribe MENÚ para volver al inicio.',
+  cobro: (caso: string) =>
+    `Recibimos tu reporte de que te pidieron algo a cambio. Lo revisa la veeduría. El número de tu caso es ${caso}. ` +
+    'Verídia nunca te pide dinero. Escribe MENÚ si necesitas algo más.',
   elegirAyuda: (lineas: string[]) =>
-    ['¿Cuál ayuda no recibiste? Responde con el número:', ...lineas, 'Escribe MENÚ para volver al inicio.'].join('\n'),
+    ['¿Con cuál ayuda tuviste un problema? Responde con el número:', ...lineas, 'Escribe MENÚ para volver al inicio.'].join('\n'),
   elegirInvalido: (n: number) => `Responde con un número del 1 al ${n}.`,
-  noRecibida: (ayuda: string, caso: number) =>
+  noRecibida: (ayuda: string, caso: string) =>
     `Gracias por avisar. Registramos que no recibiste ${ayuda} y generamos una alerta. El número de tu caso es ${caso}. ` +
     'Escribe MENÚ si necesitas algo más.',
   pedirDescripcion:
@@ -116,7 +128,7 @@ export const TEXTOS = {
   noCoincideReporte:
     'No encontramos ayudas con ese documento, esa fecha de expedición y este número de WhatsApp. Si quieres, describe ' +
     'en un solo mensaje qué ayuda esperabas, de qué entidad y desde cuándo; la revisarán. No incluyas tu número de documento.',
-  reporte: (caso: number) =>
+  reporte: (caso: string) =>
     `Gracias, recibimos tu reporte y quedó registrado. El número de tu caso es ${caso}. Escribe MENÚ si necesitas algo más.`
 }
 
@@ -139,6 +151,37 @@ const TITULO_TIPO: Record<string, string> = {
 }
 
 const normal = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+
+/** Número de caso para la persona: año (Colombia) y el id del reporte con 4 dígitos, p. ej. 2026-0417. */
+export const numeroCaso = (id: number, ahoraMs = Date.now()) =>
+  `${new Date(ahoraMs - 5 * 3_600_000).getUTCFullYear()}-${String(id).padStart(4, '0')}`
+
+type Accion =
+  | { tipo: 'respuesta'; respuesta: 'todo' | 'menos' | 'nada'; monto: number | null }
+  | { tipo: 'no' }
+  | { tipo: 'cobro' }
+
+/**
+ * Respuesta a «¿Lo recibiste completo?»: botones Sí, completo / No o incompleto / Me pidieron algo y, tras «No», Nada /
+ * Una parte; también los de los avisos anteriores (Recibí todo / menos / No lo recibí) y en texto SÍ, NO, COBRO, NADA,
+ * PARTE, TODO, MENOS. Mientras se describe un reporte, el texto es la descripción.
+ */
+export function leerAccion(texto: string, boton: string | null, describiendo: boolean): Accion | null {
+  if (boton === 'respuesta_no') return { tipo: 'no' }
+  if (boton === 'respuesta_cobro') return { tipo: 'cobro' }
+  if (boton === 'respuesta_si') return { tipo: 'respuesta', respuesta: 'todo', monto: null }
+  if (boton === 'respuesta_parte') return { tipo: 'respuesta', respuesta: 'menos', monto: null }
+  const desdeBoton = boton ? interpretarRespuesta(boton) : null
+  if (desdeBoton) return { tipo: 'respuesta', respuesta: desdeBoton.respuesta, monto: desdeBoton.montoReportado }
+  if (boton || describiendo) return null
+  const t = normal(texto).replace(/[.!]+$/, '')
+  if (t === 'si') return { tipo: 'respuesta', respuesta: 'todo', monto: null }
+  if (t === 'no') return { tipo: 'no' }
+  if (t === 'cobro' || t.startsWith('me pidieron') || t.startsWith('me cobraron')) return { tipo: 'cobro' }
+  if (t === 'parte' || t === 'una parte') return { tipo: 'respuesta', respuesta: 'menos', monto: null }
+  const r = interpretarRespuesta(texto)
+  return r ? { tipo: 'respuesta', respuesta: r.respuesta, monto: r.montoReportado } : null
+}
 const DOC = /^(CC|CE|TI|PEP|PPT|PA)\s*([0-9A-Za-z.\- ]{3,20})$/i
 /** Sin conversación abierta, un mensaje cuenta como documento sólo si el número trae al menos 5 dígitos. */
 const pareceDocumento = (numero: string) => (numero.match(/\d/g)?.length ?? 0) >= 5
@@ -163,9 +206,10 @@ type Conversacion =
   | { paso: 'fecha'; fin?: Fin; tipo: string; numero: string; intentos?: number }
   | { paso: 'elegir_ayuda'; idProt: string; ayudas: string[]; intentos?: number }
   | { paso: 'error_consulta'; intentos?: number }
-  | { paso: 'describir'; idProt: string | null; error?: boolean; motivo?: 'consulta' | 'inscripcion'; intentos?: number }
+  | { paso: 'describir'; idProt: string | null; ayudaId?: string; error?: boolean; motivo?: 'consulta' | 'inscripcion'; intentos?: number }
   | { paso: 'monto'; confirmacionId: number; intentos?: number }
-  | { paso: 'confirmar'; idProt: string; ayudaId: string; descripcion: string; intentos?: number }
+  | { paso: 'confirmar'; idProt: string; ayudaId: string; descripcion: string; algo?: boolean; intentos?: number }
+  | { paso: 'que_paso'; idProt: string; ayudaId: string; descripcion: string; intentos?: number }
 
 /** Saludos y palabras para volver al inicio: si todo el mensaje es eso, se muestra el menú desde cualquier paso. */
 const PALABRAS_INICIO = new Set([
@@ -382,25 +426,33 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
     return 'ayuda'
   }
 
-  // un botón (o TODO / MENOS / NADA) es una respuesta al aviso aunque haya otra conversación a medias; mientras se
-  // describe un reporte, el texto es la descripción
-  const r = (m.boton ? interpretarRespuesta(m.boton) : null) ??
-    (conv?.paso === 'describir' ? null : interpretarRespuesta(m.texto))
-  if (r) {
-    // la pregunta «¿Recibiste…?» tras una consulta dice de qué ayuda se trata; si no, el aviso al que responde
-    const confirmando = conv?.paso === 'confirmar' ? conv : null
-    const { idProt, ayudaId } = confirmando
-      ? { idProt: confirmando.idProt, ayudaId: confirmando.ayudaId }
+  // un botón (o SÍ / NO / COBRO / NADA / PARTE…) es una respuesta al aviso aunque haya otra conversación a medias
+  const accion = leerAccion(m.texto, m.boton, conv?.paso === 'describir')
+  if (accion) {
+    // «¿Recibiste…?» tras una consulta, o «¿Qué pasó?» al reportar, dicen de qué ayuda se trata; si no, el aviso al
+    // que responde
+    const sobre = conv?.paso === 'confirmar' || conv?.paso === 'que_paso' ? conv : null
+    const { idProt, ayudaId } = sobre
+      ? { idProt: sobre.idProt, ayudaId: sobre.ayudaId }
       : await ayudaDeLaRespuesta(env, telHash, m.respondeA)
-    if (confirmando && r.respuesta === 'nada') return noRecibidaConCaso(env, m, telHash, confirmando.idProt, confirmando.ayudaId, confirmando.descripcion)
     if (idProt && ayudaId) {
-      const confirmacionId = await registrarRespuesta(env, ayudaId, r.respuesta, r.montoReportado)
-      if (r.respuesta === 'menos' && r.montoReportado === null && confirmacionId !== null) {
+      const descripcion = sobre?.descripcion ?? (await descripcionAyuda(env, ayudaId))
+      if (accion.tipo === 'cobro') return reportarCobro(env, m, telHash, idProt, ayudaId)
+      if (accion.tipo === 'no') {
+        // «No o incompleto»: ¿recibió algo? (Nada / Una parte)
+        await guardarConv(env.CACHE, telHash, { paso: 'confirmar', idProt, ayudaId, descripcion, algo: true })
+        await enviarOpciones(env, m, env.TWILIO_PLANTILLA_RECIBIO_ALGO, TEXTOS.recibioAlgo)
+        return 'confirmacion'
+      }
+      // «no recibí nada» abre un caso con número y alerta
+      if (accion.respuesta === 'nada') return noRecibidaConCaso(env, m, telHash, idProt, ayudaId, descripcion)
+      const confirmacionId = await registrarRespuesta(env, ayudaId, accion.respuesta, accion.monto)
+      if (accion.respuesta === 'menos' && accion.monto === null && confirmacionId !== null) {
         await guardarConv(env.CACHE, telHash, { paso: 'monto', confirmacionId })
         await responder(env, m, TEXTOS.pedirMonto, 'acuse', idProt, ayudaId)
       } else {
         if (conv) await guardarConv(env.CACHE, telHash, null)
-        const texto = r.respuesta === 'todo' ? TEXTOS.todo : r.respuesta === 'nada' ? TEXTOS.nada : TEXTOS.menos(r.montoReportado ?? 0)
+        const texto = accion.respuesta === 'todo' ? TEXTOS.todo : TEXTOS.menos(accion.monto ?? 0)
         await responder(env, m, texto, 'acuse', idProt, ayudaId)
       }
       return 'confirmacion'
@@ -525,15 +577,19 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
       await guardarConv(env.CACHE, telHash, null)
       const caso = await insertarReporte(env, {
         canal: 'whatsapp',
+        ...(conv.ayudaId ? { ayudaId: conv.ayudaId } : {}),
         texto: conv.motivo === 'inscripcion' ? `Error en la inscripción (WhatsApp): ${texto}`
           : conv.motivo === 'consulta' || conv.error ? `Error en la consulta por WhatsApp: ${texto}` : texto,
         telefonoHash: telHash
       })
-      await responder(env, m, TEXTOS.reporte(caso), 'acuse', null)
+      await responder(env, m, TEXTOS.reporte(numeroCaso(caso)), 'acuse', null)
       return 'reporte'
     }
     case 'confirmar':
-      return noEntendido(env, m, telHash, conv, `${TEXTOS.confirmarAyuda(conv.descripcion)} ${TEXTOS.volverMenu}`)
+      return noEntendido(env, m, telHash, conv,
+        `${conv.algo ? TEXTOS.recibioAlgo : TEXTOS.confirmarAyuda(conv.descripcion)} ${TEXTOS.volverMenu}`)
+    case 'que_paso':
+      return elegirQuePaso(env, m, telHash, conv)
     case 'monto': {
       // «recibí menos»: el siguiente número es lo que recibió
       const n = Number(m.texto.replace(/[^\d]/g, ''))
@@ -541,9 +597,19 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
       const c = await env.DB.prepare('UPDATE confirmaciones SET monto_reportado = ? WHERE id = ? RETURNING ayuda_id')
         .bind(n, conv.confirmacionId).first<{ ayuda_id: string }>()
       await guardarConv(env.CACHE, telHash, null)
-      // con el monto ya se puede evaluar la regla confirmacion_menos
-      if (c) await generarAlertasAyuda(env, c.ayuda_id)
-      await responder(env, m, TEXTOS.menos(n), 'acuse', null, c?.ayuda_id ?? null)
+      // con el monto ya se puede evaluar la regla confirmacion_menos; la diferencia queda como caso con número
+      if (!c) {
+        await responder(env, m, TEXTOS.menos(n), 'acuse', null, null)
+        return 'monto'
+      }
+      await generarAlertasAyuda(env, c.ayuda_id)
+      const caso = await insertarReporte(env, {
+        canal: 'whatsapp',
+        ayudaId: c.ayuda_id,
+        texto: `Recibió menos de lo registrado: ${n} (reportado por WhatsApp)`,
+        telefonoHash: telHash
+      })
+      await responder(env, m, TEXTOS.menosCaso(n, numeroCaso(caso)), 'acuse', null, c.ayuda_id)
       return 'monto'
     }
     default:
@@ -699,11 +765,11 @@ async function mostrarAyudas(env: Env, m: EntranteTwilio, telHash: string, idPro
   const lineas = ayudas.results.map(
     (a) => `• ${a.programa ?? 'Ayuda'}: ${pesos(a.monto ?? 0)} del ${fechaLarga(a.fecha)} (${ESTADO_LEGIBLE[a.estado] ?? a.estado})`
   )
-  const texto = ['Estas son tus ayudas registradas:', ...lineas, 'Si alguna no te llegó, escribe REPORTAR.'].join('\n')
+  const texto = ['Estas son tus ayudas registradas:', ...lineas, 'Si algo no cuadra, escribe REPORTAR.'].join('\n')
   await registrarConsulta(env, telHash, idProt, 'respondida')
   await responder(env, m, texto, 'respuesta_consulta', idProt)
-  // la más reciente sin confirmar (o ya en revisión): «¿Recibiste…?» con los botones Recibí todo / Recibí menos /
-  // No lo recibí (`TWILIO_PLANTILLA_CONFIRMAR`; sin ella, TODO / MENOS / NADA en texto)
+  // la más reciente sin confirmar (o ya en revisión): «¿Recibiste…?» con los botones Sí, completo / No o incompleto /
+  // Me pidieron algo (`TWILIO_PLANTILLA_CONFIRMAR`; sin ella, SÍ / NO / COBRO en texto)
   const pendiente = ayudas.results.find((a) => a.estado === 'reportada' || a.estado === 'en_disputa')
   if (pendiente) {
     const descripcion = describirAyuda(pendiente)
@@ -737,7 +803,7 @@ async function ofrecerAyudasReporte(
 async function listarAyudasReporte(env: Env, m: EntranteTwilio, telHash: string, idProt: string): Promise<ResultadoTwilio> {
   const ayudas = (await env.DB.prepare(
     `SELECT a.id, p.nombre AS programa, a.monto, a.fecha FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
-     WHERE a.id_protegido = ? AND a.es_agregada = 0 AND a.estado IN ('reportada','confirmada','verificada')
+     WHERE a.id_protegido = ? AND a.es_agregada = 0 AND a.estado IN ('reportada','confirmada','verificada','en_disputa')
      ORDER BY a.fecha DESC, a.rowid DESC LIMIT ?`
   ).bind(idProt, MAX_AYUDAS_REPORTE).all<AyudaReporte>()).results
   if (!ayudas.length) {
@@ -778,7 +844,69 @@ async function elegirAyudaReporte(
     await enviarMenu(env, m, telHash)
     return 'ayuda'
   }
-  return noRecibidaConCaso(env, m, telHash, conv.idProt, a.id, describirAyuda(a))
+  const descripcion = describirAyuda(a)
+  await guardarConv(env.CACHE, telHash, { paso: 'que_paso', idProt: conv.idProt, ayudaId: a.id, descripcion })
+  await enviarOpciones(env, m, env.TWILIO_PLANTILLA_QUE_PASO, TEXTOS.quePaso(descripcion), { 1: descripcion })
+  return 'consulta'
+}
+
+const QUE_PASO = ['que_nada', 'que_menos', 'que_cobro', 'que_otro'] as const
+
+/** «¿Qué pasó?»: no llegó, llegó menos, me cobraron u otro (botón de la lista o 1…4). */
+async function elegirQuePaso(
+  env: Env,
+  m: EntranteTwilio,
+  telHash: string,
+  conv: Extract<Conversacion, { paso: 'que_paso' }>
+): Promise<ResultadoTwilio> {
+  const t = normal(m.texto).replace(/[.)]$/, '')
+  const i = m.boton ? QUE_PASO.indexOf(m.boton as (typeof QUE_PASO)[number]) : /^[1-4]$/.test(t) ? Number(t) - 1 : -1
+  if (i < 0) return noEntendido(env, m, telHash, conv, TEXTOS.quePasoInvalido)
+  const { idProt, ayudaId, descripcion } = conv
+  if (QUE_PASO[i] === 'que_nada') return noRecibidaConCaso(env, m, telHash, idProt, ayudaId, descripcion)
+  if (QUE_PASO[i] === 'que_cobro') return reportarCobro(env, m, telHash, idProt, ayudaId)
+  if (QUE_PASO[i] === 'que_otro') {
+    await guardarConv(env.CACHE, telHash, { paso: 'describir', idProt, ayudaId })
+    await responder(env, m, TEXTOS.pedirOtro, 'respuesta_consulta', idProt, ayudaId)
+    return 'consulta'
+  }
+  // llegó menos: queda la respuesta y se pregunta cuánto
+  const confirmacionId = await registrarRespuesta(env, ayudaId, 'menos', null)
+  if (confirmacionId === null) {
+    await enviarMenu(env, m, telHash)
+    return 'ayuda'
+  }
+  await guardarConv(env.CACHE, telHash, { paso: 'monto', confirmacionId })
+  await responder(env, m, TEXTOS.pedirMonto, 'acuse', idProt, ayudaId)
+  return 'confirmacion'
+}
+
+/**
+ * «Me pidieron algo a cambio»: un caso y una alerta alta `cobro_indebido` para la veeduría. No cambia el estado de la
+ * ayuda ni cuenta como confirmación; cierra los recordatorios.
+ */
+async function reportarCobro(env: Env, m: EntranteTwilio, telHash: string, idProt: string, ayudaId: string): Promise<ResultadoTwilio> {
+  await guardarConv(env.CACHE, telHash, null)
+  const caso = await insertarReporte(env, {
+    canal: 'whatsapp',
+    ayudaId,
+    texto: 'Le pidieron algo a cambio de la ayuda (reportado por WhatsApp)',
+    telefonoHash: telHash
+  })
+  await env.DB.prepare(
+    `INSERT INTO alertas (ayuda_id, tipo, severidad, estado, detalle) VALUES (?, 'cobro_indebido', 'alta', 'abierta', ?)`
+  ).bind(ayudaId, `Reporte ciudadano ${caso}: le pidieron algo a cambio (WhatsApp)`).run()
+  await cerrarSeguimiento(env, ayudaId)
+  await responder(env, m, TEXTOS.cobro(numeroCaso(caso)), 'acuse', idProt, ayudaId)
+  return 'reporte'
+}
+
+/** «Programa de $monto del fecha» de una ayuda, para las preguntas. */
+async function descripcionAyuda(env: Env, ayudaId: string): Promise<string> {
+  const a = await env.DB.prepare(
+    `SELECT a.id, p.nombre AS programa, a.monto, a.fecha FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id WHERE a.id = ?`
+  ).bind(ayudaId).first<AyudaReporte>()
+  return a ? describirAyuda(a) : 'tu ayuda'
 }
 
 /** «No la recibí» de una ayuda ya identificada: respuesta `nada`, alerta y un caso con número. */
@@ -799,7 +927,7 @@ async function noRecibidaConCaso(
     texto: 'No recibió la ayuda (reportado por WhatsApp)',
     telefonoHash: telHash
   })
-  await responder(env, m, TEXTOS.noRecibida(descripcion, caso), 'acuse', idProt, ayudaId)
+  await responder(env, m, TEXTOS.noRecibida(descripcion, numeroCaso(caso)), 'acuse', idProt, ayudaId)
   return 'confirmacion'
 }
 

@@ -8,7 +8,7 @@ import { enviarAviso, procesarAvisos, registrarAviso } from '../../src/services/
 import { hashFechaExpedicion, hashTelefono } from '../../src/services/beneficiarios.ts'
 import { idProtegido } from '../../src/services/identity.ts'
 import type { enviarPlantilla } from '../../src/services/twilio.ts'
-import { crearCodigoConsulta, esInicio, leerEntrante, leerFecha, TEXTOS, validarFecha, validarNumero, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
+import { crearCodigoConsulta, esInicio, numeroCaso, leerEntrante, leerFecha, TEXTOS, validarFecha, validarNumero, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
 import type { AppEnv } from '../../src/types.ts'
 import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
 
@@ -109,7 +109,10 @@ describe('avisos: envío y recordatorios', () => {
       await new Promise((r) => setTimeout(r, 5))
       return { sid: `SIMULADO-${Math.random()}`, simulado: true }
     }) as unknown as typeof enviarPlantilla
-    const r = await Promise.all([enviarAviso(env, 'ay1', ahora, { enviar }), enviarAviso(env, 'ay1', ahora, { enviar })])
+    // el aviso sale 2 horas después de la entrega
+    expect(await enviarAviso(env, 'ay1', co('2026-12-13T11:59'), { enviar })).toBe('omitido')
+    const luego = co('2026-12-13T12:00')
+    const r = await Promise.all([enviarAviso(env, 'ay1', luego, { enviar }), enviarAviso(env, 'ay1', luego, { enviar })])
     expect(r.sort()).toEqual(['enviado', 'omitido'])
     expect(enviar).toHaveBeenCalledTimes(1)
     expect(seguimiento('ay1').avisos).toBe(1)
@@ -196,7 +199,7 @@ describe('mensajes entrantes', () => {
     ayuda('nueva', id, '2026-12-10')
     for (const a of ['vieja', 'nueva']) {
       await registrarAviso(env, a, co('2026-12-13T10:00'))
-      await enviarAviso(env, a, co('2026-12-13T10:00'))
+      await enviarAviso(env, a, co('2026-12-13T12:00'))
     }
     const sid = (db.prepare(`SELECT twilio_sid FROM notificaciones WHERE ayuda_id = 'vieja'`).get() as { twilio_sid: string }).twilio_sid
     const sidValido = sid.replace(/[^A-Za-z0-9]/g, '')
@@ -343,6 +346,8 @@ describe('menú de inicio, reporte de una ayuda no recibida y sin bucles', () =>
     expect(consultas('respondida')).toBe(1)
     // directo a la lista de sus ayudas
     expect(await procesarEntrante(env, entrante('REPORTAR'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('1'))).toBe('consulta')
+    // ¿qué pasó? 1 = no llegó
     expect(await procesarEntrante(env, entrante('1'))).toBe('confirmacion')
     expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ay1' AND respuesta = 'nada'`)).toBe(1)
     expect(await procesarEntrante(env, entrante('Consultar mis ayudas', { boton: 'menu_consultar' }))).toBe('consulta')
@@ -377,15 +382,18 @@ describe('menú de inicio, reporte de una ayuda no recibida y sin bucles', () =>
     expect(await procesarEntrante(env, entrante('15/03/2010'))).toBe('consulta')
     // la lista va de la más reciente a la más vieja: 2 = «vieja»; 9 no es una opción
     expect(await procesarEntrante(env, entrante('9'))).toBe('consulta')
-    expect(await procesarEntrante(env, entrante('2'))).toBe('confirmacion')
+    expect(await procesarEntrante(env, entrante('2'))).toBe('consulta')
+    // ¿qué pasó?: 5 no es una opción; «No llegó» de la lista
+    expect(await procesarEntrante(env, entrante('5'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('No llegó', { boton: 'que_nada' }))).toBe('confirmacion')
     expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'vieja' AND respuesta = 'nada'`)).toBe(1)
     expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'nueva'`)).toBe(0)
     expect((db.prepare(`SELECT estado FROM ayudas WHERE id = 'vieja'`).get() as { estado: string }).estado).toBe('en_disputa')
     expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'vieja'`)).toBeGreaterThan(0)
     // el caso: un reporte ligado a la ayuda, sin texto de la persona
     expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'vieja'`)).toBe(1)
-    expect(TEXTOS.noRecibida('Arriendo de $300.000', 7)).toMatch(/generamos una alerta\. El número de tu caso es 7\./)
-    expect(TEXTOS.reporte(8)).toMatch(/El número de tu caso es 8\./)
+    expect(TEXTOS.noRecibida('Arriendo de $300.000', '2026-0007')).toMatch(/generamos una alerta\. El número de tu caso es 2026-0007\./)
+    expect(TEXTOS.reporte('2026-0008')).toMatch(/El número de tu caso es 2026-0008\./)
   })
 
   it('reportar otra ayuda que no aparece, o sin datos que coincidan: se describe y queda como reporte', async () => {
@@ -514,6 +522,68 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     expect(contar(`SELECT COUNT(*) AS n FROM ayudas WHERE id = 'ay1' AND estado = 'en_disputa'`)).toBe(1)
     expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'ay1'`)).toBe(1)
     expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ay1' AND respuesta = 'nada'`)).toBe(1)
+  })
+
+  it('«No o incompleto» pregunta si recibió algo: «Una parte» pide el monto y deja caso; «Nada» deja caso', async () => {
+    env = { ...env, TWILIO_PLANTILLA_RECIBIO_ALGO: 'HX' + 'd'.repeat(32) } as Env
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id, '2026-12-10', 400000)
+    await procesarEntrante(env, entrante(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)}`))
+    expect(await procesarEntrante(env, entrante('No o incompleto', { boton: 'respuesta_no' }))).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM notificaciones WHERE plantilla = ?`, 'HX' + 'd'.repeat(32))).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones`)).toBe(0)
+    expect(await procesarEntrante(env, entrante('Una parte', { boton: 'respuesta_parte' }))).toBe('confirmacion')
+    expect(await procesarEntrante(env, entrante('150.000'))).toBe('monto')
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ay1' AND respuesta = 'menos' AND monto_reportado = 150000`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'ay1' AND tipo = 'confirmacion_menos'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'ay1'`)).toBe(1)
+    // en texto: NO y luego NADA
+    ayuda('ay2', id, '2026-12-11', 100000)
+    await procesarEntrante(env, entrante(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)}`))
+    expect(await procesarEntrante(env, entrante('No'))).toBe('confirmacion')
+    expect(await procesarEntrante(env, entrante('nada'))).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM ayudas WHERE id = 'ay2' AND estado = 'en_disputa'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'ay2'`)).toBe(1)
+  })
+
+  it('«Me pidieron algo»: caso y alerta alta de cobro para la veeduría; no confirma la ayuda y cierra los recordatorios', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await registrarAviso(env, 'ay1', co('2026-12-13T10:00'))
+    await enviarAviso(env, 'ay1', co('2026-12-13T12:00'))
+    expect(await procesarEntrante(env, entrante('Me pidieron algo', { boton: 'respuesta_cobro' }))).toBe('reporte')
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'ay1' AND tipo = 'cobro_indebido' AND severidad = 'alta'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'ay1'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones`)).toBe(0)
+    expect(seguimiento('ay1').estado).not.toBe('pendiente')
+    expect(TEXTOS.cobro('2026-0417')).toMatch(/Lo revisa la veeduría\. El número de tu caso es 2026-0417\./)
+  })
+
+  it('reportar: ¿qué pasó? «Llegó menos» pide el monto, «Me cobraron» va a la veeduría, «Otro» pide describirlo', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id, '2026-12-10')
+    ayuda('ay2', id, '2026-12-09')
+    ayuda('ay3', id, '2026-12-08')
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
+    const elegir = async (n: string, opcion: string) => {
+      await procesarEntrante(env, entrante('REPORTAR'))
+      await procesarEntrante(env, entrante(n))
+      return procesarEntrante(env, entrante(opcion))
+    }
+    expect(await elegir('1', '2')).toBe('confirmacion')
+    expect(await procesarEntrante(env, entrante('$90.000'))).toBe('monto')
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ay1' AND respuesta = 'menos' AND monto_reportado = 90000`)).toBe(1)
+    expect(await elegir('2', '3')).toBe('reporte')
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'ay2' AND tipo = 'cobro_indebido'`)).toBe(1)
+    expect(await elegir('3', '4')).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('Me entregaron un kit dañado'))).toBe('reporte')
+    expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'ay3'`)).toBe(1)
+  })
+
+  it('numeroCaso: año de Colombia y el id con 4 dígitos', () => {
+    expect(numeroCaso(417, co('2026-12-13T10:00'))).toBe('2026-0417')
+    expect(numeroCaso(7, Date.parse('2027-01-01T03:00:00Z'))).toBe('2026-0007')
   })
 
   it('una respuesta que no es Recibí todo / menos / nada repite la pregunta', async () => {

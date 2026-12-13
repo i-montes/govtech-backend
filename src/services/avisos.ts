@@ -49,8 +49,12 @@ async function revocado(db: D1Database, idProtegido: string): Promise<boolean> {
   return r?.autorizado === 0
 }
 
+/** El aviso de pago sale 2 horas después de registrada la entrega, cuando la persona ya no está frente al funcionario. */
+export const ESPERA_AVISO_MS = 2 * 3_600_000
+
 /**
- * Empieza el seguimiento de una ayuda. Sólo individuales, reales y con beneficiario; si ya tiene fila, no hace nada.
+ * Empieza el seguimiento de una ayuda; el primer aviso queda para dentro de `ESPERA_AVISO_MS` (fuera de la franja
+ * nocturna). Sólo individuales, reales y con beneficiario; si ya tiene fila, no hace nada.
  * Devuelve el estado inicial o null si la ayuda no aplica.
  */
 export async function registrarAviso(env: Env, ayudaId: string, ahoraMs = Date.now()): Promise<string | null> {
@@ -69,7 +73,7 @@ export async function registrarAviso(env: Env, ayudaId: string, ahoraMs = Date.n
       `INSERT INTO seguimiento_confirmacion (ayuda_id, estado, avisos, proximo_aviso_en) VALUES (?, ?, 0, ?)
        ON CONFLICT (ayuda_id) DO NOTHING`
     )
-    .bind(ayudaId, estado, estado === 'pendiente' ? ahoraIso(momentoPermitido(ahoraMs, ahoraMs)) : null)
+    .bind(ayudaId, estado, estado === 'pendiente' ? ahoraIso(momentoPermitido(ahoraMs + ESPERA_AVISO_MS, ahoraMs)) : null)
     .run()
   return r.meta.changes ? estado : null
 }

@@ -67,17 +67,19 @@ export default defineConfig(({ mode }) => {
       TWILIO_WHATSAPP_FROM: bindings.text('whatsapp:+18555077533'),
       // Plantillas de la Content API de Twilio (HX…). Pago y recordatorio: aprobación de Meta (utility); sin ella el
       // envío falla y se reintenta cada hora. Tipo de documento y menú: sólo van dentro de la conversación.
-      TWILIO_PLANTILLA_PAGO: bindings.text('HXafd349bd674a099fc4eb21a34fc4cb9d'),
-      TWILIO_PLANTILLA_RECORDATORIO: bindings.text('HXbed5e268e726bc17afc1db9181159e6e'),
+      TWILIO_PLANTILLA_PAGO: bindings.text('HX5832e15b530d68291ae850f9aee3abda'),
+      TWILIO_PLANTILLA_RECORDATORIO: bindings.text('HX5e1a375751d62749f98a2dc36fd897b9'),
       TWILIO_PLANTILLA_TIPO_DOC: bindings.text('HX3136a5883c8a03d69289b31fcea1ad2f'),
       // Menú de inicio (botones «Consultar mis ayudas» / «No recibí una ayuda»); sólo dentro de la conversación.
-      TWILIO_PLANTILLA_MENU: bindings.text('HX0254f00e8fa3e0b611d15f54d5171685'),
+      TWILIO_PLANTILLA_MENU: bindings.text('HXa150fc44e4f3f05c2fe24beaacb33488'),
       // Bienvenida al inscribirse («Reportar un error» / «Ver opciones»): aprobación de Meta (utility), como el pago.
       TWILIO_PLANTILLA_BIENVENIDA: bindings.text('HX5efc347b685cc812f01eee1d8f65890c'),
       // «No encontramos registros {{1}}…» con «Intentar de nuevo» / «Reportar un error» / «Volver al menú»; sólo dentro
       // de la conversación.
       TWILIO_PLANTILLA_NO_COINCIDE: bindings.text('HXbbcc8744d9b65405f5bd678e9827bc30'),
-      TWILIO_PLANTILLA_CONFIRMAR: bindings.text('HX2d2e3c924cc3d78db7f0d7d45055487b'),
+      TWILIO_PLANTILLA_CONFIRMAR: bindings.text('HX0e6c654560376df642e0670da64ceebf'),
+      TWILIO_PLANTILLA_RECIBIO_ALGO: bindings.text('HXc0e1ab39235ac70d2eb211226225930e'),
+      TWILIO_PLANTILLA_QUE_PASO: bindings.text('HXe0515ea58ee681409de60a34a27535f1'),
       MAX_RECORDATORIOS: bindings.text('3'),
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),

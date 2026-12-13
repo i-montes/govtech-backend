@@ -353,7 +353,7 @@ Los campos públicos de una alerta (`titulo`, `descripcion_publica`, `proximo_pa
 
 Avisos de pago, confirmación y consulta de ayudas por WhatsApp. Diseño: [docs/superpowers/specs/2026-12-13-whatsapp-twilio-design.md](superpowers/specs/2026-12-13-whatsapp-twilio-design.md).
 
-- **Aviso de pago.** Cuando entra una ayuda individual (`POST /entregas`, import o pipeline) de un beneficiario registrado con teléfono, se le envía la plantilla de pago con tres botones: *Recibí todo*, *Recibí menos*, *No lo recibí*.
+- **Aviso de pago.** Cuando entra una ayuda individual (`POST /entregas`, import o pipeline) de un beneficiario registrado con teléfono, dos horas después se le envía la plantilla de pago con tres botones: *Sí, completo*, *No o incompleto* (luego *Nada* / *Una parte*) y *Me pidieron algo* (caso y alerta `cobro_indebido` para la veeduría). `POST /notificaciones/ayudas/{id}` lo envía ya.
 - **Recordatorios.** Si no responde, uno cada 24 h desde el aviso anterior, hasta 3 (`MAX_RECORDATORIOS`). Después la ayuda queda `sin_respuesta` con la alerta `sin_confirmacion`.
 - **Horario.** Nunca se envía entre las 9:00 p. m. y las 5:00 a. m. de Colombia: lo que caiga ahí se corre al borde más cercano (10 p. m. → 9 p. m.; 4 a. m. → 5 a. m.).
 - **Respuesta.** Botón o texto TODO / MENOS [monto] / NADA → confirmación; la ayuda pasa a `confirmada` o `en_disputa`. «Recibí menos» sin monto: se le pregunta cuánto.
