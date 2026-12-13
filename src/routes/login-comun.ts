@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { HTTPException } from 'hono/http-exception'
 import type { Context, MiddlewareHandler } from 'hono'
 import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
@@ -44,3 +45,19 @@ export const sinCache: MiddlewareHandler = async (c, next) => {
   await next()
   c.header('Cache-Control', 'no-store')
 }
+
+const fechaValida = (f: string) => {
+  const d = new Date(`${f}T00:00:00.000Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f
+}
+
+/** Campos del documento y la fecha de expedición, iguales en el login del operador y el alta del panel. */
+export const camposDocumento = {
+  tipo_documento: z.enum(['CC', 'PPT', 'PA']),
+  numero: z.string(),
+  fecha_expedicion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(fechaValida)
+}
+
+/** Refinamiento del número según el tipo: `CC` solo dígitos; `PPT` y `PA`, 3 a 20 alfanuméricos. */
+export const numeroDocumentoValido = (d: { tipo_documento: string; numero: string }): boolean =>
+  (d.tipo_documento === 'CC' ? /^\d{3,20}$/ : /^[A-Za-z0-9]{3,20}$/).test(d.numero)

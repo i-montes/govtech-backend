@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import { ApiError } from '../lib/errors.ts'
-import { datosInvalidos, errorDeLogin, limiteSesion, origenDe } from './login-comun.ts'
+import { camposDocumento, datosInvalidos, errorDeLogin, limiteSesion, numeroDocumentoValido, origenDe } from './login-comun.ts'
 import {
   contarEntregasDelOperador,
   obtenerCompatibilidadDeJornada,
@@ -25,18 +25,7 @@ export const operador = new Hono<AppEnv>()
 
 operador.onError(errorDeLogin)
 
-const fechaValida = (f: string) => {
-  const d = new Date(`${f}T00:00:00.000Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f
-}
-
-const codigoSchema = z
-  .object({
-    tipo_documento: z.enum(['CC', 'PPT', 'PA']),
-    numero: z.string(),
-    fecha_expedicion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(fechaValida)
-  })
-  .refine((d) => (d.tipo_documento === 'CC' ? /^\d{3,20}$/ : /^[A-Za-z0-9]{3,20}$/).test(d.numero))
+const codigoSchema = z.object(camposDocumento).refine(numeroDocumentoValido)
 
 const verificarSchema = z.object({
   solicitud: z.string().regex(/^[a-z0-9]{16}$/),

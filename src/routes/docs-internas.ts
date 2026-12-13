@@ -252,7 +252,7 @@ export function registrarDocsInternas(registro: Registro) {
     description:
       'Desactiva al usuario (operador o cuenta del panel) y revoca todas sus sesiones vivas, `vso_…` y `vsp_…`: la siguiente petición con su token da 401 `sesion_invalida`. `sesiones_revocadas` suma las de ambos tipos.',
     security: admin,
-    request: { params: idParam('usr_demo_a', 'Id del usuario operador (letras, dígitos, `_` y `-`, hasta 64).') },
+    request: { params: idParam('usr_demo_a', 'Id del usuario (operador o del panel; letras, dígitos, `_` y `-`, hasta 64).') },
     responses: {
       200: json(z.object({ id: z.string(), estado: z.literal('desactivado'), sesiones_revocadas: z.number().int() })),
       401: adminNoAutorizado,

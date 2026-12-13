@@ -40,6 +40,7 @@ import {
   type Scope
 } from '../services/tokens.ts'
 import type { AppEnv } from '../types.ts'
+import { camposDocumento, numeroDocumentoValido } from './login-comun.ts'
 
 export const admin = new Hono<AppEnv>()
 
@@ -161,11 +162,6 @@ admin.post('/usuarios/:id/desactivar', async (c) => {
 
 // ------------------------------------------------------------ alta provisional de cuentas del panel
 
-const fechaValida = (f: string) => {
-  const d = new Date(`${f}T00:00:00.000Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f
-}
-
 const cuentaPanelSchema = z
   .object({
     nombre: z.string().trim().min(1).max(200),
@@ -173,11 +169,9 @@ const cuentaPanelSchema = z
     rol: z.enum(['funcionario', 'veeduria']),
     entidad_id: z.string().regex(ID_OPERADOR).optional(),
     telefono: z.string().regex(/^\+[1-9]\d{7,14}$/),
-    tipo_documento: z.enum(['CC', 'PPT', 'PA']),
-    numero: z.string(),
-    fecha_expedicion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(fechaValida)
+    ...camposDocumento
   })
-  .refine((d) => (d.tipo_documento === 'CC' ? /^\d{3,20}$/ : /^[A-Za-z0-9]{3,20}$/).test(d.numero))
+  .refine(numeroDocumentoValido)
   .refine((d) => d.rol !== 'funcionario' || d.entidad_id !== undefined)
 
 /**
