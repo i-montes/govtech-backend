@@ -9,6 +9,7 @@ import { insertarReporte } from '../db/queries.ts'
 import { timingSafeEqual } from '../lib/crypto.ts'
 import { resumenError } from '../lib/errors.ts'
 import { generarAlertasAyuda } from './alerts.ts'
+import { publicarAlertasDemo } from './alertas-demo.ts'
 import { cerrarSeguimiento, fechaLarga, pesos, revocarAvisos } from './avisos.ts'
 import { hashFechaExpedicion, hashTelefono } from './beneficiarios.ts'
 import { idProtegido } from './identity.ts'
@@ -603,6 +604,7 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
         return 'monto'
       }
       await generarAlertasAyuda(env, c.ayuda_id)
+      await publicarSiEsDemo(env, c.ayuda_id)
       const caso = await insertarReporte(env, {
         canal: 'whatsapp',
         ayudaId: c.ayuda_id,
@@ -649,7 +651,17 @@ async function registrarRespuesta(
     .bind(respuesta === 'todo' ? 'confirmada' : 'en_disputa', ayudaId).run()
   await cerrarSeguimiento(env, ayudaId)
   await generarAlertasAyuda(env, ayudaId)
+  await publicarSiEsDemo(env, ayudaId)
   return c?.id ?? null
+}
+
+/**
+ * Una ayuda de demostración (la prueba del jurado): su alerta sale ya en el portal con demo=1. Las de ayudas reales
+ * nunca se publican (R11).
+ */
+async function publicarSiEsDemo(env: Env, ayudaId: string): Promise<void> {
+  const a = await env.DB.prepare('SELECT sintetico FROM ayudas WHERE id = ?').bind(ayudaId).first<{ sintetico: number }>()
+  if (a?.sintetico === 1) await publicarAlertasDemo(env.DB)
 }
 
 /**

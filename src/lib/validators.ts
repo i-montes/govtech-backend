@@ -103,7 +103,9 @@ export const entregaSchema = z
     divipola: z.string().regex(/^\d{5}$/, 'divipola: código DANE de 5 dígitos').optional(),
     comuna: texto(40).optional(),
     es_agregada: z.union([z.literal(0), z.literal(1)]).default(0),
-    n_beneficiarios: z.number().int().min(1).max(1_000_000).optional()
+    n_beneficiarios: z.number().int().min(1).max(1_000_000).optional(),
+    // 1: dato de demostración (p. ej. la prueba del jurado): sólo sale en el portal con demo=1, nunca con los reales
+    sintetico: z.union([z.literal(0), z.literal(1)]).default(0)
   })
   .superRefine((e, ctx) => {
     // Agregada: cuenta personas sin identificarlas. Individual: siempre de un beneficiario.

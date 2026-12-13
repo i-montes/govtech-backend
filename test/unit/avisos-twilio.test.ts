@@ -581,6 +581,33 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'ay3'`)).toBe(1)
   })
 
+  it('pago de demostración (prueba del jurado): recibe el aviso y su «no lo recibí» sale publicado para demo=1', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    db.prepare(
+      `INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, estado, municipio, es_agregada, sintetico)
+       VALUES ('demo1', ?, 'e1', 'p1', 200000, 'transferencia', '2026-12-13', 'api', 'reportada', 'Cali', 0, 1)`
+    ).run(id)
+    expect(await registrarAviso(env, 'demo1', co('2026-12-13T10:00'))).toBe('pendiente')
+    await procesarEntrante(env, entrante(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)}`))
+    await procesarEntrante(env, entrante('No o incompleto', { boton: 'respuesta_no' }))
+    await procesarEntrante(env, entrante('Nada', { boton: 'respuesta_nada' }))
+    const al = db.prepare(`SELECT referencia_publica, titulo, municipio, estado_entrega FROM alertas WHERE ayuda_id = 'demo1' AND tipo = 'confirmacion_nada'`)
+      .get() as { referencia_publica: string | null; titulo: string | null; municipio: string | null; estado_entrega: string | null }
+    expect(al.referencia_publica).toMatch(/^REC-\d{4}$/)
+    expect(al.titulo).toBe('La persona dice que no recibió el apoyo')
+    expect(al.municipio).toBe('Cali')
+    expect(al.estado_entrega).toBe('con_alerta')
+  })
+
+  it('una ayuda real nunca se publica (R11)', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('real1', id)
+    await procesarEntrante(env, entrante(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)}`))
+    await procesarEntrante(env, entrante('nada'))
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'real1'`)).toBeGreaterThan(0)
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'real1' AND referencia_publica IS NOT NULL`)).toBe(0)
+  })
+
   it('numeroCaso: año de Colombia y el id con 4 dígitos', () => {
     expect(numeroCaso(417, co('2026-12-13T10:00'))).toBe('2026-0417')
     expect(numeroCaso(7, Date.parse('2027-01-01T03:00:00Z'))).toBe('2026-0007')

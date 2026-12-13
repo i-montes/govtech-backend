@@ -66,7 +66,9 @@ export async function registrarAviso(env: Env, ayudaId: string, ahoraMs = Date.n
     )
     .bind(ayudaId)
     .first<Fila>()
-  if (!a || !a.id_protegido || a.es_agregada === 1 || a.sintetico === 1) return null
+  // los datos sintéticos de la demo no tienen teléfono; una ayuda de demostración de alguien inscrito con teléfono
+  // (la prueba del jurado) sí recibe el aviso
+  if (!a || !a.id_protegido || a.es_agregada === 1 || (a.sintetico === 1 && !a.telefono_cifrado)) return null
   const estado = !a.telefono_cifrado ? 'sin_telefono' : (await revocado(db, String(a.id_protegido))) ? 'revocado' : 'pendiente'
   const r = await db
     .prepare(

@@ -35,12 +35,25 @@ export async function publicarAlertasDemo(db: D1Database, ahora = new Date().toI
     )
     .bind(ahora)
     .run()
+  // las que generó la respuesta por WhatsApp (p. ej. la prueba del jurado) llegan sin los campos públicos: se completan
   const publicadas = await db
     .prepare(
-      `UPDATE alertas SET referencia_publica = 'REC-' || printf('%04d', id)
+      `UPDATE alertas SET referencia_publica = 'REC-' || printf('%04d', id),
+         titulo = COALESCE(titulo, CASE tipo WHEN 'confirmacion_nada' THEN 'La persona dice que no recibió el apoyo'
+           ELSE 'La persona dice que recibió menos de lo registrado' END),
+         descripcion_publica = COALESCE(descripcion_publica, CASE tipo WHEN 'confirmacion_nada'
+           THEN 'La entidad reportó el pago como entregado, pero la confirmación por WhatsApp dice que no llegó.'
+           ELSE 'La entidad reportó un pago mayor al que la persona confirma haber recibido por WhatsApp.' END),
+         estado_entrega = COALESCE(estado_entrega, 'con_alerta'),
+         proximo_paso = COALESCE(proximo_paso, 'El operador debe revisar el pago con su soporte y responder en 5 días hábiles.'),
+         municipio = COALESCE(municipio, (SELECT a.municipio FROM ayudas a WHERE a.id = alertas.ayuda_id)),
+         comuna = COALESCE(comuna, (SELECT a.comuna FROM ayudas a WHERE a.id = alertas.ayuda_id)),
+         programa_id = COALESCE(programa_id, (SELECT a.programa_id FROM ayudas a WHERE a.id = alertas.ayuda_id)),
+         detalle_disponible = 1, actualizada = ?
        WHERE referencia_publica IS NULL AND tipo IN ('confirmacion_nada', 'confirmacion_menos')
          AND ayuda_id IN (SELECT id FROM ayudas WHERE sintetico = 1)`
     )
+    .bind(ahora)
     .run()
   return { nuevas: insertadas.meta.changes ?? 0, publicadas: publicadas.meta.changes ?? 0 }
 }

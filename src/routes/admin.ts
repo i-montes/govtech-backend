@@ -28,6 +28,7 @@ import { adminTokenSchema, alFallar, correo } from '../lib/validators.ts'
 import { tokenInvalido } from '../middleware/auth.ts'
 import { revocarSesiones } from '../services/acceso-operador.ts'
 import { revocarSesionesPanelDeUsuario } from '../services/acceso-panel.ts'
+import { publicarAlertasDemo } from '../services/alertas-demo.ts'
 import { asegurarDemo } from '../services/demo-operador.ts'
 import { idProtegido } from '../services/identity.ts'
 import { AVISO_TOKEN } from '../services/registro.ts'
@@ -56,10 +57,14 @@ admin.use('*', async (c, next) => {
   await next()
 })
 
-/** Siembra (idempotente) los datos de ejemplo del operador para hoy, hora de Colombia. */
+/**
+ * Siembra (idempotente) los datos de ejemplo del operador para hoy, hora de Colombia, y publica las alertas de la demo
+ * (sólo ayudas sintéticas), lo mismo que el cron de las 00:05.
+ */
 admin.post('/demo/sembrar', async (c) => {
   const { jornadaId, creadas } = await asegurarDemo(c.env, Date.now())
-  return c.json({ jornada_id: jornadaId, creadas })
+  const alertas = await publicarAlertasDemo(c.env.DB)
+  return c.json({ jornada_id: jornadaId, creadas, alertas })
 })
 
 /** Alta de funcionarios: consumidor `activo` y token con los scopes pedidos. */

@@ -37,7 +37,8 @@ entregasRouter.post('/', ...conTokenInterno(), zValidator('json', entregaSchema,
     divipola: e.divipola ?? null,
     comuna: e.comuna ?? null,
     esAgregada: e.es_agregada,
-    nBeneficiarios: e.n_beneficiarios ?? null
+    nBeneficiarios: e.n_beneficiarios ?? null,
+    sintetico: e.sintetico
   })
   // aviso por WhatsApp: no demora la respuesta; respeta la franja de 9 p. m. a 5 a. m.
   if (e.es_agregada === 0) {
