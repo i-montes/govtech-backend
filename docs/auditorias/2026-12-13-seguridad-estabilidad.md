@@ -129,3 +129,18 @@ Diferencias código ↔ OpenAPI: **no se verificaron una por una** (requiere baj
 | 10 | S-11, S-13, S-14, S-09 | `localhost` fuera de producción, `.env*`, `bun audit fix`, comparación por sha256 | S | `cloudflare.config.ts`, `.gitignore`, `package.json`, `src/services/whatsapp-twilio.ts` |
 | 11 | E-05, E-06 | `try/catch` por fila en avisos; `resumenError` en la bitácora | S | `src/services/avisos.ts`, `src/workers/seguimiento.ts` |
 | 12 | S-07, S-08, S-10, S-15 | Decisiones de producción: fail-closed, `ADMIN_TOKEN` mínimo, rotación de clave AES | L | `src/middleware/rate-limit.ts`, `src/routes/admin.ts`, `src/lib/cifrado.ts` |
+
+## Anexo: segunda pasada independiente (misma fecha, otra ejecución de la rutina)
+
+Una segunda ejecución de esta rutina, también sin acceso a producción (mismo bloqueo del proxy; la solicitud de añadir el host al entorno requiere aprobación humana y fue rechazada), revisó el código por su cuenta. Confirma lo anterior (typecheck OK, 420/420 tests, `bun audit` con 1 moderada de esbuild, sin secretos reales) y aporta estos puntos que no aparecen arriba. Todo es lectura de código; nada se probó en vivo.
+
+| ID | Sev. | Descripción | Evidencia | Corrección sugerida |
+|---|---|---|---|---|
+| A-01 | baja | `departamento` en `/v1/seguimiento/programas` se enlaza con `bind`, pero se arma como `%${q.departamento}%` sin escapar y sin `ESCAPE`: `%` y `_` son comodines. `transparencia.ts` ya lo resuelve con `comoTexto`. Exige token `vrd_`; no hay fuga, solo resultados que no corresponden. | `src/routes/v1/seguimiento.ts:167-169` frente a `src/services/transparencia.ts:46-47` | Reutilizar `comoTexto` y `ESCAPE '\\'`. |
+| A-02 | baja | `LIMIT ${porPagina} OFFSET ${...}` va interpolado en `programa_pares`. Seguro hoy (zod fuerza un entero de 1 a 200), frágil si cambia el esquema. | `src/routes/v1/seguimiento.ts:207` | `LIMIT ? OFFSET ?` con `bind`. |
+| A-03 | media (sin confirmar) | Complemento a S-03: además de la diferencia entre meses, los totales publicados junto a las celdas visibles permiten deducir la suma de las suprimidas. Si queda una sola celda suprimida (p. ej. una comuna), su valor exacto (<5) sale de `total - Σ visibles`. `celdas_suprimidas` indica cuántas son. | `src/services/portal.ts:176-203` (total sin compensar), `:222-238` (`visibles`, `celdas_suprimidas`); `src/services/transparencia.ts:561-567` | Supresión complementaria: suprimir también la menor celda visible cuando solo hay una suprimida, o agrupar las suprimidas en «otras» con k ≥ 5. Probar en vivo con filtros de una comuna o un programa. |
+| A-04 | informativa | Un token con formato válido e id inventado cuesta una lectura de KV y una consulta a D1 por petición; no se cachea el resultado negativo. Queda detrás del límite por IP (100/min). | `src/services/tokens.ts:91-115` | Cachear negativos 30 a 60 s en KV. |
+| A-05 | informativa | El cifrado del teléfono no usa AAD: un cifrado copiado a otra fila de `beneficiarios` se descifra igual. Exige acceso de escritura a D1. | `src/lib/cifrado.ts:19-33` | `v2:` con `additionalData = id_protegido`. |
+| A-06 | informativa | `.dev.vars.example:21` trae `TELEFONO_CLAVE=ZGV2LXRlbGVmb25vLWNsYXZlLTMyLWJ5dGVzLW5vLXU=`, que decodifica a `dev-telefono-clave-32-bytes-no-u`. Es un valor de ejemplo evidente; solo importaría si producción usara esa misma clave. | `.dev.vars.example:21` | Confirmar que la clave de producción es distinta y poner un marcador no válido en el ejemplo. |
+
+Backlog adicional: A-03 (M; `src/services/portal.ts`, `src/services/transparencia.ts`, tests de portal) junto con S-03; A-01 y A-02 (S; `src/routes/v1/seguimiento.ts`); A-04, A-05 y A-06 (S; `src/services/tokens.ts`, `src/lib/cifrado.ts`, `.dev.vars.example`).
