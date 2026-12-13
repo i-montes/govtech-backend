@@ -49,7 +49,8 @@ Decisión de Claude, anunciada a la usuaria: el enfoque 1.
 Todas las tablas son nuevas, salvo que se indique otra cosa. Los nombres siguen el estilo del esquema actual (español, snake_case).
 
 **`usuarios`**: personas que entran a la app o al panel. Un documento o un celular solo pueden tener un rol.
-- `id` texto PK; `rol` en (`operador`, `funcionario`, `veeduria`), y en esta fase solo se usa `operador`; `entidad_id` → `entidades`; `nombre`.
+- `id` texto PK; `rol` en (`operador`, `funcionario`, `veeduria`), y en esta fase solo se usa `operador`; `nombre`.
+- `entidad_id` → `entidades`: la organización con la que trabaja la persona. Para un operador es su empresa (nombre y NIT viven en `entidades`), no la entidad pública de la jornada, que sale de `puntos.entidad_id`. *(Pedido de la usuaria: no se agregan columnas de organización a `usuarios`.)*
 - `documento_hash` = el mismo `idProtegido(tipo, número)` que usan los beneficiarios (HMAC con `HMAC_SECRET` sobre `"TIPO:número"`), UNIQUE.
 - `tipo_documento` en (`CC`, `PPT`, `PA`). La pantalla dice Cédula, PPT y Pasaporte.
 - `fecha_expedicion_hash` = HMAC(`HMAC_SECRET`, `"fexp:" + documento_hash + ":" + AAAA-MM-DD`).
@@ -197,7 +198,7 @@ Hay tres modos, según el entorno:
 
 ## Datos de ejemplo (semilla)
 
-- Entidad "Alcaldía de Cali" (ya existe en la semilla actual) y punto "Punto Centro".
+- Entidades propias de la demo: `demo_ent_cali` "Alcaldía de Cali" (NIT 890399011-3), dueña del punto "Punto Centro"; `demo_ent_operador` "Operador Logístico del Valle S.A.S." (NIT 900123456-7, tipo privado), organización de los operadores; `demo_ent_nacion` "Gobierno nacional", para el historial.
 - Tipos de apoyo: Mercado, Kit de reposición y Transferencia.
 - Compatibilidad, versión 3, con la tabla del artefacto:
   - Mercado→Mercado incompatible, Mercado→Kit compatible, Mercado→Transferencia compatible.

@@ -30,7 +30,7 @@
   - Operador A: `demo_op_a`, CC `1000000001`, fecha `2010-05-14`, tel `+573000004521`, dispositivo aprobado `demo-dispositivo-00000000000001`.
   - Operador B: `demo_op_b`, CC `1000000002`, fecha `2012-08-20`, tel `+573110004521`, sin dispositivo.
   - Código fijo de ejemplo: `1234`.
-  - Entidad existente de la semilla para la Alcaldía de Cali: confirma su id en `seed/synthetic.sql`.
+  - Entidades propias de la demo (no dependen de `seed/synthetic.sql`): `demo_ent_cali` "Alcaldía de Cali" (NIT 890399011-3, dueña del punto), `demo_ent_operador` "Operador Logístico del Valle S.A.S." (NIT 900123456-7, organización de los operadores A y B, vía `usuarios.entidad_id`) y `demo_ent_nacion` "Gobierno nacional".
   - Punto `demo_punto_centro`, "Punto Centro", Cali.
   - Tipos de apoyo `demo_ap_mercado`, `demo_ap_kit`, `demo_ap_transferencia`.
   - Compatibilidad versión 3, como en la spec.
