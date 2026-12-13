@@ -871,6 +871,16 @@ export const syncBitacora = sqliteTable(
 
 // ------------------------------------------------------------ datos de contexto y demo del pipeline (p05, p08, p12–p14)
 
+/** Los 1.122 municipios y áreas no municipalizadas del país con su código DIVIPOLA (DANE, datos.gov.co `gdxc-w37w`).
+ * Lo llena la migración 0013; sirve para dar el código de los municipios que llegan por nombre (SECOP). */
+export const divipola = sqliteTable('divipola', {
+  codigo: text('codigo').primaryKey(),
+  codDepartamento: text('cod_departamento').notNull(),
+  departamento: text('departamento').notNull(),
+  municipio: text('municipio').notNull(),
+  tipo: text('tipo').notNull()
+})
+
 /** Registro Único de Damnificados (UNGRD) por municipio y fecha de corte, con población DANE (p08). Real. */
 export const rudMunicipio = sqliteTable(
   'rud_municipio',

@@ -73,13 +73,15 @@ export function registrarDocsTransparencia(registro: Registro) {
   ruta(
     '/public/transparencia/territorios',
     'Territorios para el selector',
-    'Departamentos y municipios con contratos (sin «No Definido»), con su número de contratos.',
+    'Departamentos y municipios con contratos (sin «No Definido»), con su número de contratos y su código DIVIPOLA del DANE (`divipola`, 5 dígitos; `cod_departamento`, 2). El código se busca por nombre en la lista oficial; si un nombre de SECOP no coincide con un solo municipio, sale `null` (nunca se adivina).',
     {},
     z.object({
+      fuente_divipola: z.string().openapi({ example: 'DANE, DIVIPOLA (datos.gov.co gdxc-w37w)' }),
       departamentos: z.array(z.object({
         departamento: z.string(),
+        cod_departamento: z.string().nullable().openapi({ example: '76' }),
         contratos: z.number(),
-        municipios: z.array(z.object({ municipio: z.string(), contratos: z.number() }))
+        municipios: z.array(z.object({ municipio: z.string(), divipola: z.string().nullable().openapi({ example: '76001' }), contratos: z.number() }))
       }))
     })
   )
@@ -186,24 +188,40 @@ export function registrarDocsTransparencia(registro: Registro) {
   ruta(
     '/public/transparencia/territorio',
     'Distribución territorial (personas)',
-    'Por comuna (o fuera de comunas): personas, negocios, ayudas, monto y promedio por persona, k ≥ 5 en cada conteo de personas. Sólo ayudas individuales; los totales agregados del tablero van en `agregados_publicados`, sin personas.',
+    'Por municipio y por comuna (o fuera de comunas): personas, negocios, ayudas, monto y promedio por persona, k ≥ 5 en cada conteo de personas. Sólo ayudas individuales; los totales agregados del tablero y de los informes van en `agregados_publicados`, sin personas. `fecha_corte` es la fecha más reciente de los datos de esta respuesta (no la del observatorio). `metricas` dice qué mide cada cifra y cómo se agrega: personas y negocios no se suman entre comunas (el total es la fila de `municipios`). Para el mapa: el municipio se une por `divipola` y la comuna por `divipola` + `comuna` (código sin ceros a la izquierda).',
     { ciudad: q.ciudad, demo: q.demo },
-    z.object({
-      origen_datos: OrigenPersonas,
-      ciudad: z.string().nullable(),
-      agrupaciones: z.number(),
-      celdas_suprimidas: z.number(),
-      mayor_grupo: z.object({ municipio: z.string(), comuna: z.string().nullable(), personas: z.number(), monto: z.number() }).nullable(),
-      comunas: z.array(z.union([
-        z.object({ municipio: z.string(), comuna: z.string().nullable(), fuera_de_comunas: z.boolean(), suprimido: z.literal(true) }),
-        z.object({
-          municipio: z.string(), comuna: z.string().nullable(), fuera_de_comunas: z.boolean(), suprimido: z.literal(false),
-          personas: z.number(), negocios: z.union([z.number(), Suprimido]), ayudas: z.number(), monto: z.number(),
-          promedio_por_persona: z.number()
+    (() => {
+      const celdas = {
+        suprimida: z.object({ suprimido: z.literal(true) }),
+        publicada: z.object({
+          suprimido: z.literal(false), personas: z.number(), negocios: z.union([z.number(), Suprimido]), ayudas: z.number(),
+          monto: z.number(), promedio_por_persona: z.number()
         })
-      ])),
-      agregados_publicados: z.array(z.object({ municipio: z.string(), registros_de_pago: z.number(), monto: z.number() }))
-    }).openapi('TransparenciaTerritorio')
+      }
+      const conMetricas = <T extends z.ZodRawShape>(base: T) => z.union([celdas.suprimida.extend(base), celdas.publicada.extend(base)])
+      return z.object({
+        origen_datos: OrigenPersonas,
+        ciudad: z.string().nullable(),
+        fecha_corte: z.string().nullable().openapi({ example: '2026-12-11' }),
+        agrupaciones: z.number(),
+        celdas_suprimidas: z.number(),
+        mayor_grupo: z.object({ municipio: z.string(), comuna: z.string().nullable(), personas: z.number(), monto: z.number() }).nullable(),
+        metricas: z.array(z.object({
+          id: z.enum(['personas', 'negocios', 'ayudas', 'monto', 'promedio_por_persona']), etiqueta: z.string(),
+          tipo: z.enum(['conteo', 'dinero']), unidad: z.string(), agregacion: z.enum(['distintas', 'suma', 'ninguna']), nota: z.string()
+        })),
+        municipios: z.array(conMetricas({
+          municipio: z.string(), departamento: z.string().nullable(), divipola: z.string().nullable(), fecha_corte: z.string().nullable()
+        })),
+        comunas: z.array(conMetricas({
+          municipio: z.string(), divipola: z.string().nullable(), comuna: z.string().nullable(), fuera_de_comunas: z.boolean()
+        })),
+        agregados_publicados: z.array(z.object({
+          municipio: z.string(), departamento: z.string().nullable(), divipola: z.string().nullable(), fecha_corte: z.string().nullable(),
+          registros_de_pago: z.number(), monto: z.number()
+        }))
+      })
+    })().openapi('TransparenciaTerritorio')
   )
   ruta(
     '/public/transparencia/beneficiarios',
@@ -304,7 +322,7 @@ export function registrarDocsTransparencia(registro: Registro) {
   ruta(
     '/public/transparencia/ruta-del-dinero',
     'Ruta del dinero',
-    'Las seis etapas (planeado → asignado → contratado → girado → pagado → recibido) con la evidencia esperada. Con `programa`, el monto de cada etapa y el estado de sus eslabones; sin él, la suma de los programas del territorio y cuántos tienen dato (la asignación de Hacienda no se suma: se comparte entre líneas). `flujos` agrega el modelo completo por etapa y tipo, con lo que no tiene soporte.',
+    'Las seis etapas (planeado → asignado → contratado → girado → pagado → recibido) con la evidencia esperada. Con `programa`, el monto de cada etapa, el estado de sus eslabones y los documentos publicados que la acreditan (`evidencias`: enlace, fecha y qué es esa fecha; las 10 más recientes, `evidencias_total` cuenta todas; `evidencia_publicada = false` si no hay ninguno). Nunca se enlazan contratos de personas naturales ni documentos personales del contratista; sin él, la suma de los programas del territorio y cuántos tienen dato (la asignación de Hacienda no se suma: se comparte entre líneas). `flujos` agrega el modelo completo por etapa y tipo, con lo que no tiene soporte.',
     { ...territorio, programa: q.programa },
     z.object({
       territorio: Territorio,
@@ -312,6 +330,12 @@ export function registrarDocsTransparencia(registro: Registro) {
       etapas: z.array(z.object({
         orden: z.number(), etapa: z.string(), titulo: z.string(), descripcion: z.string(), evidencia_esperada: z.string(),
         monto: z.number().nullable(), programas_con_dato: z.number().optional(), nota: z.string().optional(),
+        evidencia_publicada: z.boolean().optional(), evidencias_total: z.number().optional(),
+        evidencias: z.array(z.object({
+          tipo: z.enum(['documento_secop', 'proceso_secop', 'acto', 'proyecto', 'fuente']), titulo: z.string(), url: z.string(),
+          fecha: z.string().nullable(), fecha_tipo: z.enum(['carga', 'firma', 'acto', 'factura', 'corte', 'dato']).nullable(),
+          contrato_id: z.string().nullable(), nota: z.string().optional()
+        })).optional(),
         eslabones: z.array(z.object({ eslabon: z.string(), estado: EstadoEslabon, falta: z.string().nullable() })).optional()
       })),
       indicadores: z.object({
