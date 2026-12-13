@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from 'cf/config'
+import { bindings, defineConfig, exports, triggers } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 
 // IDs de los recursos remotos (cuenta de Cloudflare). Solo se usan al construir para producción:
@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
     name: 'govtech-backend',
     compatibilityDate: '2026-12-08',
     entrypoint,
+    triggers: [triggers.scheduled({ schedule: '5 5 * * *' })],
     exports: {
       default: exports.worker(),
       CuotaToken: exports.durableObject({ storage: 'sqlite' })

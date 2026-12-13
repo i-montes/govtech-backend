@@ -29,6 +29,13 @@
       "when": 1797110000000,
       "tag": "0003_k_anonimato_solo_id_protegido",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797123191642,
+      "tag": "0004_operador",
+      "breakpoints": true
     }
   ]
 }

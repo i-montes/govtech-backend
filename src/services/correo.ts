@@ -1,4 +1,4 @@
-const HOSTS_LOCALES = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+import { esLocal } from '../lib/entorno.ts'
 
 export type ModoCorreo = 'log' | 'enviar' | 'error'
 
@@ -10,13 +10,12 @@ export type ModoCorreo = 'log' | 'enviar' | 'error'
  * configuración y no se escribe el enlace en ninguna parte.
  */
 export function modoCorreo(env: { BASE_URL: string; CORREO_REMITENTE: string }): ModoCorreo {
-  let host: string
   try {
-    host = new URL(env.BASE_URL).hostname
+    new URL(env.BASE_URL)
   } catch {
     return 'error'
   }
-  if (HOSTS_LOCALES.has(host)) return 'log'
+  if (esLocal(env)) return 'log'
   return env.CORREO_REMITENTE?.trim() ? 'enviar' : 'error'
 }
 

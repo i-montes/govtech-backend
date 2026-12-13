@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { AppEnv } from './types.ts'
-import { errorHandler } from './lib/errors.ts'
+import { errorHandler, resumenError } from './lib/errors.ts'
 import { excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
 import { alertasRouter } from './routes/alertas.ts'
@@ -11,11 +11,14 @@ import { datos } from './routes/datos.ts'
 import { docs } from './routes/docs.ts'
 import { entregasRouter } from './routes/entregas.ts'
 import { importRouter } from './routes/import.ts'
+import { operador } from './routes/operador.ts'
 import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
+import { purgarContadoresVencidos } from './db/operador.ts'
+import { asegurarDemo } from './services/demo-operador.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
 
@@ -30,10 +33,18 @@ app.use('/public/*', corsApi)
 
 app.get('/health', (c) => c.json({ servicio: 'Verídia', ok: true }))
 
+// `/operador` nunca se guarda en caché, tampoco sus errores (401 `sesion_invalida`, 400, 429): este
+// middleware va antes que el límite por IP y pone el header después, sobre la respuesta final.
+app.use('/operador/*', async (c, next) => {
+  await next()
+  c.header('Cache-Control', 'no-store')
+})
+
 // Capa 1 (IP) antes que cualquier otra cosa; el resto de la cadena va en cada ruta con `conToken`.
 app.use('/v1/*', (c, next) => (excluidaDeLimiteIp(c.req.path) ? next() : rateLimitIp(c, next)))
 app.use('/admin/*', rateLimitIp)
 app.use('/public/*', rateLimitIp)
+app.use('/operador/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
 // `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
@@ -45,6 +56,7 @@ app.route('/v1/registro', registro)
 app.route('/v1/cuenta', cuenta)
 app.route('/admin', admin)
 app.route('/public', publico)
+app.route('/operador', operador)
 app.route('/', docs)
 app.route('/', datos)
 app.route('/import', importRouter)
@@ -60,4 +72,22 @@ app.notFound((c) =>
 )
 app.onError(errorHandler)
 
-export default app
+/**
+ * Cron diario (05:05 UTC = 00:05 Colombia): deja lista la jornada de ejemplo de hoy y borra los
+ * contadores de solicitud vencidos (en KV los borraba el TTL; en D1 hay que hacerlo).
+ */
+function scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+  const ahoraMs = Date.now()
+  ctx.waitUntil(
+    asegurarDemo(env, ahoraMs)
+      .then(() => undefined)
+      .catch((err) => console.error('cron demo', resumenError(err)))
+  )
+  ctx.waitUntil(
+    purgarContadoresVencidos(env, new Date(ahoraMs).toISOString()).catch((err) =>
+      console.error('cron contadores', resumenError(err))
+    )
+  )
+}
+
+export default { fetch: app.fetch, scheduled }

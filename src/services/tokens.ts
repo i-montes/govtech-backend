@@ -54,7 +54,7 @@ export function parsearToken(raw: string): { tokenId: string; secreto: string } 
 }
 
 /** 16 caracteres [a-z0-9], con rechazo para no sesgar el módulo. */
-function nuevoTokenId(): string {
+export function nuevoTokenId(): string {
   let id = ''
   while (id.length < 16) {
     for (const b of crypto.getRandomValues(new Uint8Array(32))) {
@@ -65,7 +65,7 @@ function nuevoTokenId(): string {
 }
 
 /** D1 guarda CURRENT_TIMESTAMP como "YYYY-MM-DD HH:MM:SS" en UTC. */
-function expirado(expiraEn: string | null): boolean {
+export function expirado(expiraEn: string | null): boolean {
   if (!expiraEn) return false
   const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(expiraEn) ? expiraEn : `${expiraEn.replace(' ', 'T')}Z`
   const t = Date.parse(iso)
