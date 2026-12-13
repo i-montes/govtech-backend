@@ -65,14 +65,18 @@ class Escritor:
         self.n = inicio
         self.resumen = []
 
-    def tabla(self, nombre: str, cols: list[str], pk: list[str], filas: list[dict]) -> None:
+    def tabla(self, nombre: str, cols: list[str], pk: list[str], filas: list[dict], antes: str | None = None) -> None:
+        """Upsert por `pk`. Una tabla sin llave (pk vacía) se reemplaza: `antes` borra sus filas del pipeline."""
         self.n += 1
         ruta = self.salida / f"{self.n:02d}_{nombre}.sql.gz"
         upd = [c for c in cols if c not in pk]
-        cola = (f" ON CONFLICT ({', '.join(pk)}) DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in upd)
-                if upd else f" ON CONFLICT ({', '.join(pk)}) DO NOTHING")
+        if not pk:
+            cola = ""
+        else:
+            cola = (f" ON CONFLICT ({', '.join(pk)}) DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in upd)
+                    if upd else f" ON CONFLICT ({', '.join(pk)}) DO NOTHING")
         cab = f"INSERT INTO {nombre} ({', '.join(cols)}) VALUES\n"
-        partes, lote, tam = [], [], len(cab) + len(cola)
+        partes, lote, tam = ([antes.rstrip(";") + ";\n"] if antes else []), [], len(cab) + len(cola)
         for f in filas:
             fila = "(" + ", ".join(lit(f.get(c)) for c in cols) + ")"
             if lote and tam + len(fila) + 2 > MAX_BYTES:
@@ -272,6 +276,31 @@ def main() -> None:
                            "etapa", "tipo", "monto", "n_beneficiarios", "fecha", "evidencia_tipo", "evidencia_id", "confianza"],
                 ["id"], filas(con, "SELECT * FROM flujos"))
 
+    # ---------------------------------------------------------------- contexto real (p05, p08, p02)
+    if hay(con, "agregados_geo"):
+        # puntos de calor del tablero por canal; sólo puntos con 5 o más
+        w.tabla("agregados_geo", ["programa_id", "estado_fuente", "lat", "lng", "n", "canal"], [],
+                [r for r in filas(con, "SELECT * FROM agregados_geo WHERE n >= 5") if r.get("programa_id") in progs],
+                antes="DELETE FROM agregados_geo WHERE canal IS NOT NULL")
+    if hay(con, "rud_municipio"):
+        w.tabla("rud_municipio", ["divipola", "departamento", "municipio", "fecha_corte", "familias", "personas", "viv_destruidas",
+                                  "viv_averiadas", "viv_habitables", "viv_nohabitables", "poblacion_2026", "tasa_pct"],
+                ["departamento", "municipio", "fecha_corte"], filas(con, "SELECT * FROM rud_municipio"))
+    if hay(con, "cenu_municipio"):
+        cols_cenu = [r[1] for r in con.execute("PRAGMA table_info(cenu_municipio)")]
+        w.tabla("cenu_municipio", cols_cenu, ["divipola"], filas(con, "SELECT * FROM cenu_municipio"))
+    if hay(con, "extracciones"):
+        # sin `contexto`: es un trozo del texto del documento y puede nombrar a terceros
+        w.tabla("extracciones", ["id_documento", "campo", "valor_num", "valor_txt", "metodo"], ["id_documento", "campo"],
+                filas(con, "SELECT id_documento, campo, valor_num, valor_txt, metodo FROM extracciones"))
+    if hay(con, "otros_contratos"):
+        oc = filas(con, "SELECT * FROM otros_contratos")
+        for r in oc:
+            if es_persona_natural(r.get("documento_contratista")):
+                r["documento_contratista"] = None
+        w.tabla("otros_contratos", ["id_contrato", "documento_contratista", "entidad", "tipo_contrato", "valor", "fecha_inicio",
+                                    "fecha_fin", "objeto"], ["id_contrato"], oc)
+
     # marca de agua para los workers: desde dónde seguir buscando
     ult = con.execute("SELECT max(fecha_firma) FROM contratos WHERE id_contrato NOT LIKE 'S1.%'").fetchone()[0]
     w.tabla("sync_estado", ["clave", "valor", "actualizado_en"], ["clave"],
@@ -309,6 +338,13 @@ def main() -> None:
     if hay(con, "posibles_duplicados"):
         ws.tabla("posibles_duplicados", ["id", "id_protegido_a", "id_protegido_b", "metodo", "score", "estado"], ["id"],
                  [{**r, "id": ID_ALERTAS + r["id"]} for r in filas(con, "SELECT * FROM posibles_duplicados")])
+
+    for t in ("sint_beneficiarios", "sint_unidades", "sint_ayudas", "confirmaciones_msg", "combinaciones", "concentracion",
+              "concentracion_detalle"):
+        if hay(con, t):
+            cols_t = [r[1] for r in con.execute(f"PRAGMA table_info({t})")]
+            pk_t = [r[1] for r in sorted(con.execute(f"PRAGMA table_info({t})"), key=lambda r: r[5]) if r[5] > 0]
+            ws.tabla(t, cols_t, pk_t, filas(con, f"SELECT * FROM {t}"))
 
     for titulo, esc in (("reales", w), ("sintéticos", ws)):
         total = sum(b for _, _, b in esc.resumen)

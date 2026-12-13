@@ -670,6 +670,198 @@ export const syncBitacora = sqliteTable(
   (t) => [index('ix_bitacora_tarea').on(t.tarea)]
 )
 
+// ------------------------------------------------------------ datos de contexto y demo del pipeline (p05, p08, p12–p14)
+
+/** Registro Único de Damnificados (UNGRD) por municipio y fecha de corte, con población DANE (p08). Real. */
+export const rudMunicipio = sqliteTable(
+  'rud_municipio',
+  {
+    divipola: text('divipola'),
+    departamento: text('departamento').notNull(),
+    municipio: text('municipio').notNull(),
+    fechaCorte: text('fecha_corte').notNull(),
+    familias: integer('familias'),
+    personas: integer('personas'),
+    vivDestruidas: integer('viv_destruidas'),
+    vivAveriadas: integer('viv_averiadas'),
+    vivHabitables: integer('viv_habitables'),
+    vivNohabitables: integer('viv_nohabitables'),
+    poblacion2026: integer('poblacion_2026'),
+    tasaPct: real('tasa_pct')
+  },
+  (t) => [primaryKey({ columns: [t.departamento, t.municipio, t.fechaCorte] })]
+)
+
+/** Censo económico (CENU, DANE) por municipio: unidades productivas por tipo de puesto, RUT, Cámara, sexo, etnia y sector (p08). Real. */
+export const cenuMunicipio = sqliteTable('cenu_municipio', {
+  divipola: text('divipola').primaryKey(),
+  unidades: integer('unidades'),
+  fijo: integer('fijo'),
+  semifijo: integer('semifijo'),
+  vivienda: integer('vivienda'),
+  movil: integer('movil'),
+  conDatoRut: integer('con_dato_rut'),
+  sinRut: integer('sin_rut'),
+  conDatoCamara: integer('con_dato_camara'),
+  sinCamara: integer('sin_camara'),
+  conDatoSexo: integer('con_dato_sexo'),
+  mujeres: integer('mujeres'),
+  conDatoEtnia: integer('con_dato_etnia'),
+  afro: integer('afro'),
+  indigena: integer('indigena'),
+  propietario60Mas: integer('propietario_60_mas'),
+  comercio: integer('comercio'),
+  servicios: integer('servicios'),
+  industria: integer('industria')
+})
+
+/** Campos leídos de los documentos (valor a pagar, periodo, operador…) por reglas o Jev (p05). Real; sin el trozo de texto. */
+export const extracciones = sqliteTable(
+  'extracciones',
+  {
+    idDocumento: text('id_documento').notNull(),
+    campo: text('campo').notNull(),
+    valorNum: real('valor_num'),
+    valorTxt: text('valor_txt'),
+    metodo: text('metodo')
+  },
+  (t) => [primaryKey({ columns: [t.idDocumento, t.campo] })]
+)
+
+/** Otros contratos vigentes de los mismos contratistas, para la medida M9 (p02). Real; sin cédulas de personas naturales. */
+export const otrosContratos = sqliteTable('otros_contratos', {
+  idContrato: text('id_contrato').primaryKey(),
+  documentoContratista: text('documento_contratista'),
+  entidad: text('entidad'),
+  tipoContrato: text('tipo_contrato'),
+  valor: real('valor'),
+  fechaInicio: text('fecha_inicio'),
+  fechaFin: text('fecha_fin'),
+  objeto: text('objeto')
+})
+
+/** Combinaciones de programas entre usuarios: observado vs esperado (p14). Sale de la demo sintética. */
+export const combinaciones = sqliteTable(
+  'combinaciones',
+  {
+    tipo: text('tipo').notNull(),
+    clave: text('clave').notNull(),
+    programaA: text('programa_a'),
+    programaB: text('programa_b'),
+    k: integer('k'),
+    nA: integer('n_a'),
+    nB: integer('n_b'),
+    universo: integer('universo'),
+    n: integer('n'),
+    esperado: real('esperado'),
+    lift: real('lift'),
+    rareza: real('rareza'),
+    sentido: text('sentido'),
+    monto: real('monto'),
+    pctMonto: real('pct_monto'),
+    pctBeneficiarios: real('pct_beneficiarios'),
+    suprimido: integer('suprimido')
+  },
+  (t) => [primaryKey({ columns: [t.tipo, t.clave] })]
+)
+
+/** Concentración de las ayudas (Gini, top 1/5/10 %, HHI) por corte y unidad (p14). Sale de la demo sintética. */
+export const concentracion = sqliteTable(
+  'concentracion',
+  {
+    corte: text('corte').notNull(),
+    unidad: text('unidad').notNull(),
+    n: integer('n'),
+    unidades: integer('unidades'),
+    montoTotal: real('monto_total'),
+    gini: real('gini'),
+    top1Pct: real('top1_pct'),
+    top5Pct: real('top5_pct'),
+    top10Pct: real('top10_pct'),
+    nTop1: integer('n_top1'),
+    nTop5: integer('n_top5'),
+    nTop10: integer('n_top10'),
+    hhi: real('hhi'),
+    nota: text('nota')
+  },
+  (t) => [primaryKey({ columns: [t.corte, t.unidad] })]
+)
+
+/** Detalle de la concentración por dimensión (p14). Sale de la demo sintética. */
+export const concentracionDetalle = sqliteTable(
+  'concentracion_detalle',
+  {
+    dimension: text('dimension').notNull(),
+    clave: text('clave').notNull(),
+    n: integer('n'),
+    ayudas: integer('ayudas'),
+    monto: real('monto'),
+    participacion: real('participacion'),
+    montoMedio: real('monto_medio'),
+    giniInterno: real('gini_interno')
+  },
+  (t) => [primaryKey({ columns: [t.dimension, t.clave] })]
+)
+
+/** Atributos de las personas sintéticas: jefe de hogar, propietario, condición de la vivienda, tamaño del hogar, sexo y etnia (p12). Demo. */
+export const sintBeneficiarios = sqliteTable('sint_beneficiarios', {
+  idProtegido: text('id_protegido').primaryKey(),
+  idSintetico: text('id_sintetico'),
+  esJefeHogar: integer('es_jefe_hogar'),
+  esPropietario: integer('es_propietario'),
+  condicionVivienda: text('condicion_vivienda'),
+  personasHogar: integer('personas_hogar'),
+  sexoPropietario: text('sexo_propietario'),
+  etniaPropietario: text('etnia_propietario'),
+  comunaSupuesta: integer('comuna_supuesta')
+})
+
+/** Atributos de los negocios sintéticos: tipo de puesto, RUT, Cámara de Comercio, afectado, pidió capital semilla (p12). Demo. */
+export const sintUnidades = sqliteTable('sint_unidades', {
+  id: text('id').primaryKey(),
+  unitType: integer('unit_type'),
+  rut: text('rut'),
+  camaraComercio: text('camara_comercio'),
+  afectada: integer('afectada'),
+  pidioCapitalSemilla: integer('pidio_capital_semilla')
+})
+
+/** Atributos de las ayudas sintéticas: operador, número de giro, meses, categoría (p12). Demo. */
+export const sintAyudas = sqliteTable('sint_ayudas', {
+  ayudaId: text('ayuda_id').primaryKey(),
+  sintetico: integer('sintetico'),
+  operador: text('operador'),
+  nGiro: integer('n_giro'),
+  meses: integer('meses'),
+  categoria: text('categoria'),
+  montoAnunciado: real('monto_anunciado'),
+  baseCifra: text('base_cifra')
+})
+
+/** Mensajes de WhatsApp sintéticos de confirmación y cómo los leyó Jev (p13). Demo. */
+export const confirmacionesMsg = sqliteTable('confirmaciones_msg', {
+  id: text('id').primaryKey(),
+  ayudaId: text('ayuda_id'),
+  confirmacionId: integer('confirmacion_id'),
+  texto: text('texto'),
+  plantilla: text('plantilla'),
+  montoRegistrado: real('monto_registrado'),
+  verdadTipo: text('verdad_tipo'),
+  verdadMonto: real('verdad_monto'),
+  candidatosMonto: text('candidatos_monto'),
+  jevTipo: text('jev_tipo'),
+  jevTipoProb: real('jev_tipo_prob'),
+  jevTipoProbabilidades: text('jev_tipo_probabilidades'),
+  tipoFinal: text('tipo_final'),
+  jevMontoOpcion: text('jev_monto_opcion'),
+  jevMontoProb: real('jev_monto_prob'),
+  montoFinal: real('monto_final'),
+  aciertoTipo: integer('acierto_tipo'),
+  aciertoMonto: integer('acierto_monto'),
+  version: text('version'),
+  creadoEn: text('creado_en')
+})
+
 // ------------------------------------------------------------ API pública
 
 export const apiConsumidores = sqliteTable(

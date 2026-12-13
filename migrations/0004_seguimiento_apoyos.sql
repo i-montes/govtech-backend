@@ -14,6 +14,102 @@ CREATE TABLE `actividades_informe` (
 );
 --> statement-breakpoint
 CREATE INDEX `ix_actividad_contrato` ON `actividades_informe` (`contrato_id`);--> statement-breakpoint
+CREATE TABLE `cenu_municipio` (
+	`divipola` text PRIMARY KEY NOT NULL,
+	`unidades` integer,
+	`fijo` integer,
+	`semifijo` integer,
+	`vivienda` integer,
+	`movil` integer,
+	`con_dato_rut` integer,
+	`sin_rut` integer,
+	`con_dato_camara` integer,
+	`sin_camara` integer,
+	`con_dato_sexo` integer,
+	`mujeres` integer,
+	`con_dato_etnia` integer,
+	`afro` integer,
+	`indigena` integer,
+	`propietario_60_mas` integer,
+	`comercio` integer,
+	`servicios` integer,
+	`industria` integer
+);
+--> statement-breakpoint
+CREATE TABLE `combinaciones` (
+	`tipo` text NOT NULL,
+	`clave` text NOT NULL,
+	`programa_a` text,
+	`programa_b` text,
+	`k` integer,
+	`n_a` integer,
+	`n_b` integer,
+	`universo` integer,
+	`n` integer,
+	`esperado` real,
+	`lift` real,
+	`rareza` real,
+	`sentido` text,
+	`monto` real,
+	`pct_monto` real,
+	`pct_beneficiarios` real,
+	`suprimido` integer,
+	PRIMARY KEY(`tipo`, `clave`)
+);
+--> statement-breakpoint
+CREATE TABLE `concentracion` (
+	`corte` text NOT NULL,
+	`unidad` text NOT NULL,
+	`n` integer,
+	`unidades` integer,
+	`monto_total` real,
+	`gini` real,
+	`top1_pct` real,
+	`top5_pct` real,
+	`top10_pct` real,
+	`n_top1` integer,
+	`n_top5` integer,
+	`n_top10` integer,
+	`hhi` real,
+	`nota` text,
+	PRIMARY KEY(`corte`, `unidad`)
+);
+--> statement-breakpoint
+CREATE TABLE `concentracion_detalle` (
+	`dimension` text NOT NULL,
+	`clave` text NOT NULL,
+	`n` integer,
+	`ayudas` integer,
+	`monto` real,
+	`participacion` real,
+	`monto_medio` real,
+	`gini_interno` real,
+	PRIMARY KEY(`dimension`, `clave`)
+);
+--> statement-breakpoint
+CREATE TABLE `confirmaciones_msg` (
+	`id` text PRIMARY KEY NOT NULL,
+	`ayuda_id` text,
+	`confirmacion_id` integer,
+	`texto` text,
+	`plantilla` text,
+	`monto_registrado` real,
+	`verdad_tipo` text,
+	`verdad_monto` real,
+	`candidatos_monto` text,
+	`jev_tipo` text,
+	`jev_tipo_prob` real,
+	`jev_tipo_probabilidades` text,
+	`tipo_final` text,
+	`jev_monto_opcion` text,
+	`jev_monto_prob` real,
+	`monto_final` real,
+	`acierto_tipo` integer,
+	`acierto_monto` integer,
+	`version` text,
+	`creado_en` text
+);
+--> statement-breakpoint
 CREATE TABLE `contrato_alcance` (
 	`contrato_id` text PRIMARY KEY NOT NULL,
 	`alcance` text NOT NULL,
@@ -49,6 +145,15 @@ CREATE TABLE `contrato_proyecto` (
 	FOREIGN KEY (`contrato_id`) REFERENCES `contratos`(`id_contrato`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
+CREATE TABLE `extracciones` (
+	`id_documento` text NOT NULL,
+	`campo` text NOT NULL,
+	`valor_num` real,
+	`valor_txt` text,
+	`metodo` text,
+	PRIMARY KEY(`id_documento`, `campo`)
+);
+--> statement-breakpoint
 CREATE TABLE `flujos` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`origen_id` text,
@@ -77,6 +182,17 @@ CREATE TABLE `obligaciones_contrato` (
 	`metodo` text,
 	PRIMARY KEY(`contrato_id`, `n`),
 	FOREIGN KEY (`contrato_id`) REFERENCES `contratos`(`id_contrato`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
+CREATE TABLE `otros_contratos` (
+	`id_contrato` text PRIMARY KEY NOT NULL,
+	`documento_contratista` text,
+	`entidad` text,
+	`tipo_contrato` text,
+	`valor` real,
+	`fecha_inicio` text,
+	`fecha_fin` text,
+	`objeto` text
 );
 --> statement-breakpoint
 CREATE TABLE `presupuesto_hacienda` (
@@ -201,6 +317,54 @@ CREATE TABLE `proyectos` (
 );
 --> statement-breakpoint
 CREATE INDEX `ix_proyecto_bpin` ON `proyectos` (`bpin`);--> statement-breakpoint
+CREATE TABLE `rud_municipio` (
+	`divipola` text,
+	`departamento` text NOT NULL,
+	`municipio` text NOT NULL,
+	`fecha_corte` text NOT NULL,
+	`familias` integer,
+	`personas` integer,
+	`viv_destruidas` integer,
+	`viv_averiadas` integer,
+	`viv_habitables` integer,
+	`viv_nohabitables` integer,
+	`poblacion_2026` integer,
+	`tasa_pct` real,
+	PRIMARY KEY(`departamento`, `municipio`, `fecha_corte`)
+);
+--> statement-breakpoint
+CREATE TABLE `sint_ayudas` (
+	`ayuda_id` text PRIMARY KEY NOT NULL,
+	`sintetico` integer,
+	`operador` text,
+	`n_giro` integer,
+	`meses` integer,
+	`categoria` text,
+	`monto_anunciado` real,
+	`base_cifra` text
+);
+--> statement-breakpoint
+CREATE TABLE `sint_beneficiarios` (
+	`id_protegido` text PRIMARY KEY NOT NULL,
+	`id_sintetico` text,
+	`es_jefe_hogar` integer,
+	`es_propietario` integer,
+	`condicion_vivienda` text,
+	`personas_hogar` integer,
+	`sexo_propietario` text,
+	`etnia_propietario` text,
+	`comuna_supuesta` integer
+);
+--> statement-breakpoint
+CREATE TABLE `sint_unidades` (
+	`id` text PRIMARY KEY NOT NULL,
+	`unit_type` integer,
+	`rut` text,
+	`camara_comercio` text,
+	`afectada` integer,
+	`pidio_capital_semilla` integer
+);
+--> statement-breakpoint
 CREATE TABLE `sync_bitacora` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`tarea` text NOT NULL,
@@ -244,7 +408,8 @@ ALTER TABLE `contratos` ADD `bpin` text;--> statement-breakpoint
 ALTER TABLE `contratos` ADD `actualizado_en` text;--> statement-breakpoint
 ALTER TABLE `contratos` ADD `documentos_revisados_en` text;--> statement-breakpoint
 ALTER TABLE `contratos` ADD `pagos_revisados_en` text;--> statement-breakpoint
-ALTER TABLE `unidades_productivas` ADD `sintetico` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE `unidades_productivas` ADD `sintetico` integer DEFAULT 0 NOT NULL;
+--> statement-breakpoint
 -- Las vistas públicas nunca cuentan datos sintéticos (beneficiarios y ayudas de la simulación del piloto).
 -- Mismas columnas y orden que 0003.
 DROP VIEW IF EXISTS v_publico_ayudas;

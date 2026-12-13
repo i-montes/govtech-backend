@@ -263,6 +263,20 @@ Texto `eslabón: estado · eslabón: estado · …` con los 10 eslabones en orde
 - Fondo Milagro: es un patrimonio autónomo de derecho privado; sus contratos y pagos no pasan por SECOP. Por eso sus
   programas se cortan en el eslabón «contrato» y la ficha lo explica.
 
+### Datos de contexto para el dashboard
+
+| Tabla | Para qué | Real o demo |
+|---|---|---|
+| `rud_municipio` | Damnificados (familias, personas, viviendas destruidas o no habitables) por municipio y fecha: comparar afectados con apoyos | Real (UNGRD) |
+| `cenu_municipio` | Unidades productivas por municipio (tipo de puesto, RUT, Cámara, sexo, etnia, sector): el universo de comerciantes | Real (DANE) |
+| `agregados_geo` | Puntos de calor de la dispersión del tablero por canal (n ≥ 5): mapa | Real (Alcaldía) |
+| `extracciones` | Valor a pagar, periodo u operador leídos de cada documento | Real |
+| `sint_beneficiarios`, `sint_unidades`, `sint_ayudas` | Jefe de hogar, vivienda, tamaño del hogar, sexo, etnia; tipo de puesto, RUT, Cámara; operador y giro | Demo |
+| `confirmaciones_msg` | Mensajes de WhatsApp de confirmación y cómo los leyó Jev (recibió todo, menos, nada) | Demo |
+| `concentracion`, `combinaciones` | Concentración de las ayudas (Gini, top 1 %) y combinaciones de programas | Demo |
+
+Por ahora se consultan en D1 (aún no tienen ruta en `/v1`).
+
 ### Qué es real y qué es sintético
 
 | Real | Sintético (sólo demo) |

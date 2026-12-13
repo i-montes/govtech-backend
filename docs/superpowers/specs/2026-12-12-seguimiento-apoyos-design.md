@@ -73,6 +73,12 @@ histórico en D1 y lo mantiene al día con workers diarios.
   `verificaciones_objeto` (medidas sobre programas, ayudas y giros; las de contratos siguen en `verificaciones`),
   `sync_estado` y `sync_bitacora`. Columnas nuevas en `contratos`, `ayudas.canal` (el operador de pago es el canal, no el
   programa) y `sintetico` en `beneficiarios`, `unidades_productivas` y `ayudas`.
+- **Contexto real (también en la 0004):** `agregados_geo` (puntos de calor del tablero por canal, n ≥ 5), `rud_municipio`
+  (damnificados del RUD por municipio y fecha), `cenu_municipio` (censo económico del DANE), `extracciones` (campos leídos
+  de los documentos, sin el trozo de texto) y `otros_contratos` (para la medida M9, sin cédulas de personas naturales).
+- **Demo (también en la 0004):** `sint_beneficiarios`, `sint_unidades`, `sint_ayudas` (atributos de la simulación),
+  `confirmaciones_msg` (mensajes de WhatsApp sintéticos leídos por Jev), `combinaciones`, `concentracion` y
+  `concentracion_detalle`.
 - **Vistas:** `v_publico_ayudas` excluye lo sintético; `v_demo_ayudas_sinteticas`, `v_demo_usuarios` (persona o negocio)
   y `v_beneficiarios_por_programa` (real agregado y sintético en filas separadas, k ≥ 5).
 - **Clasificación de un contrato nuevo (worker):** reglas (prestación de servicios con persona natural; beneficios a

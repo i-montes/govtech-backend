@@ -1,10 +1,10 @@
 {
- "generado": "2026-12-13T00:04:56Z",
+ "generado": "2026-12-13T00:15:01Z",
  "reales": [
   {
    "tabla": "fuentes",
    "filas": 10,
-   "bytes_gz": 1054
+   "bytes_gz": 1055
   },
   {
    "tabla": "entidades",
@@ -19,7 +19,7 @@
   {
    "tabla": "programa_atributos",
    "filas": 34,
-   "bytes_gz": 8902
+   "bytes_gz": 8903
   },
   {
    "tabla": "programa_pares",
@@ -54,7 +54,7 @@
   {
    "tabla": "alertas",
    "filas": 408,
-   "bytes_gz": 7615
+   "bytes_gz": 7616
   },
   {
    "tabla": "ayudas",
@@ -107,9 +107,34 @@
    "bytes_gz": 22635
   },
   {
+   "tabla": "agregados_geo",
+   "filas": 110,
+   "bytes_gz": 863
+  },
+  {
+   "tabla": "rud_municipio",
+   "filas": 8231,
+   "bytes_gz": 139914
+  },
+  {
+   "tabla": "cenu_municipio",
+   "filas": 1112,
+   "bytes_gz": 31736
+  },
+  {
+   "tabla": "extracciones",
+   "filas": 1478,
+   "bytes_gz": 10508
+  },
+  {
+   "tabla": "otros_contratos",
+   "filas": 1431,
+   "bytes_gz": 59381
+  },
+  {
    "tabla": "sync_estado",
    "filas": 2,
-   "bytes_gz": 236
+   "bytes_gz": 237
   }
  ],
  "sinteticos": [
@@ -142,6 +167,41 @@
    "tabla": "posibles_duplicados",
    "filas": 518,
    "bytes_gz": 43227
+  },
+  {
+   "tabla": "sint_beneficiarios",
+   "filas": 51498,
+   "bytes_gz": 2280965
+  },
+  {
+   "tabla": "sint_unidades",
+   "filas": 7380,
+   "bytes_gz": 26344
+  },
+  {
+   "tabla": "sint_ayudas",
+   "filas": 59964,
+   "bytes_gz": 198178
+  },
+  {
+   "tabla": "confirmaciones_msg",
+   "filas": 588,
+   "bytes_gz": 19396
+  },
+  {
+   "tabla": "combinaciones",
+   "filas": 22,
+   "bytes_gz": 2051
+  },
+  {
+   "tabla": "concentracion",
+   "filas": 26,
+   "bytes_gz": 2249
+  },
+  {
+   "tabla": "concentracion_detalle",
+   "filas": 25,
+   "bytes_gz": 1475
   }
  ]
 }
