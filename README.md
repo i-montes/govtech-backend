@@ -168,6 +168,42 @@ Límites dentro del worker:
 
 El webhook de WhatsApp **comparte el límite por IP**; Meta reintenta cuando recibe 429, así que una regla de borde demasiado dura sobre `/webhook/whatsapp` provoca reintentos y pérdida de mensajes.
 
+## Seguimiento de apoyos: pipeline histórico y workers diarios
+
+Guía para quien pinta el dashboard (diagramas, endpoints y cómo leer cada campo):
+[`docs/seguimiento-para-el-front.md`](docs/seguimiento-para-el-front.md).
+
+- **Histórico (local, Python):** `pipeline/` es el pipeline del piloto de Cali (SECOP II y I, tablero de la Alcaldía,
+  Hacienda, DNP, Jev). Corre todo lo acumulado desde el sismo y deja `pipeline/datos/piloto.db` (no se versiona).
+  Documentación de fuentes, cruces y medidas: [`pipeline/DATOS.md`](pipeline/DATOS.md).
+  ```sh
+  python pipeline/pipeline.py --desde-cero      # ~20 min; necesita TYPESAFE_API_KEY en ../.env o en el entorno
+  python pipeline/exportar_d1.py                # → datos/d1/reales/*.sql.gz y datos/d1/sinteticos/*.sql.gz
+  ```
+  `datos/d1/` sí se versiona (≈8 MB comprimido): contratos, documentos, cumplimiento, programas y su cadena (reales), y la
+  demo de personas, negocios y ayudas (sintéticos, marcados `sintetico = 1`). No trae cédulas de personas naturales, ni
+  el texto de gestión de los informes, ni rutas locales.
+- **Cargar en D1:** `bun run db:migrate:local && bun run db:cargar:local` (sólo reales) o
+  `bun run db:cargar:local:sinteticos` (reales + demo). En remoto, después de `migrate:remote`:
+  `bun run db:cargar:remoto [--sinteticos] --confirmar` (ver el encabezado de `scripts/cargar-remoto.ts`).
+  Los datos del pipeline tienen prioridad (upsert), pero no se borra nada.
+- **Workers diarios:** `scheduled` en `src/index.ts`, cron `0 10 * * *` (5:00 a. m. de Colombia) en
+  `cloudflare.config.ts`. Código en `src/workers/seguimiento.ts`:
+  1. *contratos*: contratos nuevos de SECOP II con los mismos filtros del pipeline; los clasifica con reglas (prestación
+     de servicios con persona natural, beneficios a funcionarios), luego por mismo programa (mismo proceso, o mismo
+     contratista y entidad → `por_revisar`) y si no con Jev (alcance y programa; «ninguno» abre una línea nueva).
+  2. *documentos*: documentos nuevos de cada contrato (dataset de archivos), clasificados por nombre con las reglas de p03.
+  3. *facturas*: facturas nuevas de cada contrato.
+  Luego recuenta los programas tocados en `programa_seguimiento` y deja la corrida en `sync_bitacora` (sólo conteos).
+  Secreto nuevo: `TYPESAFE_API_KEY` (vacío = los contratos nuevos quedan `dudoso` y los clasifica el pipeline).
+  Una corrida diaria hace ~100 subpeticiones (SECOP + Jev): requiere el plan Workers Paid (el gratuito permite 50).
+  A mano: `POST /seguimiento/sincronizar?tarea=todo` y `GET /seguimiento/estado` (scope `interno`); en local,
+  `bun run seguimiento:local [contratos|documentos|facturas|todo] [limite]`.
+- **API:** `/v1/seguimiento/programas`, `/v1/seguimiento/programas/{id}`, `/v1/seguimiento/programas/pares`,
+  `/v1/seguimiento/contratos/{id}/cumplimiento`, `/v1/seguimiento/beneficiarios-por-programa`.
+- **Privacidad:** las vistas públicas (`v_publico_*`) excluyen lo sintético; la demo sale en `v_demo_*` y en
+  `beneficiarios-por-programa?incluir_sinteticos=1`, siempre agregada con k ≥ 5.
+
 ## Privacidad y datos
 
 - **k ≥ 5:** ninguna celda de ayudas se publica con menos de 5 **personas distintas** (la vista vigente, de la migración 0003, cuenta las ayudas individuales solo por `id_protegido` distinto y las agregadas por su `n_beneficiarios`).

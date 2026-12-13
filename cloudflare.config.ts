@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from 'cf/config'
+import { bindings, defineConfig, exports, triggers } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 
 // IDs de los recursos remotos (cuenta de Cloudflare). Solo se usan al construir para producción:
@@ -19,6 +19,9 @@ export default defineConfig(({ mode }) => {
       default: exports.worker(),
       CuotaToken: exports.durableObject({ storage: 'sqlite' })
     },
+    // Workers de seguimiento (src/workers/seguimiento.ts): una vez al día a las 5:00 a. m. de Colombia (10:00 UTC).
+    // SECOP actualiza sus datos abiertos una vez al día; correr más seguido no trae nada nuevo.
+    triggers: [triggers.scheduled({ schedule: '0 10 * * *' })],
     env: {
       DB: produccion ? bindings.d1({ id: D1_ID }) : bindings.d1(),
       CACHE: produccion ? bindings.kv({ id: KV_ID }) : bindings.kv(),
@@ -36,6 +39,9 @@ export default defineConfig(({ mode }) => {
       WHATSAPP_VERIFY_TOKEN: bindings.secret(),
       // App secret de Meta: verifica X-Hub-Signature-256 del webhook.
       WHATSAPP_APP_SECRET: bindings.secret(),
+      // Llave de TypeSafe (Jev) para clasificar contratos nuevos. Vacía: los contratos quedan `dudoso` y los
+      // clasifica el pipeline histórico.
+      TYPESAFE_API_KEY: bindings.secret(),
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),
       CORREO_REMITENTE: bindings.text('no-responder@veridia.example'),

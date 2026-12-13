@@ -15,7 +15,9 @@ import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
+import { LIMITE_DIARIO, seguimientoRouter } from './routes/seguimiento.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
+import { correrSeguimiento } from './workers/seguimiento.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
 
@@ -37,7 +39,7 @@ app.use('/public/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
 // `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
-for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook']) {
+for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook', '/seguimiento']) {
   app.use(`${ruta}/*`, rateLimitIp)
 }
 
@@ -54,10 +56,19 @@ app.route('/semaforo', semaforoRouter)
 app.route('/alertas', alertasRouter)
 app.route('/reportes', reportesRouter)
 app.route('/webhook/whatsapp', whatsappRouter)
+app.route('/seguimiento', seguimientoRouter)
 
 app.notFound((c) =>
   c.json({ error: { codigo: 'no_encontrado', mensaje: 'Recurso no encontrado.' } }, 404)
 )
 app.onError(errorHandler)
 
-export default app
+/** `fetch` es la app; `scheduled` corre los workers de seguimiento (cron diario en cloudflare.config.ts). */
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(correrSeguimiento(env, ['contratos', 'documentos', 'facturas'], { limite: LIMITE_DIARIO }).then(() => undefined))
+  }
+} satisfies ExportedHandler<Env>
+
+export { app }

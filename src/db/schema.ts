@@ -78,7 +78,9 @@ export const beneficiarios = sqliteTable(
     municipio: text('municipio').notNull(),
     comuna: text('comuna'),
     telefonoHash: text('telefono_hash'),
-    creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`)
+    creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`),
+    // 1 = dato sintético del piloto (pipeline p12): nunca sale por las vistas públicas
+    sintetico: integer('sintetico').notNull().default(0)
   },
   // Candidatos a duplicado: mismo municipio o mismo teléfono, sin recorrer la tabla.
   (t) => [
@@ -96,7 +98,8 @@ export const unidadesProductivas = sqliteTable('unidades_productivas', {
   esInformal: integer('es_informal'),
   tipoPuesto: text('tipo_puesto'),
   nivelAfectacion: text('nivel_afectacion'),
-  fuenteId: text('fuente_id').references(() => fuentes.id)
+  fuenteId: text('fuente_id').references(() => fuentes.id),
+  sintetico: integer('sintetico').notNull().default(0)
 })
 
 export const posiblesDuplicados = sqliteTable(
@@ -145,7 +148,10 @@ export const ayudas = sqliteTable(
     municipio: text('municipio'),
     comuna: text('comuna'),
     esAgregada: integer('es_agregada').notNull().default(0),
-    nBeneficiarios: integer('n_beneficiarios')
+    nBeneficiarios: integer('n_beneficiarios'),
+    // operador que entrega la plata (MOVII, SUPERGIROS…): es el canal, no el programa
+    canal: text('canal'),
+    sintetico: integer('sintetico').notNull().default(0)
   },
   (t) => [
     check(
@@ -205,7 +211,15 @@ export const contratos = sqliteTable('contratos', {
   urlProceso: text('url_proceso'),
   origen: text('origen').notNull(),
   valorTablero: real('valor_tablero'),
-  fuenteId: text('fuente_id').references(() => fuentes.id)
+  fuenteId: text('fuente_id').references(() => fuentes.id),
+  // seguimiento de apoyos (pipeline histórico y workers)
+  justificacionModalidad: text('justificacion_modalidad'),
+  canalizaApoyos: integer('canaliza_apoyos'),
+  operadorMencionado: text('operador_mencionado'),
+  bpin: text('bpin'),
+  actualizadoEn: text('actualizado_en'),
+  documentosRevisadosEn: text('documentos_revisados_en'),
+  pagosRevisadosEn: text('pagos_revisados_en')
 })
 
 export const pagos = sqliteTable(
@@ -311,7 +325,8 @@ export const agregadosGeo = sqliteTable('agregados_geo', {
   estadoFuente: text('estado_fuente'),
   lat: real('lat'),
   lng: real('lng'),
-  n: integer('n')
+  n: integer('n'),
+  canal: text('canal')
 })
 
 // Vistas ya creadas a mano en la migración (k-anonimato >= 5).
@@ -336,6 +351,324 @@ export const vPublicoContratos = sqliteView('v_publico_contratos', {
   pagado: real('pagado'),
   conAlertas: integer('con_alertas')
 }).existing()
+
+// ------------------------------------------------------------ seguimiento de apoyos
+// Lo llena el pipeline histórico (pipeline/, Python, en local) y lo mantienen al día los workers
+// programados (src/workers/): contratos nuevos, su alcance y su programa, documentos y facturas.
+
+/** ¿El contrato entrega apoyos a afectados? (p11b o el worker de contratos). */
+export const contratoAlcance = sqliteTable(
+  'contrato_alcance',
+  {
+    contratoId: text('contrato_id')
+      .primaryKey()
+      .references(() => contratos.idContrato),
+    alcance: text('alcance').notNull(),
+    probabilidad: real('probabilidad'),
+    metodo: text('metodo'),
+    programaId: text('programa_id'),
+    motivo: text('motivo'),
+    actualizadoEn: text('actualizado_en')
+  },
+  (t) => [
+    check(
+      'contrato_alcance_alcance_check',
+      sql`${t.alcance} IN ('apoyo_afectados_sismo','subsidio_otro','no_entrega_apoyos','dudoso')`
+    ),
+    index('ix_alcance_alcance').on(t.alcance)
+  ]
+)
+
+/** Qué contrato ejecuta qué programa (un contrato puede servir a varios). */
+export const contratoPrograma = sqliteTable(
+  'contrato_programa',
+  {
+    contratoId: text('contrato_id')
+      .notNull()
+      .references(() => contratos.idContrato),
+    programaId: text('programa_id')
+      .notNull()
+      .references(() => programas.id),
+    relacion: text('relacion').notNull(),
+    fuente: text('fuente'),
+    evidencia: text('evidencia'),
+    actualizadoEn: text('actualizado_en')
+  },
+  (t) => [
+    primaryKey({ columns: [t.contratoId, t.programaId] }),
+    check(
+      'contrato_programa_relacion_check',
+      sql`${t.relacion} IN ('ejecuta','constituye','marco_nacional','otro_territorio','por_revisar')`
+    ),
+    index('ix_cp_programa').on(t.programaId)
+  ]
+)
+
+/** Hasta dónde se puede seguir cada programa: una fila por programa público (p15). */
+export const programaSeguimiento = sqliteTable(
+  'programa_seguimiento',
+  {
+    programaId: text('programa_id')
+      .primaryKey()
+      .references(() => programas.id),
+    origen: text('origen'),
+    foco: text('foco'),
+    focoRegla: text('foco_regla'),
+    enCali: integer('en_cali'),
+    unidadBeneficiaria: text('unidad_beneficiaria'),
+    operador: text('operador'),
+    giradoNacion: real('girado_nacion'),
+    nContratos: integer('n_contratos'),
+    nContratosMarco: integer('n_contratos_marco'),
+    valorContratos: real('valor_contratos'),
+    pagadoSecop: real('pagado_secop'),
+    nFacturas: integer('n_facturas'),
+    nDocs: integer('n_docs'),
+    nDocsEjecucion: integer('n_docs_ejecucion'),
+    beneficiariosEnDocs: real('beneficiarios_en_docs'),
+    dispersadoReportado: real('dispersado_reportado'),
+    pagosReportados: integer('pagos_reportados'),
+    brechaSinSoporte: real('brecha_sin_soporte'),
+    bpin: text('bpin'),
+    miValorEjecutado: real('mi_valor_ejecutado'),
+    haciendaAsignado: real('hacienda_asignado'),
+    haciendaComprometido: real('hacienda_comprometido'),
+    haciendaPagado: real('hacienda_pagado'),
+    haciendaDetalle: text('hacienda_detalle'),
+    alertasAbiertas: integer('alertas_abiertas'),
+    medidasNoCumple: text('medidas_no_cumple'),
+    // «paso: estado» por cada eslabón (anuncio … confirmación)
+    queSePuedeSeguir: text('que_se_puede_seguir'),
+    pasosSi: integer('pasos_si'),
+    pasosAplican: integer('pasos_aplican'),
+    falta: text('falta'),
+    entregaDetalle: text('entrega_detalle'),
+    fuenteUrl: text('fuente_url'),
+    // la cadena completa la recalcula el pipeline; los workers solo actualizan los conteos
+    calculadoEn: text('calculado_en'),
+    actualizadoPorWorkerEn: text('actualizado_por_worker_en')
+  },
+  (t) => [
+    check(
+      'programa_seguimiento_foco_check',
+      sql`${t.foco} IS NULL OR ${t.foco} IN ('reactivacion_negocios','apoyo_hogares','otro')`
+    )
+  ]
+)
+
+/** Atributos de cada programa (p11): unidad beneficiaria, monto por beneficiario y lo que dice frente a
+ * otros apoyos. La condición es un dato leído del anuncio o la norma, no una decisión de compatibilidad. */
+export const programaAtributos = sqliteTable('programa_atributos', {
+  programaId: text('programa_id')
+    .primaryKey()
+    .references(() => programas.id),
+  tipoApoyoCat: text('tipo_apoyo_cat'),
+  poblacionEtiquetas: text('poblacion_etiquetas'),
+  unidadBeneficiaria: text('unidad_beneficiaria'),
+  unidadProb: real('unidad_prob'),
+  montoPorBeneficiario: real('monto_por_beneficiario'),
+  montoPorBeneficiarioNota: text('monto_por_beneficiario_nota'),
+  territorios: text('territorios'),
+  nombraCali: integer('nombra_cali'),
+  bpin: text('bpin'),
+  normaVerificacion: text('norma_verificacion'),
+  // exclusion | condicion | no_menciona | dudoso
+  condicionOtrosApoyos: text('condicion_otros_apoyos'),
+  condicionProb: real('condicion_prob'),
+  condicionProbabilidades: text('condicion_probabilidades'),
+  descripcionEvaluada: text('descripcion_evaluada'),
+  modelo: text('modelo'),
+  actualizadoEn: text('actualizado_en')
+})
+
+/** Pares de programas: en qué coinciden (unidad, territorio, tipo de apoyo, población, entidad, operador)
+ * y si alguno menciona una condición frente a otros apoyos. Sirve para ver si una misma persona o
+ * negocio puede estar en los dos; no decide si es compatible. */
+export const programaPares = sqliteTable(
+  'programa_pares',
+  {
+    programaA: text('programa_a')
+      .notNull()
+      .references(() => programas.id),
+    programaB: text('programa_b')
+      .notNull()
+      .references(() => programas.id),
+    mismaUnidad: integer('misma_unidad'),
+    unidadComun: text('unidad_comun'),
+    mismoMunicipio: integer('mismo_municipio'),
+    municipioComun: text('municipio_comun'),
+    territorioSolapa: integer('territorio_solapa'),
+    territorioComun: text('territorio_comun'),
+    mismoTipoApoyo: integer('mismo_tipo_apoyo'),
+    tipoApoyoComun: text('tipo_apoyo_comun'),
+    mismaPoblacion: integer('misma_poblacion'),
+    poblacionComun: text('poblacion_comun'),
+    mismaEntidad: integer('misma_entidad'),
+    entidadComun: text('entidad_comun'),
+    mismoOperador: integer('mismo_operador'),
+    operadorComun: text('operador_comun'),
+    nCoincidencias: integer('n_coincidencias'),
+    algunoMencionaCondicion: integer('alguno_menciona_condicion')
+  },
+  (t) => [primaryKey({ columns: [t.programaA, t.programaB] }), index('ix_pares_b').on(t.programaB)]
+)
+
+/** Proyectos de inversión (BPIN) con su avance según MapaInversiones (DNP). */
+export const proyectos = sqliteTable(
+  'proyectos',
+  {
+    id: text('id').primaryKey(),
+    bpin: text('bpin'),
+    nombre: text('nombre'),
+    entidad: text('entidad'),
+    municipio: text('municipio'),
+    tipoApoyo: text('tipo_apoyo'),
+    bpinFuente: text('bpin_fuente'),
+    miValorTotal: real('mi_valor_total'),
+    miValorEjecutado: real('mi_valor_ejecutado'),
+    miFuenteRecursos: text('mi_fuente_recursos'),
+    miEstado: text('mi_estado'),
+    miUrl: text('mi_url'),
+    fuenteUrl: text('fuente_url'),
+    notas: text('notas')
+  },
+  (t) => [index('ix_proyecto_bpin').on(t.bpin)]
+)
+
+export const contratoProyecto = sqliteTable(
+  'contrato_proyecto',
+  {
+    contratoId: text('contrato_id')
+      .notNull()
+      .references(() => contratos.idContrato),
+    bpin: text('bpin').notNull(),
+    fuente: text('fuente')
+  },
+  (t) => [primaryKey({ columns: [t.contratoId, t.bpin] })]
+)
+
+/** Ejecución de las rentas reorientadas por proyecto (hoja de Hacienda del tablero de Cali). */
+export const presupuestoHacienda = sqliteTable('presupuesto_hacienda', {
+  filaHacienda: text('fila_hacienda').primaryKey(),
+  idPae: text('id_pae'),
+  bp: text('bp'),
+  bpin: text('bpin'),
+  organismo: text('organismo'),
+  concepto: text('concepto'),
+  criterio: text('criterio'),
+  asignado: real('asignado'),
+  rp: real('rp'),
+  pagos: real('pagos'),
+  agrupado: integer('agrupado'),
+  tabla: text('tabla'),
+  corte: text('corte'),
+  fuenteId: text('fuente_id').references(() => fuentes.id)
+})
+
+/** Obligaciones de los contratos que ejecutan apoyos, sacadas del texto del contrato (p09b). */
+export const obligacionesContrato = sqliteTable(
+  'obligaciones_contrato',
+  {
+    contratoId: text('contrato_id')
+      .notNull()
+      .references(() => contratos.idContrato),
+    n: integer('n').notNull(),
+    texto: text('texto'),
+    documentoFuente: text('documento_fuente'),
+    probabilidad: real('probabilidad'),
+    metodo: text('metodo')
+  },
+  (t) => [primaryKey({ columns: [t.contratoId, t.n] })]
+)
+
+/** Cumplimiento por obligación en cada informe de ejecución (p09 y p09b). */
+export const actividadesInforme = sqliteTable(
+  'actividades_informe',
+  {
+    idDocumento: text('id_documento').notNull(),
+    contratoId: text('contrato_id').references(() => contratos.idContrato),
+    n: integer('n').notNull(),
+    obligacion: text('obligacion'),
+    gestion: text('gestion'),
+    evidencia: text('evidencia'),
+    segmentacion: text('segmentacion'),
+    resultado: text('resultado'),
+    probabilidad: real('probabilidad'),
+    metodo: text('metodo')
+  },
+  (t) => [
+    primaryKey({ columns: [t.idDocumento, t.n] }),
+    index('ix_actividad_contrato').on(t.contratoId)
+  ]
+)
+
+/** Tramos de la plata: planeado → asignado → contratado → girado → pagado → recibido (p07). */
+export const flujos = sqliteTable(
+  'flujos',
+  {
+    id: integer('id').primaryKey(),
+    origenId: text('origen_id'),
+    origenNombre: text('origen_nombre'),
+    origenTipo: text('origen_tipo'),
+    destinoId: text('destino_id'),
+    destinoNombre: text('destino_nombre'),
+    destinoTipo: text('destino_tipo'),
+    etapa: text('etapa'),
+    tipo: text('tipo'),
+    monto: real('monto'),
+    nBeneficiarios: integer('n_beneficiarios'),
+    fecha: text('fecha'),
+    evidenciaTipo: text('evidencia_tipo'),
+    evidenciaId: text('evidencia_id'),
+    confianza: real('confianza')
+  },
+  (t) => [index('ix_flujo_etapa').on(t.etapa)]
+)
+
+/** Medidas sobre programas, ayudas agregadas y giros (las de contratos van en `verificaciones`). */
+export const verificacionesObjeto = sqliteTable(
+  'verificaciones_objeto',
+  {
+    objetoTipo: text('objeto_tipo').notNull(),
+    objetoId: text('objeto_id').notNull(),
+    regla: text('regla').notNull(),
+    resultado: text('resultado').notNull(),
+    esperado: text('esperado'),
+    observado: text('observado'),
+    detalle: text('detalle'),
+    calculadoEn: text('calculado_en')
+  },
+  (t) => [
+    primaryKey({ columns: [t.objetoTipo, t.objetoId, t.regla] }),
+    check('verificaciones_objeto_tipo_check', sql`${t.objetoTipo} IN ('programa','ayuda','giro')`),
+    check(
+      'verificaciones_objeto_resultado_check',
+      sql`${t.resultado} IN ('cumple','no_cumple','sin_info','no_aplica')`
+    )
+  ]
+)
+
+/** Marcas de agua y bitácora de los workers de sincronización. */
+export const syncEstado = sqliteTable('sync_estado', {
+  clave: text('clave').primaryKey(),
+  valor: text('valor'),
+  actualizadoEn: text('actualizado_en')
+})
+
+export const syncBitacora = sqliteTable(
+  'sync_bitacora',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    tarea: text('tarea').notNull(),
+    inicio: text('inicio').notNull(),
+    fin: text('fin'),
+    nuevos: integer('nuevos'),
+    actualizados: integer('actualizados'),
+    errores: integer('errores'),
+    detalle: text('detalle')
+  },
+  (t) => [index('ix_bitacora_tarea').on(t.tarea)]
+)
 
 // ------------------------------------------------------------ API pública
 

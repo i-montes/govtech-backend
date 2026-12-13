@@ -32,3 +32,8 @@ lerna-debug.log*
 
 # misc
 .DS_Store
+
+# pipeline histórico (Python): sus datos y descargas se quedan en local; sólo se versiona lo exportado a datos/d1
+pipeline/datos/
+pipeline/__pycache__/
+__pycache__/
