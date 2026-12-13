@@ -44,6 +44,7 @@ const URL_OF = 'https://manizales.gov.co/boletin/ayudas-sismo'
 const reporte: Reporte = {
   id: 'inf_CO1.PCCNTR.1',
   descripcion: 'Entrega de bonos de mercado',
+  unidad: 'beneficiarios (personas u hogares)',
   programa_id: null,
   beneficiarios: 1230,
   monto: 439_110_000,

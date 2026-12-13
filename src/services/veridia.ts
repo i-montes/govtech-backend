@@ -31,6 +31,8 @@ export type Ciudad = (typeof CIUDADES_VERIDIA)[number]
 export type Reporte = {
   id: string
   descripcion: string
+  /** Qué cuenta `beneficiarios`: personas u hogares, o registros de pago (un hogar puede tener varios). */
+  unidad: string
   programa_id: string | null
   beneficiarios: number | null
   monto: number | null
@@ -78,7 +80,7 @@ const HERRAMIENTA_REPORTE = {
             partes: { type: 'array', items: { type: 'string' }, description: 'Ids de nuestros reportes que son UNA PARTE de esta cifra (p. ej. el informe de un operador dentro del total del programa en la ciudad). Vacía si ninguno.' },
             indicador: { type: 'string', enum: ['beneficiarios', 'monto'] },
             valor: { type: 'number', description: 'Personas, hogares o negocios atendidos; o pesos colombianos entregados.' },
-            fecha_dato: { type: ['string', 'null'], description: 'Fecha de corte de la cifra, AAAA-MM-DD.' },
+            fecha_dato: { type: ['string', 'null'], description: 'Fecha de corte de la cifra (o, si no la dice, de publicación), AAAA-MM-DD.' },
             fuente_nombre: { type: 'string', description: 'Entidad y documento o página, p. ej. «Alcaldía de Pereira – boletín de prensa».' },
             fuente_url: { type: 'string', description: 'URL exacta donde aparece la cifra (de un resultado de búsqueda o de una página leída).' },
             cita: { type: 'string', description: 'Frase textual corta de la fuente con la cifra.' }
@@ -96,9 +98,12 @@ del sismo en la ciudad indicada. De cada programa e indicador escoge UNA cifra, 
 1. Fuente oficial (alcaldía, gobernación o entidad que entrega) antes que cualquier otra.
 2. Cifra de ejecución (entregado, pagado, girado, atendido, beneficiado). Nunca lo anunciado, presupuestado,
    proyectado, inscrito, censado o damnificado.
-3. Con fecha de corte explícita; entre varias, la más reciente.
+3. Con fecha: la de corte si la fuente la dice y, si no, la de publicación del boletín; entre varias, la más reciente. Antes de reportar, busca a propósito el último
+   balance del programa (p. ej. «balance», «corte», «van», «meses después del sismo») y usa ese si existe.
 4. Acumulada para el programa en toda la ciudad, no la de un día, un barrio o una jornada.
 5. Que puedas citar textualmente y con la URL exacta donde aparece.
+Sólo compara (corresponde_a o partes) con nuestros reportes de la MISMA unidad: personas u hogares no se comparan
+con registros de pago, y beneficiarios no se comparan con plata.
 Si una cifra no cumple todo, no la reportes. No inventes ni calcules cifras. Los datos de personas no se reportan.
 Al terminar, llama a reportar_cifras una sola vez.`
 
@@ -111,6 +116,7 @@ function preguntaCiudad(ciudad: Ciudad, programas: ProgramaLocal[], reportes: Re
       nuestros_reportes: reportes.map((r) => ({
         id: r.id,
         descripcion: r.descripcion,
+        unidad_de_beneficiarios: r.unidad,
         beneficiarios: r.beneficiarios,
         monto: r.monto,
         fecha: r.fecha,
@@ -347,7 +353,7 @@ export async function datosCiudad(db: D1Database, ciudad: Ciudad): Promise<{ pro
       .all<Fila>(),
     db
       .prepare(
-        `SELECT a.id, a.programa_id, p.nombre AS programa, c.objeto, a.n_beneficiarios, a.monto, a.fecha, a.estado_fuente,
+        `SELECT a.id, a.programa_id, p.nombre AS programa, c.objeto, a.n_beneficiarios, a.monto, a.fecha, a.estado_fuente, a.fuente_id,
            f.nombre AS fuente, f.url AS fuente_url
          FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id LEFT JOIN fuentes f ON f.id = a.fuente_id
          LEFT JOIN contratos c ON c.id_contrato = substr(a.id, 5) AND a.id LIKE 'inf\\_%' ESCAPE '\\'
@@ -365,6 +371,9 @@ export async function datosCiudad(db: D1Database, ciudad: Ciudad): Promise<{ pro
         .join(' ')
         .trim()
         .slice(0, 400),
+      unidad: FUENTES_POR_REGISTRO.has(String(r.fuente_id))
+        ? 'registros de pago (un hogar puede tener varios)'
+        : 'beneficiarios (personas u hogares)',
       programa_id: r.programa_id === null ? null : String(r.programa_id),
       beneficiarios: n(r.n_beneficiarios),
       monto: n(r.monto),
@@ -374,6 +383,9 @@ export async function datosCiudad(db: D1Database, ciudad: Ciudad): Promise<{ pro
     }))
   }
 }
+
+/** Fuentes cuyo conteo son registros de pago, no personas: el tablero de Cali cuenta giros, y un hogar recibe varios. */
+const FUENTES_POR_REGISTRO = new Set(['cali_api_subsidios'])
 
 const slug = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80)
