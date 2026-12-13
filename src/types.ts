@@ -1,3 +1,4 @@
+import type { SesionValida } from './services/acceso-operador.ts'
 import type { Scope } from './services/tokens.ts'
 
 /** Datos del consumidor autenticado. Sin PII: el correo no pasa por la caché de tokens. */
@@ -12,5 +13,6 @@ export type AppEnv = {
   Variables: {
     consumidor?: ConsumidorCtx
     tokenId?: string
+    operador?: SesionValida
   }
 }

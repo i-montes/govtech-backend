@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest'
+import { docs as app } from '../../src/routes/docs.ts'
+
+describe('GET /v1/openapi.json', () => {
+  it('es JSON válido y lista las rutas de administración, internas, webhook y servicio', async () => {
+    const res = await app.fetch(new Request('http://x/v1/openapi.json'), { BASE_URL: 'http://x' } as Env, {
+      waitUntil() {},
+      passThroughOnException() {}
+    } as unknown as ExecutionContext)
+    expect(res.status).toBe(200)
+    const doc = (await res.json()) as { paths: Record<string, Record<string, { tags: string[] }>> }
+    const esperadas: [string, string, string][] = [
+      ['post', '/admin/tokens', 'Administración'],
+      ['get', '/admin/consumidores', 'Administración'],
+      ['post', '/admin/tokens/{id}/revocar', 'Administración'],
+      ['post', '/admin/consumidores/{id}/suspender', 'Administración'],
+      ['post', '/admin/consumidores/{id}/reactivar', 'Administración'],
+      ['post', '/admin/consumidores/{id}/reemitir', 'Administración'],
+      ['get', '/admin/dispositivos', 'Administración'],
+      ['post', '/admin/dispositivos/{id}/aprobar', 'Administración'],
+      ['post', '/admin/dispositivos/{id}/rechazar', 'Administración'],
+      ['post', '/admin/usuarios/{id}/desactivar', 'Administración'],
+      ['post', '/admin/demo/sembrar', 'Administración'],
+      ['post', '/import', 'Interno'],
+      ['post', '/beneficiarios', 'Interno'],
+      ['get', '/beneficiarios/{id}/estado', 'Interno'],
+      ['post', '/entregas', 'Interno'],
+      ['get', '/semaforo/{id_protegido}', 'Interno'],
+      ['post', '/alertas/contratos/{id}/evaluar', 'Interno'],
+      ['post', '/reportes', 'Interno'],
+      ['get', '/webhook/whatsapp', 'Webhooks'],
+      ['post', '/webhook/whatsapp', 'Webhooks'],
+      ['get', '/health', 'Servicio']
+    ]
+    for (const [metodo, ruta, tag] of esperadas) {
+      expect(doc.paths[ruta]?.[metodo]?.tags, `${metodo} ${ruta}`).toEqual([tag])
+    }
+  })
+})

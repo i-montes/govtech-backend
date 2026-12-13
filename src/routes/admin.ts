@@ -12,10 +12,21 @@ import {
   obtenerToken,
   tokenMasReciente
 } from '../db/queries.ts'
+import {
+  aprobarDispositivoYDesactivarOtros,
+  rechazarDispositivoPendiente,
+  desactivarUsuario,
+  idsSesionesVivasDeUsuario,
+  listarDispositivosPorEstado,
+  obtenerDispositivoPorId,
+  obtenerUsuario
+} from '../db/operador.ts'
 import { sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
 import { ApiError } from '../lib/errors.ts'
 import { adminTokenSchema, alFallar, correo } from '../lib/validators.ts'
 import { tokenInvalido } from '../middleware/auth.ts'
+import { revocarSesiones } from '../services/acceso-operador.ts'
+import { asegurarDemo } from '../services/demo-operador.ts'
 import { AVISO_TOKEN } from '../services/registro.ts'
 import {
   emitirToken,
@@ -41,6 +52,12 @@ admin.use('*', async (c, next) => {
   await next()
 })
 
+/** Siembra (idempotente) los datos de ejemplo del operador para hoy, hora de Colombia. */
+admin.post('/demo/sembrar', async (c) => {
+  const { jornadaId, creadas } = await asegurarDemo(c.env, Date.now())
+  return c.json({ jornada_id: jornadaId, creadas })
+})
+
 /** Alta de funcionarios: consumidor `activo` y token con los scopes pedidos. */
 admin.post('/tokens', zValidator('json', adminTokenSchema, alFallar()), async (c) => {
   const d = c.req.valid('json')
@@ -64,6 +81,78 @@ admin.post('/tokens', zValidator('json', adminTokenSchema, alFallar()), async (c
     { token, token_id: tokenId, consumidor_id: consumidor.id, aviso: AVISO_TOKEN },
     201
   )
+})
+
+// ------------------------------------------------------------ aprobación provisional de dispositivos
+
+const dispositivoNoEncontrado = () =>
+  new ApiError(404, 'dispositivo_no_encontrado', 'No existe un dispositivo con ese identificador.')
+const dispositivoNoPendiente = () =>
+  new ApiError(409, 'dispositivo_no_pendiente', 'El dispositivo no está pendiente de aprobación.')
+const usuarioNoEncontrado = () =>
+  new ApiError(404, 'usuario_no_encontrado', 'No existe un usuario con ese identificador.')
+
+const ID_OPERADOR = /^[A-Za-z0-9_-]{1,64}$/
+
+async function dispositivoOError(env: Env, id: string) {
+  const d = ID_OPERADOR.test(id) ? await obtenerDispositivoPorId(env, id) : null
+  if (!d) throw dispositivoNoEncontrado()
+  return d
+}
+
+/** Dispositivos por estado (por defecto `pendiente`), sin la huella. */
+admin.get(
+  '/dispositivos',
+  zValidator('query', z.object({ estado: z.enum(['pendiente', 'aprobado', 'rechazado', 'desactivado']).default('pendiente') }), alFallar()),
+  async (c) => {
+    const filas = await listarDispositivosPorEstado(c.env, c.req.valid('query').estado)
+    c.header('Cache-Control', 'no-store')
+    return c.json(
+      filas.map((f) => ({
+        id: f.id,
+        usuario: { id: f.usuarioId, nombre: f.usuarioNombre, entidad: f.entidadNombre },
+        estado: f.estado,
+        creado_en: f.creadoEn
+      }))
+    )
+  }
+)
+
+/**
+ * Aprueba un dispositivo `pendiente`, desactiva los demás aprobados del usuario (ambos en un batch)
+ * y revoca las sesiones vivas de esos otros dispositivos, con la marca `rses:` en KV, para que el
+ * cambio rija en la petición siguiente. Las sesiones se leen DESPUÉS del batch: antes, el
+ * dispositivo viejo seguía `aprobado` y podía abrir una sesión que no quedaría en la lista.
+ *
+ * Reintentable: si el dispositivo ya está `aprobado` (p. ej. falló `revocarSesiones` tras el batch)
+ * responde 409, pero antes repite la desactivación de los otros y la revocación de sus sesiones,
+ * que son idempotentes. Así un reintento termina el trabajo que quedó a medias.
+ */
+admin.post('/dispositivos/:id/aprobar', async (c) => {
+  const d = await dispositivoOError(c.env, c.req.param('id'))
+  if (d.estado !== 'pendiente' && d.estado !== 'aprobado') throw dispositivoNoPendiente()
+  const aprobadoAhora = await aprobarDispositivoYDesactivarOtros(c.env, d, new Date().toISOString())
+  const ids = await idsSesionesVivasDeUsuario(c.env, d.usuarioId, d.id)
+  await revocarSesiones(c.env, ids)
+  if (!aprobadoAhora) throw dispositivoNoPendiente()
+  return c.json({ id: d.id, estado: 'aprobado', sesiones_revocadas: ids.length })
+})
+
+admin.post('/dispositivos/:id/rechazar', async (c) => {
+  const d = await dispositivoOError(c.env, c.req.param('id'))
+  if (d.estado !== 'pendiente') throw dispositivoNoPendiente()
+  if (!(await rechazarDispositivoPendiente(c.env, d.id))) throw dispositivoNoPendiente()
+  return c.json({ id: d.id, estado: 'rechazado' })
+})
+
+/** Desactiva al usuario y revoca todas sus sesiones vivas con efecto inmediato. */
+admin.post('/usuarios/:id/desactivar', async (c) => {
+  const id = c.req.param('id')
+  if (!ID_OPERADOR.test(id) || !(await obtenerUsuario(c.env, id))) throw usuarioNoEncontrado()
+  await desactivarUsuario(c.env, id)
+  const ids = await idsSesionesVivasDeUsuario(c.env, id)
+  await revocarSesiones(c.env, ids)
+  return c.json({ id, estado: 'desactivado', sesiones_revocadas: ids.length })
 })
 
 // ------------------------------------------------------------ revocación y recuperación

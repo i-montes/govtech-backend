@@ -1,6 +1,6 @@
 # Verídia
 
-Verídia es una API (worker `veridia`) que publica datos abiertos sobre contratación pública y sobre las ayudas entregadas tras una emergencia, y ofrece a funcionarios rutas internas para cargar beneficiarios y entregas, calcular un semáforo por beneficiario y recibir reportes ciudadanos. Las ayudas solo salen agregadas y nunca con datos de personas.
+Verídia es una API (worker `govtech-backend`) que publica datos abiertos sobre contratación pública y sobre las ayudas entregadas tras una emergencia, y ofrece a funcionarios rutas internas para cargar beneficiarios y entregas, calcular un semáforo por beneficiario y recibir reportes ciudadanos. Las ayudas solo salen agregadas y nunca con datos de personas.
 
 - Guía de uso de la API pública: [`docs/api.md`](docs/api.md)
 - Referencia interactiva (OpenAPI + Scalar): `/docs`; documento OpenAPI en `/v1/openapi.json`
@@ -80,7 +80,7 @@ openssl rand -base64 48
 La forma más simple en el primer despliegue es un archivo sin versionar (`.env.production` ya está en `.gitignore`) con una línea `NOMBRE=valor` por secreto, que se sube con el paso 9: `bun run deploy --secrets-file .env.production`. Para cambiar uno después, sin redesplegar código:
 
 ```sh
-npx cf workers secrets update ADMIN_TOKEN --worker veridia --type secret_text --text '<nuevo valor>'
+npx cf workers secrets update ADMIN_TOKEN --worker govtech-backend --type secret_text --text '<nuevo valor>'
 ```
 
 > **`HMAC_SECRET` y `TOKEN_PEPPER` no deben cambiar nunca después de salir a producción.** Todo `id_protegido`, todo hash de teléfono y todo hash de token se derivan de ellos: cambiarlos deja huérfanos a los beneficiarios y invalida todos los tokens emitidos. Guarda ambos en un gestor de secretos con copia de respaldo segura, fuera del repositorio. Borra `.env.production` al terminar.
@@ -146,6 +146,50 @@ Todas con `Authorization: Bearer <ADMIN_TOKEN>` (detalle en [`docs/api.md`](docs
 ```sh
 curl -X POST <BASE_URL>/admin/consumidores/<id>/reemitir -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
+
+## Operador: sesión y datos de ejemplo
+
+El inicio de sesión de la app del operador (`/operador`, ver [`docs/api.md`](docs/api.md)) corre sobre tablas propias y se prueba con datos de ejemplo. Todas sus filas tienen id `demo_…`.
+
+| | Operador A | Operador B |
+| --- | --- | --- |
+| Id | `demo_op_a` | `demo_op_b` |
+| Documento | CC `1000000001` | CC `1000000002` |
+| Fecha de expedición | `2010-05-14` | `2012-08-20` |
+| Celular | `***4521` | `***4521` |
+| Dispositivo | `demo-dispositivo-00000000000001` (aprobado) | ninguno: sirve para probar la aprobación |
+
+- El código de acceso de los operadores de ejemplo es siempre **`1234`** y no se envía nada por WhatsApp.
+- Organización de ambos: "Operador Logístico del Valle S.A.S." (NIT 900123456-7). Punto "Punto Centro", de la "Alcaldía de Cali" (NIT 890399011-3); "Gobierno nacional" aparece en el historial.
+- La jornada de ejemplo (`demo_jor_AAAAMMDD`) reparte Mercado, 1 por persona, cupo 200 y tope de 3 amarillos, de 00:00 a 23:59 de hoy en hora de Colombia, para que funcione a cualquier hora.
+- Flujo de aprobación: B verifica con un dispositivo nuevo y queda `pendiente`; el equipo lo ve con `GET /admin/dispositivos?estado=pendiente` y lo aprueba con `POST /admin/dispositivos/:id/aprobar`. Para dar de baja a un operador: `POST /admin/usuarios/:id/desactivar` (sus sesiones dejan de valer de inmediato).
+
+**Puesta en producción, en este orden:**
+
+1. Aplicar la migración 0004 en producción **antes** de hacer merge o desplegar. Solo agrega tablas (no cambia ni borra nada), así que el código que ya está desplegado sigue funcionando igual sobre ella:
+
+   ```sh
+   DATABASE_ID=4d7624ce-b41c-4266-b70a-675b660af9c2 bun run migrate:remote
+   ```
+
+2. Hacer merge y desplegar (`bun run deploy`).
+3. Sembrar la demo una vez (idempotente; se puede repetir):
+
+   ```sh
+   curl -X POST "$BASE_URL/admin/demo/sembrar" -H "Authorization: Bearer $ADMIN_TOKEN"
+   ```
+
+Después, un Cron Trigger diario (`5 5 * * *` UTC, las **00:05 hora de Colombia**) crea la jornada del día y borra los contadores de solicitud vencidos. Está declarado en `cloudflare.config.ts`.
+
+**Qué toca la demo**
+
+- **El login de la demo es público a propósito.** Cualquiera con los documentos y fechas de esta tabla entra y ve solo datos sintéticos. Para que una acción de admin no la deje rota, la siembra (el cron diario y cada `POST /admin/demo/sembrar`) restaura `demo_op_a` y `demo_op_b` a `activo` y sin bloqueo, y el dispositivo demo de A a `aprobado`. Solo toca esas filas `demo_…`; desactivar un operador de ejemplo dura, como mucho, hasta la siguiente siembra.
+- **10 filas sintéticas en `beneficiarios`.** La lista de la jornada (`lista_jornada`) tiene una llave foránea a `beneficiarios`, así que la demo siembra ahí las 10 personas de ejemplo (documentos CC `2000000001` a `2000000010`). No aparecen en `/public`, que sale de `ayudas`, pero sí suman en cualquier conteo interno de `beneficiarios`.
+
+**Advertencias**
+
+- **WhatsApp.** Para operadores reales el código sale por WhatsApp, que no deja enviar texto libre a quien no escribió en las últimas 24 horas. Producción necesita una plantilla de tipo "authentication" aprobada por Meta antes de que los operadores reales reciban códigos; esa plantilla no está hecha todavía.
+- **`es_demo`.** Esa marca es la que fija el código `1234` y evita el envío: cualquiera que conozca el documento y la fecha de un operador de ejemplo puede entrar. **Nunca** se debe poner `es_demo = 1` a un operador real.
 
 ## Protección en el borde (panel de Cloudflare, manual)
 

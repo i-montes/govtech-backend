@@ -3,6 +3,9 @@ import { Scalar } from '@scalar/hono-api-reference'
 import { Hono } from 'hono'
 import type { AppEnv } from '../types.ts'
 import { datos } from './datos.ts'
+import { ErrorSchema } from './v1/comun.ts'
+import { registrarDocsInternas } from './docs-internas.ts'
+import { registrarDocsOperador } from './docs-operador.ts'
 
 /** `GET /v1/openapi.json` (sin token ni límite por IP) y `GET /docs` (UI de Scalar). */
 export const docs = new Hono<AppEnv>()
@@ -15,14 +18,12 @@ registro.registerComponent('securitySchemes', 'bearer', {
   description: 'Token `vrd_…` obtenido al verificar el correo. Ver /docs y docs/api.md.'
 })
 
+registrarDocsOperador(registro)
+registrarDocsInternas(registro)
+
 const etiqueta = (path: string) =>
   path.startsWith('/public') ? 'Público' : path.startsWith('/v1/cuenta') ? 'Cuenta' : 'Registro'
 
-registro.registerComponent('securitySchemes', 'interno', {
-  type: 'http',
-  scheme: 'bearer',
-  description: 'Token `vrd_…` con scope `interno` (lo emite el administrador). Sólo para funcionarios.'
-})
 
 // Registro, cuenta y /public: documentados sin esquemas completos (no son rutas OpenAPIHono).
 const simple = (
@@ -84,10 +85,7 @@ simple(
 
 // ------------------------------------------------------------ Diseño parte 1: portal (/public) y administración
 
-const ErrorApi = z
-  .object({ error: z.object({ codigo: z.string(), mensaje: z.string() }) })
-  .openapi('ErrorApi')
-const error = (description: string) => ({ description, content: { 'application/json': { schema: ErrorApi } } })
+const error = (description: string) => ({ description, content: { 'application/json': { schema: ErrorSchema } } })
 const errores400 = { 400: error('`solicitud_invalida` (valor fuera de formato) o `parametro_invalido` (parámetro no admitido).') }
 const errores429 = { 429: error('`limite_ip`: más de 100 solicitudes por minuto desde la IP.') }
 
@@ -343,8 +341,8 @@ const interno = (method: 'get' | 'post' | 'patch', path: string, summary: string
     path,
     summary,
     description,
-    tags: ['Administración (interno)'],
-    security: [{ interno: [] }],
+    tags: ['Interno'],
+    security: [{ bearer: [] }],
     request,
     responses: { ...responses, ...erroresInterno }
   } as Parameters<typeof registro.registerPath>[0])
@@ -428,7 +426,7 @@ docs.get('/v1/openapi.json', (c) =>
         title: 'Verídia API',
         version: '1.0.0',
         description:
-          'Datos públicos sobre ayudas y contratación. Las ayudas solo se publican agregadas, en celdas de 5 o más beneficiarios, y nunca con datos personales.'
+          'Datos públicos sobre ayudas y contratación. Las ayudas solo se publican agregadas, en celdas de 5 o más beneficiarios, y nunca con datos personales. Este documento cubre la API pública (`/v1`, `/public`), la app del operador (token `vso_`), las rutas internas (scope `interno`), la administración (`ADMIN_TOKEN`) y los webhooks.'
       },
       servers: [{ url: c.env.BASE_URL, description: 'Verídia' }]
     })

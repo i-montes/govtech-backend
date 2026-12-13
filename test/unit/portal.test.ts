@@ -81,7 +81,7 @@ describe('OpenAPI del portal y la administración', () => {
       ['/alertas/{id}', 'patch'],
       ['/alertas/{id}/historial', 'post']
     ] as const) {
-      expect(doc.paths[p]?.[m]?.tags).toEqual(['Administración (interno)'])
+      expect(doc.paths[p]?.[m]?.tags).toEqual(['Interno'])
     }
   })
 })

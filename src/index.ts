@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { AppEnv } from './types.ts'
-import { errorHandler } from './lib/errors.ts'
+import { errorHandler, resumenError } from './lib/errors.ts'
 import { excluidaDeLimiteIp, rateLimitIp } from './middleware/rate-limit.ts'
 import { admin } from './routes/admin.ts'
 import {
@@ -18,6 +18,7 @@ import { datos } from './routes/datos.ts'
 import { docs } from './routes/docs.ts'
 import { entregasRouter } from './routes/entregas.ts'
 import { importRouter } from './routes/import.ts'
+import { operador } from './routes/operador.ts'
 import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
@@ -25,6 +26,8 @@ import { semaforoRouter } from './routes/semaforo.ts'
 import { LIMITE_DIARIO, seguimientoRouter } from './routes/seguimiento.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
 import { correrSeguimiento } from './workers/seguimiento.ts'
+import { purgarContadoresVencidos } from './db/operador.ts'
+import { asegurarDemo } from './services/demo-operador.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
 
@@ -39,10 +42,18 @@ app.use('/public/*', corsApi)
 
 app.get('/health', (c) => c.json({ servicio: 'Verídia', ok: true }))
 
+// `/operador` nunca se guarda en caché, tampoco sus errores (401 `sesion_invalida`, 400, 429): este
+// middleware va antes que el límite por IP y pone el header después, sobre la respuesta final.
+app.use('/operador/*', async (c, next) => {
+  await next()
+  c.header('Cache-Control', 'no-store')
+})
+
 // Capa 1 (IP) antes que cualquier otra cosa; el resto de la cadena va en cada ruta con `conToken`.
 app.use('/v1/*', (c, next) => (excluidaDeLimiteIp(c.req.path) ? next() : rateLimitIp(c, next)))
 app.use('/admin/*', rateLimitIp)
 app.use('/public/*', rateLimitIp)
+app.use('/operador/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
 // `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
@@ -55,6 +66,7 @@ app.route('/v1/registro', registro)
 app.route('/v1/cuenta', cuenta)
 app.route('/admin', admin)
 app.route('/public', publico)
+app.route('/operador', operador)
 app.route('/', docs)
 app.route('/', datos)
 app.route('/import', importRouter)
@@ -76,12 +88,37 @@ app.notFound((c) =>
 )
 app.onError(errorHandler)
 
-/** `fetch` es la app; `scheduled` corre los workers de seguimiento (cron diario en cloudflare.config.ts). */
-export default {
-  fetch: app.fetch,
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(correrSeguimiento(env, ['contratos', 'documentos', 'facturas'], { limite: LIMITE_DIARIO }).then(() => undefined))
+/** Cron de los workers de seguimiento (cloudflare.config.ts). El otro cron es el del operador. */
+const CRON_SEGUIMIENTO = '0 10 * * *'
+
+/**
+ * Dos crons diarios:
+ * - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (contratos, documentos y facturas de SECOP);
+ * - 05:05 UTC (00:05 de Colombia): deja lista la jornada de ejemplo de hoy y borra los contadores de solicitud
+ *   vencidos (en KV los borraba el TTL; en D1 hay que hacerlo).
+ */
+function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+  if (controller.cron === CRON_SEGUIMIENTO) {
+    ctx.waitUntil(
+      correrSeguimiento(env, ['contratos', 'documentos', 'facturas'], { limite: LIMITE_DIARIO })
+        .then(() => undefined)
+        .catch((err) => console.error('cron seguimiento', resumenError(err)))
+    )
+    return
   }
-} satisfies ExportedHandler<Env>
+  const ahoraMs = Date.now()
+  ctx.waitUntil(
+    asegurarDemo(env, ahoraMs)
+      .then(() => undefined)
+      .catch((err) => console.error('cron demo', resumenError(err)))
+  )
+  ctx.waitUntil(
+    purgarContadoresVencidos(env, new Date(ahoraMs).toISOString()).catch((err) =>
+      console.error('cron contadores', resumenError(err))
+    )
+  )
+}
+
+export default { fetch: app.fetch, scheduled }
 
 export { app }

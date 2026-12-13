@@ -3,7 +3,7 @@ import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 
 // IDs de los recursos remotos (cuenta de Cloudflare). Solo se usan al construir para producción:
 // en desarrollo y en pruebas, Vite usa las simulaciones locales con los IDs por defecto
-// (`DB-veridia`, `ARCHIVOS-veridia`), que es lo que espera scripts/db-local.ts.
+// (`DB-govtech-backend`, `ARCHIVOS-govtech-backend`), que es lo que espera scripts/db-local.ts.
 const D1_ID = '4d7624ce-b41c-4266-b70a-675b660af9c2'
 const KV_ID = '01885ea23a11429aa58aeb265e242e87'
 const R2_BUCKET = 'veridia-archivos'
@@ -12,16 +12,18 @@ export default defineConfig(({ mode }) => {
   const produccion = mode === 'production'
   return {
   worker: {
-    name: 'veridia',
+    name: 'govtech-backend',
     compatibilityDate: '2026-12-08',
     entrypoint,
     exports: {
       default: exports.worker(),
       CuotaToken: exports.durableObject({ storage: 'sqlite' })
     },
-    // Workers de seguimiento (src/workers/seguimiento.ts): una vez al día a las 5:00 a. m. de Colombia (10:00 UTC).
-    // SECOP actualiza sus datos abiertos una vez al día; correr más seguido no trae nada nuevo.
-    triggers: [triggers.scheduled({ schedule: '0 10 * * *' })],
+    // Dos crons diarios (src/index.ts los distingue por `controller.cron`):
+    // - 05:05 UTC (00:05 de Colombia): jornada de ejemplo del operador y limpieza de contadores;
+    // - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (src/workers/seguimiento.ts). SECOP actualiza sus
+    //   datos abiertos una vez al día; correr más seguido no trae nada nuevo.
+    triggers: [triggers.scheduled({ schedule: '5 5 * * *' }), triggers.scheduled({ schedule: '0 10 * * *' })],
     env: {
       DB: produccion ? bindings.d1({ id: D1_ID }) : bindings.d1(),
       CACHE: produccion ? bindings.kv({ id: KV_ID }) : bindings.kv(),
@@ -45,7 +47,7 @@ export default defineConfig(({ mode }) => {
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),
       CORREO_REMITENTE: bindings.text('no-responder@veridia.example'),
-      BASE_URL: bindings.text('https://veridia.i-montes.workers.dev'),
+      BASE_URL: bindings.text('https://govtech-backend.i-montes.workers.dev'),
       CUOTA_DIARIA_DEFAULT: bindings.text('10000'),
       // En local los enlaces de verificación se escriben en el log en vez de enviarse.
       ...(produccion ? {} : { BASE_URL: bindings.text('http://localhost:5173') })

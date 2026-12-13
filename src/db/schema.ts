@@ -1089,3 +1089,222 @@ export const reportesCiudadanos = sqliteTable(
     )
   ]
 )
+
+// ------------------------------------------------------------ operador (app de campo)
+
+export const usuarios = sqliteTable(
+  'usuarios',
+  {
+    id: text('id').primaryKey(),
+    rol: text('rol').notNull(),
+    entidadId: text('entidad_id').references(() => entidades.id),
+    nombre: text('nombre').notNull(),
+    documentoHash: text('documento_hash').notNull().unique(),
+    tipoDocumento: text('tipo_documento').notNull(),
+    fechaExpedicionHash: text('fecha_expedicion_hash').notNull(),
+    telefono: text('telefono').notNull().unique(),
+    estado: text('estado').notNull().default('activo'),
+    bloqueadoHasta: text('bloqueado_hasta'),
+    esDemo: integer('es_demo').notNull().default(0),
+    creadoEn: text('creado_en').notNull()
+  },
+  (t) => [
+    check('usuarios_rol_check', sql`${t.rol} IN ('operador','funcionario','veeduria')`),
+    check('usuarios_tipo_documento_check', sql`${t.tipoDocumento} IN ('CC','PPT','PA')`),
+    check('usuarios_estado_check', sql`${t.estado} IN ('activo','desactivado')`),
+    check('usuarios_es_demo_check', sql`${t.esDemo} IN (0,1)`)
+  ]
+)
+
+export const dispositivos = sqliteTable(
+  'dispositivos',
+  {
+    id: text('id').primaryKey(),
+    usuarioId: text('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    huellaHash: text('huella_hash').notNull(),
+    estado: text('estado').notNull().default('pendiente'),
+    creadoEn: text('creado_en').notNull(),
+    aprobadoEn: text('aprobado_en')
+  },
+  (t) => [
+    uniqueIndex('dispositivos_usuario_huella_uq').on(t.usuarioId, t.huellaHash),
+    check(
+      'dispositivos_estado_check',
+      sql`${t.estado} IN ('pendiente','aprobado','rechazado','desactivado')`
+    )
+  ]
+)
+
+export const codigosAcceso = sqliteTable(
+  'codigos_acceso',
+  {
+    id: text('id').primaryKey(),
+    usuarioId: text('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    codigoHash: text('codigo_hash').notNull(),
+    expiraEn: text('expira_en').notNull(),
+    intentos: integer('intentos').notNull().default(0),
+    usadoEn: text('usado_en'),
+    creadoEn: text('creado_en').notNull(),
+    /** Hash de la IP agrupada, para el límite por IP. */
+    origen: text('origen')
+  },
+  (t) => [
+    index('codigos_acceso_usuario_creado_idx').on(t.usuarioId, t.creadoEn),
+    check('codigos_acceso_intentos_check', sql`${t.intentos} BETWEEN 0 AND 3`)
+  ]
+)
+
+/**
+ * Contador de intentos de una solicitud sin fila vigente en `codigos_acceso` (falsa, pasada del
+ * límite, desconocida o real de 24 h o más). Se ancla al emitirse y vence a las 24 h (R7', R10).
+ */
+export const contadoresSolicitud = sqliteTable(
+  'contadores_solicitud',
+  {
+    id: text('id').primaryKey(),
+    intentos: integer('intentos').notNull().default(0),
+    expiraEn: text('expira_en').notNull()
+  },
+  (t) => [check('contadores_solicitud_intentos_check', sql`${t.intentos} BETWEEN 0 AND 3`)]
+)
+
+export const sesiones = sqliteTable(
+  'sesiones',
+  {
+    id: text('id').primaryKey(),
+    usuarioId: text('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    dispositivoId: text('dispositivo_id')
+      .notNull()
+      .references(() => dispositivos.id),
+    jornadaId: text('jornada_id').references(() => jornadas.id),
+    hash: text('hash').notNull(),
+    expiraEn: text('expira_en').notNull(),
+    revocadaEn: text('revocada_en'),
+    creadoEn: text('creado_en').notNull()
+  },
+  (t) => [index('sesiones_usuario_idx').on(t.usuarioId)]
+)
+
+export const puntos = sqliteTable('puntos', {
+  id: text('id').primaryKey(),
+  entidadId: text('entidad_id').references(() => entidades.id),
+  nombre: text('nombre').notNull(),
+  municipio: text('municipio'),
+  comuna: text('comuna')
+})
+
+export const tiposApoyo = sqliteTable('tipos_apoyo', {
+  id: text('id').primaryKey(),
+  nombre: text('nombre').notNull(),
+  unidad: text('unidad')
+})
+
+export const compatibilidadVersiones = sqliteTable('compatibilidad_versiones', {
+  version: integer('version').primaryKey(),
+  publicadaEn: text('publicada_en').notNull(),
+  huella: text('huella').notNull()
+})
+
+export const compatibilidadReglas = sqliteTable(
+  'compatibilidad_reglas',
+  {
+    version: integer('version')
+      .notNull()
+      .references(() => compatibilidadVersiones.version),
+    yaRecibio: text('ya_recibio')
+      .notNull()
+      .references(() => tiposApoyo.id),
+    vaARecibir: text('va_a_recibir')
+      .notNull()
+      .references(() => tiposApoyo.id),
+    resultado: text('resultado').notNull()
+  },
+  (t) => [
+    primaryKey({ columns: [t.version, t.yaRecibio, t.vaARecibir] }),
+    check('compatibilidad_reglas_resultado_check', sql`${t.resultado} IN ('compatible','incompatible')`)
+  ]
+)
+
+export const jornadas = sqliteTable(
+  'jornadas',
+  {
+    id: text('id').primaryKey(),
+    puntoId: text('punto_id')
+      .notNull()
+      .references(() => puntos.id),
+    tipoApoyoId: text('tipo_apoyo_id')
+      .notNull()
+      .references(() => tiposApoyo.id),
+    fecha: text('fecha').notNull(),
+    horaInicio: text('hora_inicio').notNull(),
+    horaFin: text('hora_fin').notNull(),
+    cantidadPorPersona: integer('cantidad_por_persona').notNull().default(1),
+    cupo: integer('cupo').notNull(),
+    topeAmarillos: integer('tope_amarillos').notNull().default(3),
+    compatibilidadVersion: integer('compatibilidad_version')
+      .notNull()
+      .references(() => compatibilidadVersiones.version),
+    claveLista: text('clave_lista').notNull(),
+    estado: text('estado').notNull().default('programada')
+  },
+  (t) => [
+    index('jornadas_fecha_idx').on(t.fecha),
+    check('jornadas_estado_check', sql`${t.estado} IN ('programada','abierta','cerrada')`)
+  ]
+)
+
+export const jornadaOperadores = sqliteTable(
+  'jornada_operadores',
+  {
+    jornadaId: text('jornada_id')
+      .notNull()
+      .references(() => jornadas.id),
+    usuarioId: text('usuario_id')
+      .notNull()
+      .references(() => usuarios.id)
+  },
+  (t) => [primaryKey({ columns: [t.jornadaId, t.usuarioId] })]
+)
+
+export const listaJornada = sqliteTable(
+  'lista_jornada',
+  {
+    jornadaId: text('jornada_id')
+      .notNull()
+      .references(() => jornadas.id),
+    clave: text('clave').notNull(),
+    idProtegido: text('id_protegido')
+      .notNull()
+      .references(() => beneficiarios.idProtegido),
+    nombreEnmascarado: text('nombre_enmascarado').notNull(),
+    documentoEnmascarado: text('documento_enmascarado').notNull(),
+    historial: text('historial').notNull().default('[]')
+  },
+  (t) => [primaryKey({ columns: [t.jornadaId, t.clave] })]
+)
+
+export const entregasJornada = sqliteTable(
+  'entregas_jornada',
+  {
+    id: text('id').primaryKey(),
+    jornadaId: text('jornada_id')
+      .notNull()
+      .references(() => jornadas.id),
+    usuarioId: text('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    idProtegido: text('id_protegido').notNull(),
+    color: text('color').notNull(),
+    creadoEn: text('creado_en').notNull()
+  },
+  (t) => [
+    index('entregas_jornada_jornada_idx').on(t.jornadaId),
+    check('entregas_jornada_color_check', sql`${t.color} IN ('verde','amarillo')`)
+  ]
+)

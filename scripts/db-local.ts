@@ -2,12 +2,12 @@
 //
 // `cf d1 migrations apply --local` exige un ID de base (UUID o hex de 32) y no acepta el
 // nombre del binding. El plugin de Vite, en cambio, guarda el D1 local bajo el ID por
-// defecto `<BINDING>-<worker>` ("DB-veridia"), que `cf d1` no sabe direccionar. Para no
+// defecto `<BINDING>-<worker>` ("DB-govtech-backend"), que `cf d1` no sabe direccionar. Para no
 // fijar IDs en cloudflare.config.ts, este script abre ese mismo D1 con Miniflare sobre
 // el mismo directorio de estado (.cloudflare/state/v3).
 //
 // En `seed` también sube a R2 local los objetos de `seed/r2/` (llave = ruta relativa), con el
-// mismo ID por defecto del bucket (`ARCHIVOS-veridia`).
+// mismo ID por defecto del bucket (`ARCHIVOS-govtech-backend`).
 //
 // En `cargar` aplica los SQL que exporta el pipeline histórico (`python pipeline/exportar_d1.py`, en
 // `datos/d1/`): upserts en orden de llaves foráneas; los datos del pipeline tienen prioridad.
@@ -18,7 +18,7 @@ import { join, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { Miniflare } from 'miniflare'
 
-const WORKER = 'veridia'
+const WORKER = 'govtech-backend'
 const BINDING = 'DB'
 const R2 = 'ARCHIVOS'
 const raiz = resolve(import.meta.dirname, '..')
