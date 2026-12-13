@@ -7,6 +7,7 @@ Tres vías para encontrar contratos (columna `origen`):
   menciona_cali  cualquier entidad (nacional, departamental, privada con recursos públicos)
                  cuyo objeto menciona el sismo y a Cali
   nacional_valle entidades nacionales cuyo objeto menciona el sismo y el Valle del Cauca
+  territorio_afectado entidades de los 16 departamentos con damnificados en el RUD cuyo objeto menciona el sismo
   nacional_apoyos entidades nacionales (en cualquier territorio) cuyo objeto menciona el sismo y un apoyo a
                  personas, más lo que firman UNGRD/FNGRD, Prosperidad Social y Fonvivienda sobre el sismo o apoyos
 
@@ -51,6 +52,11 @@ def cualquiera(patrones: list[str]) -> str:
 
 
 DESDE = f"fecha_de_firma >= '{FECHA_SISMO}'"
+# territorio afectado: los 16 departamentos con damnificados en el RUD (nombres como los escribe SECOP II)
+DEPARTAMENTOS_AFECTADOS = ["Valle del Cauca", "Risaralda", "Caldas", "Antioquia", "Quindío", "Santander", "Chocó",
+                           "Norte de Santander", "Cauca", "Cundinamarca", "Huila", "Tolima", "Nariño", "Sucre", "Caquetá",
+                           "Distrito Capital de Bogotá"]
+EN_TERRITORIO = "departamento in (" + ", ".join(soql_str(d) for d in DEPARTAMENTOS_AFECTADOS) + ")"
 # entidades nacionales que pagan o financian apoyos a damnificados
 ENTIDADES_APOYO_NACION = ("(upper(nombre_entidad) like '%GESTI_N DEL RIESGO DE DESASTRES%' OR "
                           "upper(nombre_entidad) like '%FONDO NACIONAL DE GESTI%' OR "
@@ -65,6 +71,8 @@ FILTROS = {
     "nacional_apoyos": f"{DESDE} AND orden = 'Nacional' AND (({cualquiera(PALABRAS_SISMO)} AND "
                        f"{cualquiera(PALABRAS_APOYOS)}) OR ({ENTIDADES_APOYO_NACION} AND "
                        f"({cualquiera(PALABRAS_SISMO)} OR {cualquiera(PALABRAS_APOYOS)})))",
+    # todo el territorio afectado: entidades de los 16 departamentos del RUD que contratan por el sismo
+    "territorio_afectado": f"{DESDE} AND {cualquiera(PALABRAS_SISMO)} AND {EN_TERRITORIO} AND orden != 'Nacional'",
     "apoyos_cali": f"{DESDE} AND {cualquiera(PALABRAS_APOYOS)} AND "
                    f"(ciudad = 'Cali' OR upper(nombre_entidad) like '%SANTIAGO DE CALI%') AND "
                    f"tipo_de_contrato != 'Prestación de servicios'",
@@ -82,7 +90,7 @@ FILTROS = {
     "dispersion_apoyo": f"{DESDE} AND {cualquiera(['%DISPERSI%'])} AND "
                         f"{cualquiera(['%APOYO ECON_MICO TEMPORAL%', '%SOLUCI_N TEMPORAL DE VIVIENDA%'])}",
 }
-PRIORIDAD = ["tablero_cali", "entidad_cali", "menciona_cali", "nacional_valle", "nacional_apoyos", "apoyos_cali", "interadministrativo",
+PRIORIDAD = ["tablero_cali", "entidad_cali", "menciona_cali", "nacional_valle", "nacional_apoyos", "territorio_afectado", "apoyos_cali", "interadministrativo",
              "fondo_milagro", "dispersion_apoyo"]
 import re as _re
 RX_APOYOS = _re.compile(r"APOYOS? ECON|AYUDA HUMANITARIA|ASISTENCIA HUMANITARIA|TRANSFERENCIAS? MONETARIA|DISPERSI|SUBSIDIO|"

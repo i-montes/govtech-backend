@@ -33,7 +33,20 @@ VENTANA = 450
 
 DDL = """CREATE TABLE IF NOT EXISTS actos_asignacion (
     programa_id TEXT NOT NULL, n INTEGER NOT NULL, documento_id TEXT, contrato_id TEXT, acto TEXT, pasaje TEXT,
-    tipo TEXT, probabilidad REAL, metodo TEXT, PRIMARY KEY (programa_id, n))"""
+    tipo TEXT, probabilidad REAL, metodo TEXT, fecha_acto TEXT, PRIMARY KEY (programa_id, n))"""
+MESES = {"ENERO": 1, "FEBRERO": 2, "MARZO": 3, "ABRIL": 4, "MAYO": 5, "JUNIO": 6, "JULIO": 7, "AGOSTO": 8,
+         "SEPTIEMBRE": 9, "SETIEMBRE": 9, "OCTUBRE": 10, "NOVIEMBRE": 11, "DICIEMBRE": 12}
+RX_FECHA = re.compile(r"(\d{1,2})\s+DE\s+([A-ZÁÉÍÓÚ]+)\s+DE(?:L)?\s+(20\d\d)", re.I)
+RX_FECHA_ISO = re.compile(r"(20\d\d)[-/](\d{2})[-/](\d{2})")
+
+
+def fecha_de(texto: str) -> str | None:
+    """«14 de septiembre de 2026» o «2026-11-10» → 2026-09-14 / 2026-11-10."""
+    m = RX_FECHA.search(texto or "")
+    if m and m.group(2).upper().replace("Í", "I") in MESES:
+        return f"{m.group(3)}-{MESES[m.group(2).upper().replace('Í', 'I')]:02d}-{int(m.group(1)):02d}"
+    m = RX_FECHA_ISO.search(texto or "")
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
 
 RX_ACTO = re.compile(r"\b(RESOLUCI[OÓ]N|ACTA|CIRCULAR|ACUERDO|DECRETO|COMIT[EÉ]\s+\w+|JUNTA\s+DIRECTIVA)\b", re.I)
 RX_ASIGNA = re.compile(r"asign|reconoc|aprob|listado|corte\b|benefici|focaliz|seleccion|desembols|orden de pago|giro", re.I)
@@ -133,11 +146,14 @@ async def main() -> None:
                 if tipo == "asigna_a_beneficiarios" and not re.search(r"\d", acto):
                     tipo = "describe_procedimiento"
                 stats[tipo] += 1
-                filas.append((pid, i + 1, did, cid, acto, pasaje[:500], tipo, round(pr, 3), "jev"))
+                # la fecha del acto: la que trae su número; si no, la primera fecha cerca del acto en el pasaje
+                fecha = fecha_de(acto) or fecha_de(pasaje[VENTANA // 2 - 40: VENTANA // 2 + 160])
+                filas.append((pid, i + 1, did, cid, acto, pasaje[:500], tipo, round(pr, 3), "jev", fecha))
 
         await asyncio.gather(*(uno(p) for p in programas))
     con.execute("DELETE FROM actos_asignacion")
-    con.executemany("INSERT INTO actos_asignacion VALUES (?,?,?,?,?,?,?,?,?)", filas)
+    con.executemany("INSERT INTO actos_asignacion (programa_id, n, documento_id, contrato_id, acto, pasaje, tipo, probabilidad, "
+                    "metodo, fecha_acto) VALUES (?,?,?,?,?,?,?,?,?,?)", filas)
     con.commit()
     print(f"Programas: {len(programas)} · " + ", ".join(f"{k}={v}" for k, v in sorted(stats.items())))
     for r in con.execute("""SELECT programa_id, tipo, count(*), group_concat(acto, ' | ') FROM actos_asignacion

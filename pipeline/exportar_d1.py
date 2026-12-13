@@ -243,7 +243,7 @@ def main() -> None:
                 [{**r, "actualizado_en": ahora} for r in filas(con, "SELECT * FROM contrato_programa")
                  if r["contrato_id"] in ids_c and r["programa_id"] in progs])
     if hay(con, "subsidio_resumen"):
-        cols_seg = ["programa_id", "origen", "foco", "foco_regla", "en_cali", "unidad_beneficiaria", "operador", "girado_nacion",
+        cols_seg = ["programa_id", "origen", "foco", "foco_regla", "en_cali", "departamento", "municipio", "unidad_beneficiaria", "operador", "girado_nacion",
                     "n_contratos", "n_contratos_marco", "valor_contratos", "pagado_secop", "n_facturas", "n_docs",
                     "n_docs_ejecucion", "beneficiarios_en_docs", "dispersado_reportado", "pagos_reportados",
                     "brecha_sin_soporte", "bpin", "mi_valor_ejecutado", "hacienda_asignado", "hacienda_comprometido",
@@ -253,7 +253,7 @@ def main() -> None:
                 [{**r, "calculado_en": ahora} for r in filas(con, "SELECT * FROM subsidio_resumen") if r["programa_id"] in progs])
     if hay(con, "actos_asignacion"):
         w.tabla("actos_asignacion", ["programa_id", "n", "documento_id", "contrato_id", "acto", "pasaje", "tipo", "probabilidad",
-                                     "metodo"], ["programa_id", "n"],
+                                     "metodo", "fecha_acto"], ["programa_id", "n"],
                 [r for r in filas(con, "SELECT * FROM actos_asignacion") if r["programa_id"] in progs])
     if hay(con, "proyectos"):
         w.tabla("proyectos", ["id", "bpin", "nombre", "entidad", "municipio", "tipo_apoyo", "bpin_fuente", "mi_valor_total",

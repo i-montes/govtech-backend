@@ -73,6 +73,43 @@ def sin_hotel(nombre: str) -> str:
     return re.sub(r"^hotel\s+", "", norm(nombre).lower()).strip()
 
 
+NACIONAL = re.compile(r"nacional|todo el pa[ií]s|zonas? afectadas?|regiones afectadas|municipios con afectaci|"
+                      r"\b1[56] departamentos|departamentos afectados", re.I)
+
+
+AMBIGUOS = {"COLOMBIA", "BOLIVAR", "SUCRE", "CALDAS", "CORDOBA", "TOLIMA", "CAQUETA", "HUILA", "SANTANDER", "CHOCO",
+            "NARINO", "CAUCA", "ANTIOQUIA", "RISARALDA", "QUINDIO", "CUNDINAMARCA", "LA UNION", "LA CUMBRE", "ARGELIA"}
+
+
+def territorio_de(con, p: dict, munis: dict, deptos: dict) -> tuple[str | None, str | None]:
+    """(municipios, departamentos) donde aplica un programa. Del catálogo: lo que nombra su territorio, cruzado con los
+    municipios del RUD (`munis`: municipio → [(departamento, familias)], el más afectado primero); de una línea hallada
+    por contrato: el municipio de sus contratos."""
+    if p.get("origen") == "catalogo":
+        texto = " ".join(str(p.get(k) or "") for k in ("municipio", "territorios", "nombre"))
+        t = norm(texto)
+        ds = set()
+        for k in sorted(deptos, key=len, reverse=True):          # «VALLE DEL CAUCA» antes que «CAUCA»
+            if re.search(rf"\b{re.escape(k)}\b", t):
+                ds.add(deptos[k])
+                t = re.sub(rf"\b{re.escape(k)}\b", " ", t)
+        ms = {}
+        for k, opciones in munis.items():
+            if len(k) < 4 or k in AMBIGUOS or not re.search(rf"\b{re.escape(k)}\b", t):
+                continue
+            nombrado = [d for d, _ in opciones if d in ds]
+            ms[k] = nombrado[0] if nombrado else opciones[0][0]
+        ds |= set(ms.values())
+        if not ms and NACIONAL.search(texto) and len(ds) != 1:
+            return None, "nacional"
+        return ("; ".join(sorted(m.title() for m in ms)) or None), ("; ".join(sorted(ds)) or None)
+    q = con.execute("""SELECT DISTINCT c.municipio, c.departamento FROM contrato_programa cp JOIN contratos c ON c.id_contrato = cp.contrato_id
+                       WHERE cp.programa_id = ? AND cp.relacion IN ('ejecuta','constituye')""", (p["programa_id"],)).fetchall()
+    ms = sorted({r[0] for r in q if r[0] and r[0] != "No Definido"})
+    ds = sorted({r[1] for r in q if r[1] and r[1] != "No Definido"})
+    return ("; ".join(ms) or p.get("municipio")), ("; ".join(ds) or None)
+
+
 def main() -> None:
     consola_utf8()
     con = conectar()
@@ -92,13 +129,15 @@ def main() -> None:
                           "en_cali": p["nombra_cali"], "tipo_apoyo": p.get("tipo_apoyo_cat") or p.get("tipo_apoyo"),
                           "unidad_beneficiaria": p.get("unidad_beneficiaria"), "operador": p.get("operador"),
                           "monto_anunciado": p.get("monto_programa"), "norma": p.get("norma"), "bpin": p.get("bpin"),
-                          "fuente_url": p.get("url_fuente")})
+                          "fuente_url": p.get("url_fuente"), "municipio": p.get("municipio"),
+                          "territorios": p.get("territorios_norm")})
     for r in con.execute("SELECT * FROM programa_derivado"):
         d = dict(r)
         programas.append({"programa_id": d["programa_id"], "nombre": d["nombre"], "origen": "derivado_" + d["origen"],
                           "entidad": d["entidad"], "en_cali": d["en_cali"], "tipo_apoyo": d["tipo_apoyo"],
                           "unidad_beneficiaria": None, "operador": None, "monto_anunciado": d["monto_anunciado"],
-                          "norma": d["norma"], "bpin": d["bpin"], "fuente_url": d["fuente_url"], "motivo": d["motivo"]})
+                          "norma": d["norma"], "bpin": d["bpin"], "fuente_url": d["fuente_url"], "motivo": d["motivo"],
+                          "municipio": d.get("municipio")})
 
     # ---------------- evidencia por contrato
     contratos = defaultdict(list)
@@ -157,6 +196,14 @@ def main() -> None:
         return n_al, ", ".join(sorted(reglas, key=lambda x: int(x[1:])))
 
     hoteles = hoteles_tablero()
+    # municipios y departamentos del territorio afectado (RUD), para ubicar cada programa
+    munis, deptos = defaultdict(list), {}
+    bonito = lambda de: de.title().replace(" Del ", " del ").replace(" De ", " de ").replace("D.C.", "D.C.")  # noqa: E731
+    if "rud_municipio" in hay:
+        for mu, de, fam in con.execute("""SELECT municipio, departamento, max(familias) FROM rud_municipio GROUP BY 1, 2
+                                          ORDER BY 3 DESC"""):
+            munis[norm(mu)].append((bonito(de), fam or 0))
+            deptos[norm(de).replace(", D.C.", "").replace(" D.C.", "")] = bonito(de)
     # actos de asignación por programa (p11c): {programa: {tipo: [acto, …]}}
     actos_de: dict = defaultdict(lambda: defaultdict(list))
     if "actos_asignacion" in hay:
@@ -351,6 +398,7 @@ def main() -> None:
              "depende del canal con beneficiarios (WhatsApp) del producto, que aún no opera con personas reales")
 
         foco = foco_de(p, tipo)
+        muni_t, depto_t = territorio_de(con, p, munis, deptos)
         aplican = [n for n in PASOS if estado[n] != "no aplica"]
         n_al, reglas = medidas(pid, [c["id_contrato"] for c in cs])
         if p.get("motivo"):
@@ -370,7 +418,8 @@ def main() -> None:
             "que_se_puede_seguir": " · ".join(f"{n}: {estado[n]}" for n in PASOS),
             "pasos_si": sum(estado[n] == "sí" for n in aplican), "pasos_aplican": len(aplican),
             "falta": " | ".join(falta) or None, "norma": p.get("norma"), "fuente_url": p.get("fuente_url"),
-            "foco": foco[0], "foco_regla": foco[1], "entrega_detalle": entrega_det}
+            "foco": foco[0], "foco_regla": foco[1], "entrega_detalle": entrega_det,
+            "departamento": depto_t, "municipio": muni_t}
         filas.append(fila)
         con.execute(f"INSERT INTO subsidio_resumen ({', '.join(fila)}) VALUES ({', '.join('?' * len(fila))})", list(fila.values()))
     con.commit()

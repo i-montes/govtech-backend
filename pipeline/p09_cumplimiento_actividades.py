@@ -26,7 +26,8 @@ import os
 import re
 import sys
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+import os
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -195,6 +196,18 @@ def linea_contrato(con, cid: str) -> str:
             f"(con evidencia {100 * ce / juz:.0f}%), genérica {100 * ge / juz:.0f}%, no reporta {nr}, no requerida/dudosa/vacía {du}")
 
 
+def segmentar_fila(f: dict) -> tuple[list[dict], str]:
+    """Lee y parte un informe. Va en un proceso aparte (ProcessPoolExecutor): debe ser de nivel de módulo."""
+    ruta = Path(f["ruta_local"])
+    if not ruta.exists():
+        return [], "sin_archivo"
+    try:
+        _, texto = extraer_texto(ruta, f["id_documento"])
+    except Exception:
+        return [], "sin_texto"
+    return segmentar(ruta, texto)
+
+
 async def correr(args) -> None:
     con = conectar()
     con.execute(DDL_ACT)
@@ -218,24 +231,20 @@ async def correr(args) -> None:
     print(f"Informes por procesar: {len(filas)} de {len(pendientes)} contratos (ya hechos: {len(hechos)})", flush=True)
 
     loop = asyncio.get_running_loop()
-    pool = ThreadPoolExecutor(max_workers=1)          # PyMuPDF: un documento a la vez
+    # PyMuPDF no se puede usar desde varios hilos, pero sí desde varios procesos: un PDF por proceso
+    pool = ProcessPoolExecutor(max_workers=args.procesos)
     cola: asyncio.Queue = asyncio.Queue(maxsize=args.concurrencia * 3)
     stats, seg = Counter(), Counter()
     ejemplos = []
+    print(f"Lectura de PDF en {args.procesos} procesos; {args.concurrencia} preguntas a Jev a la vez", flush=True)
 
-    def segmentar_fila(f):
-        ruta = Path(f["ruta_local"])
-        if not ruta.exists():
-            return [], "sin_archivo"
-        try:
-            _, texto = extraer_texto(ruta, f["id_documento"])
-        except Exception:
-            return [], "sin_texto"
-        return segmentar(ruta, texto)
+    async def segmentar_una(f):
+        return f, await loop.run_in_executor(pool, segmentar_fila, {"ruta_local": f["ruta_local"], "id_documento": f["id_documento"]})
 
     async def productor():
-        for f in filas:
-            oblig, como = await loop.run_in_executor(pool, segmentar_fila, f)
+        # los informes pasan a Jev a medida que termina su lectura (no en orden)
+        for tarea in asyncio.as_completed([segmentar_una(f) for f in filas]):
+            f, (oblig, como) = await tarea
             seg[como] += 1
             await cola.put((f, oblig, como))
         for _ in range(args.concurrencia):
@@ -350,7 +359,8 @@ def main() -> None:
     consola_utf8()
     ap = argparse.ArgumentParser()
     ap.add_argument("--limite", type=int, default=0)
-    ap.add_argument("--concurrencia", type=int, default=6)
+    ap.add_argument("--concurrencia", type=int, default=10, help="preguntas a Jev a la vez")
+    ap.add_argument("--procesos", type=int, default=max(1, min(8, (os.cpu_count() or 2) - 2)), help="PDF leídos a la vez")
     ap.add_argument("--seco", action="store_true", help="Sólo segmenta y guarda ejemplos, sin llamar a Jev")
     ap.add_argument("--rehacer", action="store_true", help="Vuelve a procesar informes ya hechos")
     asyncio.run(correr(ap.parse_args()))

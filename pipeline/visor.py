@@ -2759,12 +2759,26 @@ LEYENDA_PASOS = ('<p class="nota">Cada eslabón: <span class="ins v">sí</span> 
 def pag_subsidios(db: Base, p: P):
     if not db.hay("subsidio_resumen", "programa_id", "pasos_si"):
         return "Subsidios", (f'<p class="vac">{VACIO} <small>(falta correr p11b_alcance.py y p15_subsidios.py)</small></p>')
-    todos = bool(p.get("todos"))
-    w = "" if todos else "WHERE en_cali = 1"
+    # territorio: todo lo afectado por defecto; un departamento (más los programas nacionales) o sólo Cali
+    cols_s = db.cols("subsidio_resumen")
+    deps = sorted({d.strip() for (v,) in db.con.execute("SELECT DISTINCT departamento FROM subsidio_resumen WHERE departamento IS NOT NULL")
+                   for d in str(v).split(";") if d.strip() and d.strip() != "nacional"}) if "departamento" in cols_s else []
+    dep = p.get("dep") if p.get("dep") in deps else None
+    solo_cali = bool(p.get("cali"))
+    todos = not (dep or solo_cali)
+    w = ("WHERE en_cali = 1" if solo_cali else
+         f"WHERE (departamento LIKE '%{dep}%' OR departamento = 'nacional')" if dep else "")
     S = []
+    if deps:
+        S.append('<p class="nota"><b>Territorio:</b> '
+                 + (f'<b>todo el territorio afectado</b>' if todos else a("/subsidios", "todo el territorio afectado"))
+                 + " · " + (f'<b>Cali</b>' if solo_cali else a(u("/subsidios", cali=1), "sólo Cali"))
+                 + " · por departamento: "
+                 + " · ".join(f"<b>{e(d)}</b>" if d == dep else a(u("/subsidios", dep=d), d) for d in deps)
+                 + ". Los programas nacionales aparecen en todos los departamentos.</p>")
     intro = ('<p class="nota">Esta vista parte de los <b>programas públicos de subsidio y apoyo</b> a los afectados por el sismo y '
-             'sigue cada uno por la cadena <b>anuncio → norma → presupuesto → compromiso → giro → contrato → ejecución → pagos → '
-             'entrega → confirmación</b>, con los contratos de SECOP II y SECOP I que los ejecutan. Un programa es lo que recibe '
+             'sigue cada uno por la cadena <b>anuncio → norma → asignación → presupuesto → compromiso → giro → contrato → ejecución → '
+             'pagos → entrega → confirmación</b>, con los contratos de SECOP II y SECOP I que los ejecutan. Un programa es lo que recibe '
              'el beneficiario: los operadores de pago (MOVii, SuperGIROS), las bolsas (rentas reorientadas) y los vehículos '
              '(Fondo Milagro) son datos del programa, no programas. Los programas de plata privada (donaciones) van aparte, en «Sector privado»: se guardan de referencia pero no se siguen por la cadena. La contratación general de la emergencia (obras, logística, personal) '
              f'sigue en {a(u("/contratos", alcance="todos"), "Contratos → todos")}.</p>')
@@ -2778,11 +2792,11 @@ def pag_subsidios(db: Base, p: P):
             return ('<p class="nota">Todavía no hay resumen de programas: lo arma p15_subsidios.py, el último paso del '
                     'pipeline. Si el pipeline está corriendo, vuelve cuando termine.</p>')
         c = db.uno(f"""SELECT count(*) n, sum(c.valor) v, sum(c.valor_pagado) pg, sum(c.id_contrato LIKE 'S1.%') s1
-                       FROM contratos c WHERE c.id_contrato IN ({SQL_CONTRATOS_CALI} {'' if todos else 'AND s.en_cali = 1'})""")
+                       FROM contratos c WHERE c.id_contrato IN ({SQL_CONTRATOS_CALI} {'' if todos else ('AND s.en_cali = 1' if solo_cali else "AND (s.departamento LIKE '%" + dep + "%' OR s.departamento = 'nacional')")})""")
         giro = db.val("SELECT sum(monto) FROM flujos WHERE tipo = 'giro_nacion'") if db.hay("flujos", "tipo") else None
         saldo = db.val("SELECT sum(monto) FROM flujos WHERE tipo = 'brecha_saldo'") if db.hay("flujos", "tipo") else None
         o = ['<div class="cifras">',
-             f"<div><b>{miles(r['n'])}</b>programas públicos {'(todos)' if todos else 'que aplican en Cali'}"
+             f"<div><b>{miles(r['n'])}</b>programas públicos {'en todo el territorio afectado' if todos else 'que aplican en Cali' if solo_cali else 'en ' + e(dep) + ' (con los nacionales)'}"
              f"{' · ' + miles(r['deriv']) + ' hallados sólo por su contrato o BPIN' if r['deriv'] else ''}</div>",
              f"<div><b>{miles(r['ps'])} de {miles(r['pa'])}</b>eslabones con evidencia pública ({pct(r['ps'], r['pa'])})</div>",
              f"<div><b>{miles(r['con_c'])}</b>con contrato público que lo ejecuta</div>",
@@ -2802,7 +2816,8 @@ def pag_subsidios(db: Base, p: P):
 
     def s_programas():
         cfoco = "foco, " if "foco" in db.cols("subsidio_resumen") else ""
-        filas = db.q(f"""SELECT {cfoco}programa_id, nombre, pasos_si || ' de ' || pasos_aplican AS pasos, que_se_puede_seguir,
+        cterr = "departamento, municipio, " if "departamento" in db.cols("subsidio_resumen") else ""
+        filas = db.q(f"""SELECT {cfoco}programa_id, nombre, {cterr}pasos_si || ' de ' || pasos_aplican AS pasos, que_se_puede_seguir,
                                 monto_anunciado, girado_nacion, n_contratos, valor_contratos, pagado_secop, n_facturas,
                                 n_docs_ejecucion, beneficiarios_en_docs, dispersado_reportado, pagos_reportados,
                                 brecha_sin_soporte, medidas_no_cumple, alertas_abiertas, bpin, hacienda_asignado,
@@ -2827,8 +2842,8 @@ def pag_subsidios(db: Base, p: P):
                "hacienda_asignado": "asignado (Hacienda)", "hacienda_comprometido": "comprometido RP (Hacienda)",
                "hacienda_pagado": "pagado (Hacienda)", "operador": "operador / canales de pago",
                "alertas_abiertas": "alertas", "que_se_puede_seguir": "cadena", "origen": "cómo se conoció"}
-        enlace = (a("/subsidios", "ver sólo los que aplican en Cali") if todos
-                  else a(u("/subsidios", todos=1), "ver también los programas nacionales y de otras ciudades"))
+        enlace = (a(u("/subsidios", cali=1), "ver sólo los que aplican en Cali") if not solo_cali
+                  else a("/subsidios", "ver todo el territorio afectado"))
         return (LEYENDA_PASOS + tabla(filas, fmt=fmt, etq=etq, n_txt=70)
                 + f'<p class="nota">{enlace} · {a(u("/salida", f="subsidios.csv"), "subsidios.csv")} · '
                   "«Ejecutado BPIN» es de todo el proyecto de inversión, no sólo del apoyo.</p>")
@@ -3195,6 +3210,21 @@ def pag_subsidio(db: Base, p: P):
     S.append(seccion("Hasta dónde se puede seguir y qué falta", s_cadena))
     S.append(seccion("Ficha del programa", s_ficha))
     S.append(seccion("Contratos relacionados (SECOP II y SECOP I)", s_contratos))
+    def s_tiempo():
+        if "v_linea_tiempo" not in db.esq:
+            return f'<p class="vac">{VACIO}</p>'
+        filas = db.q("""SELECT fecha, evento, contrato_id, documento_id, monto, detalle, fecha_dudosa FROM v_linea_tiempo
+                        WHERE programa_id = ? ORDER BY fecha, evento""", (pid,))
+        fmt = {"contrato_id": lambda v, f: a(u("/contrato", id=v), v) if v else "",
+               "documento_id": lambda v, f: a(u("/documento", id=v), v) if v else "",
+               "monto": lambda v, f: pesos(v) if v else '<span class="nul">·</span>',
+               "evento": lambda v, f: f'<span class="ins">{e(str(v).replace("_", " "))}</span>',
+               "fecha_dudosa": lambda v, f: '<span class="ins a" title="antes del sismo o en el futuro: dato de origen dudoso">dudosa</span>' if v else ""}
+        return ('<p class="nota">Todo lo que tiene fecha en la cadena de este programa: firma, inicio y fin de sus contratos, cada '
+                'informe con su % de cumplimiento, facturas, ayudas por mes y actos. «dudosa» = antes del sismo o en el futuro.</p>'
+                + tabla(filas, fmt=fmt, etq={"fecha_dudosa": ""}, vacio="Este programa no tiene eventos con fecha."))
+
+    S.append(seccion("Línea de tiempo", s_tiempo, "tiempo"))
     S.append(seccion("Cumplimiento de sus contratos, informe por informe", s_cump))
     S.append(seccion("Documentos publicados de sus contratos", s_docs))
     S.append(seccion("Tramos de plata", s_flujos))

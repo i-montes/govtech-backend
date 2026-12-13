@@ -117,13 +117,14 @@ def conectar() -> sqlite3.Connection:
 COLUMNAS_NUEVAS = [("documentos", "confianza_etapa", "REAL"), ("pagos", "fecha_entrega", "TEXT"),
                    ("pagos", "radicado", "TEXT"),
                    ("ayudas", "canal", "TEXT"),            # operador que paga (MOVII, SUPERGIROS, EFECTY…): canal, no programa
-                   ("agregados_geo", "canal", "TEXT")]
+                   ("agregados_geo", "canal", "TEXT"),
+                   ("actos_asignacion", "fecha_acto", "TEXT")]   # fecha del acto (p11c), para la línea de tiempo
 
 
 def _migrar_antes(con: sqlite3.Connection) -> None:
     """Bases creadas con un esquema anterior: las tablas derivadas se recrean si su CHECK quedó viejo."""
     for tabla, marca in (("flujos", "planeado"), ("verificaciones", "'giro'"),      # derivadas: p07 y p06 las rehacen
-                          ("subsidio_resumen", "entrega_detalle")):                          # p15
+                          ("subsidio_resumen", "departamento ")):                          # p15
         fila = con.execute("SELECT sql FROM sqlite_master WHERE name=?", (tabla,)).fetchone()
         if fila and marca not in fila[0]:
             con.execute(f"DROP TABLE {tabla}")
@@ -208,3 +209,26 @@ def tipo_entidad(nombre: str, orden: str | None = None) -> str:
     if any(k in n for k in ("SANTIAGO DE CALI", "ALCALDIA", "MUNICIPIO DE", "DISTRITO")):
         return "alcaldia"
     return "otro_publico"
+
+
+def _texto_de(args: tuple[str, str]) -> bool:
+    """Para el pool de procesos: extrae y deja en caché el texto de un documento."""
+    try:
+        extraer_texto(Path(args[0]), args[1])
+        return True
+    except Exception:
+        return False
+
+
+def precalentar_textos(pares: list[tuple[str, str]], procesos: int | None = None) -> int:
+    """Extrae en paralelo (un PDF por proceso) el texto de los documentos que aún no están en la caché, para que los
+    pasos que leen texto uno a uno (p03, p05, p05b, p09) lo encuentren hecho. Devuelve cuántos extrajo."""
+    from concurrent.futures import ProcessPoolExecutor
+    faltan = [(r, i) for r, i in pares if r and Path(r).exists() and not (TEXTOS / f"{i}.txt").exists()]
+    if len(faltan) < 4:
+        return 0
+    n = procesos or max(1, min(8, (os.cpu_count() or 2) - 2))
+    with ProcessPoolExecutor(max_workers=n) as ex:
+        hechos = sum(ex.map(_texto_de, faltan, chunksize=4))
+    print(f"  texto extraído en paralelo ({n} procesos): {hechos} de {len(faltan)} documentos", flush=True)
+    return hechos

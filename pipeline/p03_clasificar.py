@@ -17,7 +17,7 @@ import collections
 import re
 from pathlib import Path
 
-from comun import conectar, consola_utf8, extraer_texto, norm
+from comun import conectar, consola_utf8, extraer_texto, norm, precalentar_textos
 
 # (etapa, categoria, confianza, regex sobre el nombre normalizado). El orden importa.
 REGLAS: list[tuple[str, str, float, str]] = [
@@ -96,6 +96,8 @@ def main() -> None:
         FROM documentos d LEFT JOIN contratos c ON c.id_contrato = d.contrato_id {filtro}""").fetchall()
 
     stats = collections.Counter()
+    # el texto de los PDF nuevos se extrae primero en paralelo; el ciclo de abajo lo lee de la caché
+    precalentar_textos([(f["ruta_local"], f["id_documento"]) for f in filas if f["ruta_local"]])
     for f in filas:
         nombre_n = " ".join(re.sub(r"[_\-]+|\.(?=[A-Z])", " ", norm(f["nombre_archivo"])).split())
         anio = (f["fecha_inicio"] or f["fecha_carga"] or "2026")[:4]

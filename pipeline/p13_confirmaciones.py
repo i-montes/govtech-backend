@@ -123,7 +123,9 @@ PLANTILLAS = {
     },
 }
 OPERADORES = {"MOVII": ["Movii", "movi", "la app de Movii", "MOVII"],
-              "SUPERGIROS": ["Supergiros", "super giros", "el Gane", "SuperGiros"]}
+              "SUPERGIROS": ["Supergiros", "super giros", "el Gane", "SuperGiros"],
+              "DAVIPLATA": ["Daviplata", "davi plata", "el Daviplata", "DaviPlata"],      # programas de negocios (p12b)
+              "NEQUI": ["Nequi", "nequi", "la app de Nequi", "NEQUI"]}
 ERRATAS = [("recibí", "resiví"), ("recibí", "recibi"), ("llegó", "yegó"), ("que ", "q "), ("porque", "xq"), ("también", "tambn"),
            ("nada", "nd"), ("plata", "plta"), ("completo", "conpleto"), ("pagaron", "pagaro"), ("señor", "sr"),
            ("gracias", "grasias"), ("todavía", "todabia"), ("hay", "ay")]

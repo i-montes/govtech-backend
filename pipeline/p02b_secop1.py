@@ -6,6 +6,8 @@ municipios siguen publicando en SECOP I. Aquí entran, firmados desde el 10-ago-
 
   secop1_camara         todo lo que publica la Cámara de Comercio de Cali (maneja recursos de reactivación)
   secop1_cali           entidades de Cali cuyo objeto menciona el sismo o apoyos a la población
+  secop1_territorio     entidades de los departamentos con damnificados (RUD) cuyo objeto menciona el sismo
+  secop1_camaras_eje    cámaras de comercio de Pereira, Manizales, Armenia y otras del territorio (sismo o apoyos)
   secop1_nacional       entidades nacionales (cualquier territorio) cuyo objeto menciona el sismo
 
 Los contratos cuyo objeto nombra a la persona beneficiaria se descartan sin guardarlos (dato personal).
@@ -50,10 +52,21 @@ def cualquiera(patrones: list[str]) -> str:
 
 
 DESDE = f"fecha_de_firma_del_contrato >= '{FECHA_SISMO}'"
+DEPTOS_SECOP1 = ", ".join(f"'{d}'" for d in ("Valle del Cauca", "Risaralda", "Caldas", "Antioquia", "Quindío", "Santander",
+                                             "Chocó", "Norte de Santander", "Cauca", "Cundinamarca", "Huila", "Tolima",
+                                             "Nariño", "Sucre", "Caquetá", "Bogotá D.C."))
+CAMARAS_EJE = " OR ".join(f"upper(nombre_entidad) like '%{c}%'" for c in (
+    "MARA DE COMERCIO DE PEREIRA", "MARA DE COMERCIO DE MANIZALES", "MARA DE COMERCIO DE ARMENIA",
+    "MARA DE COMERCIO DE DOSQUEBRADAS", "MARA DE COMERCIO DE CARTAGO", "MARA DE COMERCIO DE TULU",
+    "MARA DE COMERCIO DE BUGA", "MARA DE COMERCIO DE PALMIRA", "MARA DE COMERCIO DE BUENAVENTURA"))
 DE_CALI = "(municipio_entidad = 'Cali' OR upper(nombre_entidad) like '%SANTIAGO DE CALI%')"
 FILTROS = {          # en orden de prioridad: un contrato queda con el primer origen que lo trae
     "secop1_camara": f"{DESDE} AND upper(nombre_entidad) like '%MARA DE COMERCIO DE CALI%'",
     "secop1_cali": f"{DESDE} AND {DE_CALI} AND ({cualquiera(SISMO)} OR {cualquiera(APOYOS)})",
+    # territorio afectado: entidades de los departamentos con damnificados en el RUD que contratan por el sismo
+    "secop1_territorio": f"{DESDE} AND departamento_entidad in ({DEPTOS_SECOP1}) AND {cualquiera(SISMO)}",
+    # cámaras de comercio de las ciudades del reto y del Eje Cafetero: manejan recursos de reactivación
+    "secop1_camaras_eje": f"{DESDE} AND ({CAMARAS_EJE}) AND ({cualquiera(SISMO)} OR {cualquiera(APOYOS)})",
     # entidades nacionales en cualquier territorio: lo que contratan por el sismo
     "secop1_nacional": f"{DESDE} AND upper(orden_entidad) like 'NACIONAL%' AND {cualquiera(SISMO)}",
 }
