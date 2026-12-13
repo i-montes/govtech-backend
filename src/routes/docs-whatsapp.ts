@@ -50,7 +50,7 @@ export function registrarDocsWhatsapp(registro: Registro) {
     ),
     responses: {
       200: { description: 'TwiML vacío (`text/xml`).' },
-      401: error('Sin Basic o clave errada (`no_autorizado`).'),
+      401: error('Sin Basic o clave errada (`no_autorizado`), con `WWW-Authenticate: Basic`: Twilio sólo envía la clave tras ese desafío.'),
       413: error('Cuerpo de más de 64 KB.')
     }
   })
@@ -62,7 +62,7 @@ export function registrarDocsWhatsapp(registro: Registro) {
     summary: 'Estado de un mensaje enviado (Twilio)',
     description: '`MessageStatus` (`sent`, `delivered`, `read`, `failed`, `undelivered`) → `notificaciones.estado`. Nunca retrocede de leído a entregado.',
     request: form(z.object({ MessageSid: z.string(), MessageStatus: z.string(), ErrorCode: z.string().optional() })),
-    responses: { 204: { description: 'Recibido.' }, 401: error('Sin Basic o clave errada (`no_autorizado`).') }
+    responses: { 204: { description: 'Recibido.' }, 401: error('Sin Basic o clave errada (`no_autorizado`), con `WWW-Authenticate: Basic`: Twilio sólo envía la clave tras ese desafío.') }
   })
 
   registro.registerPath({

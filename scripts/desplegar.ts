@@ -84,6 +84,10 @@ export const VALIDADORES: Record<string, (valor: string, todos: Record<string, s
     }).catch((e: unknown) => ({ ok: false, status: 0, statusText: String(e) }) as Response)
     return r.ok ? null : `Twilio respondió ${r.status} ${r.statusText}`.trim()
   },
+  /** Va dentro de la URL del webhook (`https://twilio:<clave>@…`): sin caracteres que haya que escapar, y larga. */
+  async TWILIO_WEBHOOK_CLAVE(valor) {
+    return /^[A-Za-z0-9_-]{24,}$/.test(valor) ? null : 'debe tener 24 o más caracteres de A-Z, a-z, 0-9, _ o - (va en la URL del webhook)'
+  },
   async TELEFONO_CLAVE(valor) {
     try {
       return Uint8Array.from(atob(valor), (c) => c.charCodeAt(0)).length === 32 ? null : 'debe ser de 32 bytes en base64'

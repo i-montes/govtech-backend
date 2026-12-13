@@ -30,6 +30,7 @@ import { whatsappRouter } from './routes/whatsapp.ts'
 import { twilioRouter } from './routes/twilio.ts'
 import { confirmacionesRouter, notificacionesRouter } from './routes/notificaciones.ts'
 import { procesarAvisos } from './services/avisos.ts'
+import { autorizado } from './services/whatsapp-twilio.ts'
 import { correrSeguimiento } from './workers/seguimiento.ts'
 import { purgarContadoresVencidos } from './db/operador.ts'
 import { asegurarDemo } from './services/demo-operador.ts'
@@ -62,11 +63,18 @@ app.use('/operador/*', rateLimitIp)
 app.use('/panel/*', rateLimitIp)
 // Rutas internas (Fase B), montadas en la raíz. `/x/*` también cubre `/x`. No va un `rateLimitIp`
 // global en `/*`: contaría dos veces `/v1`.
-// `/webhook/*` también: público, sin token (lo autentica la firma de Meta).
-for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/webhook', '/seguimiento',
+// `/webhook/*` también: público, sin token (lo autentica la firma de Meta), salvo las llamadas de Twilio con su
+// Basic válido: llegan en ráfagas desde pocas IPs (un estado por mensaje enviado, y cada llamada va dos veces por el
+// desafío 401) y Twilio no reintenta un 429, así que se perderían respuestas y estados.
+for (const ruta of ['/import', '/beneficiarios', '/entregas', '/semaforo', '/alertas', '/reportes', '/seguimiento',
   '/negocios', '/elegibilidad', '/verificaciones', '/auditorias', '/consentimientos', '/notificaciones', '/confirmaciones']) {
   app.use(`${ruta}/*`, rateLimitIp)
 }
+app.use('/webhook/*', (c, next) =>
+  c.req.path.startsWith('/webhook/twilio') && autorizado(c.env.TWILIO_WEBHOOK_CLAVE, c.req.header('authorization'))
+    ? next()
+    : rateLimitIp(c, next)
+)
 
 app.route('/v1/registro', registro)
 app.route('/v1/cuenta', cuenta)

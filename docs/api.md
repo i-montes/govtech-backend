@@ -343,6 +343,8 @@ Avisos de pago, confirmación y consulta de ayudas por WhatsApp. Diseño: [docs/
 | `GET /notificaciones` | `interno` | Mensajes enviados por ayuda, tipo o estado. Sin teléfono ni texto. |
 | `GET /confirmaciones/seguimiento` | `interno` | Ayudas avisadas por estado (`pendiente`, `confirmada`, `sin_respuesta`, `sin_telefono`, `revocado`), con avisos y próximo envío. |
 
+En el remitente de WhatsApp de Twilio, la URL de mensajes entrantes es `https://twilio:<TWILIO_WEBHOOK_CLAVE>@<host>/webhook/twilio` (POST); el estado de cada mensaje lo pide cada envío (`StatusCallback`), así que el remitente no necesita URL de estado. Twilio primero llama sin credenciales y sólo las manda después de un `401` con `WWW-Authenticate: Basic`, que es lo que responden estas rutas. La clave sólo lleva `A-Z a-z 0-9 _ -` (va en la URL).
+
 Sin `TWILIO_API_KEY_SID` (local, pruebas) no sale ningún mensaje: los envíos quedan `simulado`. El teléfono del beneficiario se guarda cifrado (`TELEFONO_CLAVE`) y nunca sale por la API; las tablas y los logs no guardan teléfonos, documentos ni el texto de los mensajes.
 
 ## Límites

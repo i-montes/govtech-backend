@@ -7,15 +7,20 @@ import type { AppEnv } from '../types.ts'
 /**
  * Webhooks de Twilio (WhatsApp). Se autentican con HTTP Basic `twilio:<TWILIO_WEBHOOK_CLAVE>`, que va en la URL
  * configurada en Twilio. Responden de inmediato con TwiML vacío; el trabajo sigue en `waitUntil`.
+ *
+ * Twilio no manda las credenciales de la URL de entrada: primero llama sin `Authorization` y sólo las envía si la
+ * respuesta es 401 con `WWW-Authenticate` (https://www.twilio.com/docs/usage/security#http-authentication). Sin ese
+ * header, ningún mensaje ni estado llegaría.
  */
 export const twilioRouter = new Hono<AppEnv>()
 
 const MAX_CUERPO = 64 * 1024
 const TWIML_VACIO = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
+export const DESAFIO_BASIC = { 'WWW-Authenticate': 'Basic realm="twilio"' }
 
 async function formulario(c: { req: { raw: Request; header: (n: string) => string | undefined }; env: Env }) {
   if (!autorizado(c.env.TWILIO_WEBHOOK_CLAVE, c.req.header('authorization'))) {
-    throw new ApiError(401, 'no_autorizado', 'Credenciales ausentes o inválidas.')
+    throw new ApiError(401, 'no_autorizado', 'Credenciales ausentes o inválidas.', DESAFIO_BASIC)
   }
   const cuerpo = await leerCuerpo(c.req.raw, MAX_CUERPO)
   return new URLSearchParams(new TextDecoder().decode(cuerpo))
