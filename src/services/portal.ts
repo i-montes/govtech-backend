@@ -328,11 +328,10 @@ export async function consulta(db: D1Database, f: Filtros) {
 export async function catalogoCiudades(db: D1Database, demo: boolean) {
   const filas = await todas(
     db,
-    `SELECT a.municipio,
-       (SELECT r.departamento FROM rud_municipio r WHERE upper(r.municipio) = upper(a.municipio) ORDER BY r.fecha_corte DESC LIMIT 1) AS departamento,
-       (SELECT r.divipola FROM rud_municipio r WHERE upper(r.municipio) = upper(a.municipio) ORDER BY r.fecha_corte DESC LIMIT 1) AS divipola
+    // departamento y divipola vienen de cada ayuda: buscarlos por nombre confunde municipios homónimos.
+    `SELECT a.municipio, a.departamento, a.divipola
      FROM ayudas a WHERE a.sintetico = ? AND a.municipio IS NOT NULL
-     GROUP BY a.municipio HAVING ${ATENDIDOS} >= ${K} ORDER BY a.municipio`,
+     GROUP BY a.municipio, a.departamento, a.divipola HAVING ${ATENDIDOS} >= ${K} ORDER BY a.municipio, a.divipola`,
     [demo ? 1 : 0]
   )
   return filas

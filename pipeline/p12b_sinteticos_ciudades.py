@@ -27,7 +27,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from comun import conectar, consola_utf8
+from comun import completar_departamento, conectar, consola_utf8
 from p12_sinteticos import fechas, leer_sal, lotes, nombre_sintetico, protege, repartir_con_tope
 
 SEMILLA = 20260811
@@ -283,8 +283,9 @@ def main() -> None:
     lotes(con, "INSERT INTO unidades_productivas VALUES (?,?,?,?,?,?,?,?,?)", [u[0] for u in unidades])
     lotes(con, "INSERT INTO sint_unidades VALUES (?,?,?,?,?,?)", [u[1] for u in unidades])
     lotes(con, "INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, "
-               "estado, estado_fuente, municipio, comuna, es_agregada, n_beneficiarios, canal) "
-               "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ayudas)
+               "estado, estado_fuente, municipio, comuna, es_agregada, n_beneficiarios, canal, divipola) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [(*a, DIVIPOLA[a[11]]) for a in ayudas])
+    completar_departamento(con)
     lotes(con, "INSERT INTO sint_ayudas VALUES (?,?,?,?,?,?,?,?)", anexos)
     lotes(con, "INSERT INTO sint_verdad (caso, id_protegido, id_protegido_b, ayuda_id, valor_esperado, valor_real, detalle) "
                "VALUES (?,?,?,?,?,?,?)", verdad)

@@ -155,6 +155,10 @@ export const ayudas = sqliteTable(
     estado: text('estado').notNull().default('reportada'),
     estadoFuente: text('estado_fuente'),
     municipio: text('municipio'),
+    // El nombre del municipio no basta: hay homónimos (Armenia, Quindío 63001 y Armenia, Antioquia 05059).
+    // divipola es el código DANE de 5 dígitos; departamento, su nombre tal como lo publica la fuente.
+    departamento: text('departamento'),
+    divipola: text('divipola'),
     comuna: text('comuna'),
     esAgregada: integer('es_agregada').notNull().default(0),
     nBeneficiarios: integer('n_beneficiarios'),

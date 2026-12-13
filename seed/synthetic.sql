@@ -41,38 +41,38 @@ INSERT INTO beneficiarios (id_protegido, nombre_normalizado, municipio, comuna, 
 
 -- Celda de 8 beneficiarios distintos en Cali (visible en v_publico_ayudas). ayuda_cali_1 lleva
 -- bnf_sintetico_pii_1 (UPDATE más abajo); las otras 7, un beneficiario sintético cada una.
-INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
-  ('ayuda_cali_1', NULL, 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_2', 'ca11000000000000000000000000000000000000000000000000000000000002', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_3', 'ca11000000000000000000000000000000000000000000000000000000000003', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_4', 'ca11000000000000000000000000000000000000000000000000000000000004', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-08', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_5', 'ca11000000000000000000000000000000000000000000000000000000000005', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-09', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_6', 'ca11000000000000000000000000000000000000000000000000000000000006', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-10', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_7', 'ca11000000000000000000000000000000000000000000000000000000000007', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-11', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali'),
-  ('ayuda_cali_8', 'ca11000000000000000000000000000000000000000000000000000000000008', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-12', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali');
+INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio, departamento, divipola) VALUES
+  ('ayuda_cali_1', NULL, 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001'),
+  ('ayuda_cali_2', 'ca11000000000000000000000000000000000000000000000000000000000002', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001'),
+  ('ayuda_cali_3', 'ca11000000000000000000000000000000000000000000000000000000000003', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001'),
+  ('ayuda_cali_4', 'ca11000000000000000000000000000000000000000000000000000000000004', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-08', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001'),
+  ('ayuda_cali_5', 'ca11000000000000000000000000000000000000000000000000000000000005', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-09', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001'),
+  ('ayuda_cali_6', 'ca11000000000000000000000000000000000000000000000000000000000006', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-10', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001'),
+  ('ayuda_cali_7', 'ca11000000000000000000000000000000000000000000000000000000000007', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-11', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001'),
+  ('ayuda_cali_8', 'ca11000000000000000000000000000000000000000000000000000000000008', 'ent_cali', 'prog_cali', 500000, 'transferencia', '2026-09-12', 'api', 'fuente_sintetica_api', 'confirmada', 'Cali', 'VALLE DEL CAUCA', '76001');
 
 -- Celda de Yumbo: 5 ayudas individuales de la misma persona (1 beneficiario distinto; oculta).
-INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
-  ('ayuda_yumbo_1', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-15', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
-  ('ayuda_yumbo_2', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-16', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
-  ('ayuda_yumbo_3', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-17', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
-  ('ayuda_yumbo_4', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-18', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo'),
-  ('ayuda_yumbo_5', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-19', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo');
+INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio, departamento, divipola) VALUES
+  ('ayuda_yumbo_1', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-15', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo', 'VALLE DEL CAUCA', '76892'),
+  ('ayuda_yumbo_2', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-16', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo', 'VALLE DEL CAUCA', '76892'),
+  ('ayuda_yumbo_3', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-17', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo', 'VALLE DEL CAUCA', '76892'),
+  ('ayuda_yumbo_4', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-18', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo', 'VALLE DEL CAUCA', '76892'),
+  ('ayuda_yumbo_5', 'bnf_sintetico_yumbo_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-19', 'api', 'fuente_sintetica_api', 'confirmada', 'Yumbo', 'VALLE DEL CAUCA', '76892');
 
 -- Celda de Palmira: 5 ayudas individuales sin id_protegido (como llegaban por import antes de R20).
 -- No cuentan como personas: 0 beneficiarios distintos, la celda queda oculta.
-INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
-  ('ayuda_palmira_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-15', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
-  ('ayuda_palmira_2', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-16', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
-  ('ayuda_palmira_3', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-17', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
-  ('ayuda_palmira_4', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-18', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira'),
-  ('ayuda_palmira_5', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-19', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira');
+INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio, departamento, divipola) VALUES
+  ('ayuda_palmira_1', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-15', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira', 'VALLE DEL CAUCA', '76520'),
+  ('ayuda_palmira_2', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-16', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira', 'VALLE DEL CAUCA', '76520'),
+  ('ayuda_palmira_3', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-17', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira', 'VALLE DEL CAUCA', '76520'),
+  ('ayuda_palmira_4', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-18', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira', 'VALLE DEL CAUCA', '76520'),
+  ('ayuda_palmira_5', 'ent_cali', 'prog_cali', 100000, 'transferencia', '2026-09-19', 'csv', 'fuente_sintetica_api', 'confirmada', 'Palmira', 'VALLE DEL CAUCA', '76520');
 
 -- Celda de 3 beneficiarios en Jamundí (debe quedar oculta por k-anonimato).
-INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio) VALUES
-  ('ayuda_jamundi_1', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí'),
-  ('ayuda_jamundi_2', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí'),
-  ('ayuda_jamundi_3', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí');
+INSERT INTO ayudas (id, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, estado, municipio, departamento, divipola) VALUES
+  ('ayuda_jamundi_1', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-05', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí', 'VALLE DEL CAUCA', '76364'),
+  ('ayuda_jamundi_2', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-06', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí', 'VALLE DEL CAUCA', '76364'),
+  ('ayuda_jamundi_3', 'ent_jamundi', 'prog_jamundi', 300000, 'transferencia', '2026-09-07', 'api', 'fuente_sintetica_api', 'reportada', 'Jamundí', 'VALLE DEL CAUCA', '76364');
 
 INSERT INTO contratos (id_contrato, referencia, proceso, entidad_id, programa_id, contratista, tipo_contrato, modalidad, objeto, valor, valor_facturado, valor_pagado, fecha_firma, estado, municipio, departamento, origen, fuente_id) VALUES
   ('CO1.PCCNTR.9000001', 'SINT-001-2026', 'CO1.BDOS.9000001', 'ent_cali', 'prog_cali', 'Contratista Sintético SAS', 'Prestación de servicios', 'Contratación directa', 'Servicio sintético de atención a damnificados', 10000000, 6000000, 4000000, '2026-08-20', 'En ejecución', 'Cali', 'Valle del Cauca', 'tablero_cali', 'fuente_sintetica_secop'),

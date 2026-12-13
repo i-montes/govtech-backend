@@ -46,12 +46,13 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import Point, shape
 
-from comun import CRUDOS, conectar, consola_utf8
+from comun import CRUDOS, completar_departamento, conectar, consola_utf8
 
 # ================================================================== PARÁMETROS
 
 SEMILLA = 20260810
 MUNICIPIO = "Cali"
+DIVIPOLA_CALI = "76001"   # código DANE de Santiago de Cali
 FUENTE_ID = "sintetico_p12"
 LOTE = 5000                                   # filas por transacción
 
@@ -541,8 +542,9 @@ def main() -> None:
     lotes(con, "INSERT INTO unidades_productivas VALUES (?,?,?,?,?,?,?,?,?)", filas_up)
     lotes(con, "INSERT INTO sint_unidades VALUES (?,?,?,?,?,?)", filas_su)
     lotes(con, "INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, fuente_id, "
-               "estado, estado_fuente, municipio, comuna, es_agregada, n_beneficiarios, canal) "
-               "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ayudas)
+               "estado, estado_fuente, municipio, comuna, es_agregada, n_beneficiarios, canal, divipola) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [(*a, DIVIPOLA_CALI) for a in ayudas])
+    completar_departamento(con)
     lotes(con, "INSERT INTO sint_ayudas VALUES (?,?,?,?,?,?,?,?)", anexos)
     lotes(con, "INSERT INTO sint_verdad (caso, id_protegido, id_protegido_b, ayuda_id, valor_esperado, valor_real, detalle) "
                "VALUES (?,?,?,?,?,?,?)", verdad)

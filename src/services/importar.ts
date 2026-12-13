@@ -180,6 +180,8 @@ const ESQUEMAS = {
       estado: z.enum(['reportada', 'confirmada', 'verificada', 'en_disputa']).optional(),
       estado_fuente: opt(txt(200)),
       municipio: opt(txt(200)),
+      departamento: opt(txt(200)),
+      divipola: opt(z.string().regex(/^\d{5}$/)),
       comuna: opt(txt(200)),
       es_agregada: bandera.optional(),
       n_beneficiarios: opt(entero)
