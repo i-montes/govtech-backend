@@ -39,8 +39,8 @@ Dos consecuencias:
 ### A. Aviso de pago
 
 1. Una ayuda individual entra por `POST /entregas` o por `POST /import?tipo=ayudas` (o el pipeline) con `id_protegido`.
-2. Si el beneficiario tiene teléfono cifrado y **consentimiento vigente** para «seguimiento de apoyos», se encola el
-   aviso (`notificaciones`, estado `en_cola`) en `waitUntil`, sin demorar la respuesta de la API.
+2. Si el beneficiario tiene teléfono cifrado y no ha revocado el consentimiento, se encola el aviso
+   (`notificaciones`, estado `en_cola`, con la hora permitida de envío) en `waitUntil`, sin demorar la respuesta.
 3. Se envía la plantilla `pago_registrado`: programa, monto y fecha, con tres botones de respuesta rápida
    (**Recibí todo**, **Recibí menos**, **No lo recibí**). La ayuda queda en `seguimiento_confirmacion` como `pendiente`.
 4. Twilio informa el estado del mensaje (`sent`, `delivered`, `read`, `failed`) en el webhook de estado.
@@ -56,9 +56,14 @@ Dos consecuencias:
 
 ### C. Recordatorios cada 24 horas
 
-Un cron diario (14:00 UTC, 9:00 a. m. de Colombia) toma las ayudas `pendiente` cuyo último aviso fue hace 24 h o más:
+Cada recordatorio sale **24 horas después del aviso anterior**, a la hora que caiga, salvo entre las **9:00 p. m. y
+las 5:00 a. m. de Colombia**: un envío que caiga en esa franja se corre al borde más cercano (si toca a las 10:00 p. m.
+sale a las 9:00 p. m.; si toca a las 4:00 a. m., a las 5:00 a. m.). La misma regla aplica al primer aviso: un pago
+registrado a medianoche se avisa a las 5:00 a. m.
 
-- con menos de `MAX_RECORDATORIOS` (propuesta: 3) envía la plantilla `recordatorio_confirmacion` y suma uno;
+Un cron cada 15 minutos envía lo que ya tocó (`proximo_aviso_en <= ahora`):
+
+- con menos de `MAX_RECORDATORIOS` (3, configurable) envía la plantilla `recordatorio_confirmacion` y suma uno;
 - al llegar al tope la marca `sin_respuesta` y genera la alerta `sin_confirmar` (la regla ya existe en el modelo).
 
 Todo queda contado en `seguimiento_confirmacion` (avisos, último aviso, estado) para el portal y el panel.
@@ -121,7 +126,9 @@ Los bindings `WHATSAPP_*` de Meta se retiran cuando Twilio quede andando.
 
 ## Privacidad (Ley 1581 de 2012)
 
-- Sin consentimiento vigente no se envía nada. El teléfono se guarda cifrado y nunca sale por la API.
+- El consentimiento se da al inscribirse al subsidio: registrar al beneficiario con su teléfono es la autorización
+  para avisarle. Si la revoca (un `POST /consentimientos` con `autorizado: false`, o escribiendo **BAJA** por
+  WhatsApp), no se le envía nada más. El teléfono se guarda cifrado y nunca sale por la API.
 - Ningún log, tabla ni bitácora guarda teléfonos, documentos ni el texto de los mensajes; sólo ids, tipos y estados.
 - La consulta sólo devuelve ayudas al teléfono registrado del beneficiario.
 - Los datos sintéticos no reciben mensajes: la demo usa números de prueba del equipo, registrados a propósito.
@@ -135,9 +142,30 @@ Los bindings `WHATSAPP_*` de Meta se retiran cuando Twilio quede andando.
 - Manual en producción: un número de prueba del equipo registrado con consentimiento recibe el aviso, responde y
   aparece la confirmación.
 
-## Pendiente de decidir
+## Plantillas (para validar con el equipo antes de enviarlas a Meta)
 
-1. **Textos de las plantillas** y autorización para enviarlas a revisión de Meta desde la cuenta de Twilio.
-2. **Tope de recordatorios** (propuesta: 3, uno cada 24 h) y hora del cron (propuesta: 9:00 a. m.).
-3. **Consentimiento obligatorio** para avisar (propuesta: sí; en la demo se registra con `POST /consentimientos`).
-4. **Flujo de consulta**: se ajusta a la página que envía el equipo.
+Categoría *utility*, idioma español. Las variables van entre llaves dobles.
+
+**`pago_registrado`**
+> Hola. {{1}} registró un pago de {{2}} a tu nombre el {{3}}, del programa {{4}}. ¿Lo recibiste completo?
+>
+> Botones: **Recibí todo** · **Recibí menos** · **No lo recibí**
+
+**`recordatorio_confirmacion`**
+> Te recordamos que tienes por confirmar un pago de {{1}} del {{2}}. ¿Lo recibiste completo?
+>
+> Botones: **Recibí todo** · **Recibí menos** · **No lo recibí**
+
+Las respuestas del bot (acuses, pregunta del monto, consulta de ayudas) son texto libre: van dentro de las 24 h
+después de que la persona escribe y no necesitan plantilla.
+
+## Decisiones
+
+1. Recordatorios cada 24 h desde el aviso anterior, nunca entre 9:00 p. m. y 5:00 a. m. (se corren al borde más
+   cercano); tope de 3, configurable.
+2. Consentimiento: el de la inscripción al subsidio; se respeta la revocación.
+3. Plantillas: se envían a Meta sólo después de que el equipo valide los textos.
+
+## Pendiente
+
+- **Flujo de consulta**: se ajusta a la página que envía el equipo.
