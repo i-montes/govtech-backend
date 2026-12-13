@@ -211,6 +211,7 @@ COLUMNAS_NUEVAS = [("documentos", "confianza_etapa", "REAL"), ("pagos", "fecha_e
                    ("ayudas", "canal", "TEXT"),            # operador que paga (MOVII, SUPERGIROS, EFECTY…): canal, no programa
                    # territorio por código: el nombre no basta (Armenia es 63001 en Quindío y 05059 en Antioquia)
                    ("ayudas", "divipola", "TEXT"), ("ayudas", "departamento", "TEXT"),
+                   ("ayudas", "referencia_origen", "TEXT"),   # documento de donde sale una ayuda agregada (p16)
                    ("agregados_geo", "canal", "TEXT"),
                    ("actos_asignacion", "fecha_acto", "TEXT")]   # fecha del acto (p11c), para la línea de tiempo
 
