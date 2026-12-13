@@ -15,6 +15,8 @@ import { candidatosDuplicado, normalizarNombre } from './matching.ts'
  * prefijo 57. `+57 300 123 4567` y `3001234567` → `573001234567`.
  */
 export function normalizarTelefono(telefono: string): string {
+  // BSUID de WhatsApp (quien escribe con nombre de usuario, sin número): se conserva entero, con sus letras
+  if (/^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/.test(telefono)) return telefono
   const d = telefono.replace(/\D/g, '')
   return d.length === 10 && d.startsWith('3') ? `57${d}` : d
 }

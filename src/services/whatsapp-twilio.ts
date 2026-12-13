@@ -13,7 +13,7 @@ import { publicarAlertasDemo } from './alertas-demo.ts'
 import { cerrarSeguimiento, fechaLarga, pesos, revocarAvisos } from './avisos.ts'
 import { hashFechaExpedicion, hashTelefono } from './beneficiarios.ts'
 import { idProtegido } from './identity.ts'
-import { enviarPlantilla, enviarTexto, plantillaValida } from './twilio.ts'
+import { BSUID, enviarPlantilla, enviarTexto, plantillaValida } from './twilio.ts'
 import { interpretarRespuesta, marcarProcesado, yaProcesado } from './whatsapp.ts'
 
 /**
@@ -36,11 +36,13 @@ const SID = /^[A-Za-z0-9]{10,64}$/
 export function leerEntrante(f: URLSearchParams): EntranteTwilio | null {
   const sid = f.get('MessageSid') ?? ''
   const from = f.get('From') ?? ''
-  if (!SID.test(sid) || !/^whatsapp:\+\d{8,15}$/.test(from)) return null
+  // número (`whatsapp:+57…`) o, si la persona usa nombre de usuario, su BSUID (`whatsapp:CO.1033…`)
+  const numero = /^whatsapp:\+\d{8,15}$/.test(from)
+  if (!SID.test(sid) || (!numero && !(from.startsWith('whatsapp:') && BSUID.test(from.slice('whatsapp:'.length))))) return null
   const respondeA = f.get('OriginalRepliedMessageSid') ?? ''
   return {
     sid,
-    telefono: from.slice('whatsapp:+'.length),
+    telefono: from.slice(numero ? 'whatsapp:+'.length : 'whatsapp:'.length),
     texto: (f.get('Body') ?? '').slice(0, 2000),
     boton: f.get('ButtonPayload') || f.get('ListId') || null,
     respondeA: SID.test(respondeA) ? respondeA : null,

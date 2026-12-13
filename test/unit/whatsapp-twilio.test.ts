@@ -110,6 +110,10 @@ describe('webhook de Twilio', () => {
     f.set('OriginalRepliedMessageSid', 'SMaaaaaaaaaaaaaaaa')
     expect(leerEntrante(f)?.respondeA).toBe('SMaaaaaaaaaaaaaaaa')
     expect(leerEntrante(new URLSearchParams({ MessageSid: 'SM0123456789abcdef', From: '+573005550201' }))).toBeNull()
+    // quien usa nombre de usuario de WhatsApp llega con su BSUID en vez del número
+    expect(leerEntrante(new URLSearchParams({ MessageSid: 'SM0123456789abcdef', From: 'whatsapp:CO.1033323042aB9', Body: 'Hola' }))?.telefono)
+      .toBe('CO.1033323042aB9')
+    expect(leerEntrante(new URLSearchParams({ MessageSid: 'SM0123456789abcdef', From: 'xxxxxxxxxCO.1033323042' }))).toBeNull()
   })
 })
 

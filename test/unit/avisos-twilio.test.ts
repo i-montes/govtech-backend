@@ -7,7 +7,7 @@ import { twilioRouter } from '../../src/routes/twilio.ts'
 import { enviarAviso, procesarAvisos, registrarAviso } from '../../src/services/avisos.ts'
 import { hashFechaExpedicion, hashTelefono } from '../../src/services/beneficiarios.ts'
 import { idProtegido } from '../../src/services/identity.ts'
-import type { enviarPlantilla } from '../../src/services/twilio.ts'
+import { destinoWhatsApp, type enviarPlantilla } from '../../src/services/twilio.ts'
 import { crearCodigoConsulta, esInicio, numeroCaso, leerEntrante, leerFecha, TEXTOS, validarFecha, validarNumero, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
 import type { AppEnv } from '../../src/types.ts'
 import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
@@ -244,6 +244,12 @@ describe('mensajes entrantes', () => {
 
 describe('menú de inicio, reporte de una ayuda no recibida y sin bucles', () => {
   const consultas = (resultado: string) => contar('SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = ?', resultado)
+
+  it('BSUID: se le responde a esa dirección y su huella no se confunde con la de un número', async () => {
+    expect(destinoWhatsApp('CO.1033323042aB9')).toBe('whatsapp:CO.1033323042aB9')
+    expect(await hashTelefono(env, 'CO.1033323042aB9')).not.toBe(await hashTelefono(env, '1033323042'))
+    expect(await procesarEntrante(env, entrante('hola', { telefono: 'CO.1033323042aB9' }))).toBe('ayuda')
+  })
 
   it('esInicio: saludos y MENÚ sí; un mensaje con contenido no', () => {
     for (const t of ['Hola', 'buenas', 'Buenas tardes!', 'MENÚ', 'hola, buenos días', 'cancelar', 'volver']) expect(esInicio(t)).toBe(true)

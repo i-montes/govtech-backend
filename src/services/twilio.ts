@@ -12,8 +12,15 @@ export type TwilioEnv = Pick<
 
 export type Envio = { sid: string; simulado: boolean }
 
-/** `+573001234567` o `573001234567` → `whatsapp:+573001234567`. Sólo dígitos, de 8 a 15. */
+/**
+ * Identificador de WhatsApp de quien usa nombre de usuario y oculta su número (BSUID, `CO.1033…`): Twilio lo manda en
+ * `From` como `whatsapp:CO.1033…` y se le responde a esa misma dirección.
+ */
+export const BSUID = /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/
+
+/** `+573001234567` o `573001234567` → `whatsapp:+573001234567`. Sólo dígitos, de 8 a 15. Un BSUID va tal cual. */
 export function destinoWhatsApp(telefono: string): string {
+  if (BSUID.test(telefono)) return `whatsapp:${telefono}`
   const d = telefono.replace(/\D/g, '')
   if (d.length < 8 || d.length > 15) throw new Error('twilio: teléfono inválido')
   return `whatsapp:+${d}`
