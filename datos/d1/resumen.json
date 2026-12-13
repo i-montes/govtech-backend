@@ -1,95 +1,95 @@
 {
- "generado": "2026-12-13T00:31:42Z",
+ "generado": "2026-12-13T07:06:25Z",
  "reales": [
   {
    "tabla": "fuentes",
    "filas": 10,
-   "bytes_gz": 1055
+   "bytes_gz": 1062
   },
   {
    "tabla": "entidades",
-   "filas": 70,
-   "bytes_gz": 2423
+   "filas": 275,
+   "bytes_gz": 8388
   },
   {
    "tabla": "programas",
-   "filas": 41,
-   "bytes_gz": 5945
+   "filas": 113,
+   "bytes_gz": 10787
   },
   {
    "tabla": "programa_atributos",
    "filas": 34,
-   "bytes_gz": 8903
+   "bytes_gz": 8901
   },
   {
    "tabla": "programa_pares",
    "filas": 561,
-   "bytes_gz": 4797
+   "bytes_gz": 4798
   },
   {
    "tabla": "contratos",
-   "filas": 1109,
-   "bytes_gz": 90906
+   "filas": 2452,
+   "bytes_gz": 330925
   },
   {
    "tabla": "pagos",
-   "filas": 234,
-   "bytes_gz": 2341
+   "filas": 1112,
+   "bytes_gz": 15170
   },
   {
    "tabla": "documentos",
-   "filas": 18198,
-   "bytes_gz": 590704
+   "filas": 38567,
+   "bytes_gz": 1698049
   },
   {
    "tabla": "verificaciones",
-   "filas": 11142,
-   "bytes_gz": 57871
+   "filas": 24718,
+   "bytes_gz": 143157
   },
   {
    "tabla": "verificaciones_objeto",
-   "filas": 13,
-   "bytes_gz": 1265
+   "filas": 20,
+   "bytes_gz": 1462
   },
   {
    "tabla": "alertas",
-   "filas": 408,
-   "bytes_gz": 7615
+   "filas": 1672,
+   "bytes_gz": 28916
   },
   {
    "tabla": "ayudas",
    "filas": 2,
-   "bytes_gz": 506
+   "bytes_gz": 507
   },
   {
    "tabla": "contrato_alcance",
-   "filas": 1109,
-   "bytes_gz": 6935
+   "filas": 2452,
+   "bytes_gz": 17073
   },
   {
    "tabla": "contrato_programa",
-   "filas": 17,
-   "bytes_gz": 1374
+   "filas": 95,
+   "bytes_gz": 2436
   },
   {
    "tabla": "programa_seguimiento",
-   "filas": 36,
-   "bytes_gz": 7275
+   "filas": 108,
+   "bytes_gz": 12376
   },
   {
    "tabla": "actos_asignacion",
-   "filas": 92,
-   "bytes_gz": 15844
+   "filas": 378,
+   "bytes_gz": 55257
   },
   {
    "tabla": "proyectos",
-   "filas": 116,
-   "bytes_gz": 23286
+   "filas": 300,
+   "bytes_gz": 34341
   },
   {
    "tabla": "contrato_proyecto",
-   "filas": 742,
-   "bytes_gz": 3442
+   "filas": 1328,
+   "bytes_gz": 7203
   },
   {
    "tabla": "presupuesto_hacienda",
@@ -98,23 +98,23 @@
   },
   {
    "tabla": "obligaciones_contrato",
-   "filas": 180,
-   "bytes_gz": 19022
+   "filas": 2422,
+   "bytes_gz": 167730
   },
   {
    "tabla": "actividades_informe",
-   "filas": 2318,
-   "bytes_gz": 136951
+   "filas": 6727,
+   "bytes_gz": 310703
   },
   {
    "tabla": "flujos",
-   "filas": 1153,
-   "bytes_gz": 22635
+   "filas": 2681,
+   "bytes_gz": 73070
   },
   {
    "tabla": "agregados_geo",
    "filas": 110,
-   "bytes_gz": 863
+   "bytes_gz": 864
   },
   {
    "tabla": "rud_municipio",
@@ -128,18 +128,18 @@
   },
   {
    "tabla": "extracciones",
-   "filas": 1478,
-   "bytes_gz": 10508
+   "filas": 3840,
+   "bytes_gz": 32121
   },
   {
    "tabla": "otros_contratos",
-   "filas": 1431,
-   "bytes_gz": 59381
+   "filas": 3413,
+   "bytes_gz": 247559
   },
   {
    "tabla": "sync_estado",
    "filas": 2,
-   "bytes_gz": 236
+   "bytes_gz": 237
   }
  ],
  "sinteticos": [
@@ -150,63 +150,63 @@
   },
   {
    "tabla": "beneficiarios",
-   "filas": 51498,
-   "bytes_gz": 4982338
+   "filas": 97876,
+   "bytes_gz": 9492547
   },
   {
    "tabla": "unidades_productivas",
-   "filas": 7380,
-   "bytes_gz": 339182
+   "filas": 13236,
+   "bytes_gz": 607938
   },
   {
    "tabla": "ayudas",
-   "filas": 59964,
-   "bytes_gz": 2039038
+   "filas": 109114,
+   "bytes_gz": 3534221
   },
   {
    "tabla": "confirmaciones",
-   "filas": 499,
-   "bytes_gz": 4846
+   "filas": 1013,
+   "bytes_gz": 9456
   },
   {
    "tabla": "posibles_duplicados",
    "filas": 518,
-   "bytes_gz": 43227
+   "bytes_gz": 43278
   },
   {
    "tabla": "sint_beneficiarios",
-   "filas": 51498,
-   "bytes_gz": 2280965
+   "filas": 97876,
+   "bytes_gz": 4318822
   },
   {
    "tabla": "sint_unidades",
-   "filas": 7380,
-   "bytes_gz": 26344
+   "filas": 13236,
+   "bytes_gz": 44057
   },
   {
    "tabla": "sint_ayudas",
-   "filas": 59964,
-   "bytes_gz": 198178
+   "filas": 109114,
+   "bytes_gz": 363441
   },
   {
    "tabla": "confirmaciones_msg",
-   "filas": 588,
-   "bytes_gz": 19396
+   "filas": 1200,
+   "bytes_gz": 39246
   },
   {
    "tabla": "combinaciones",
-   "filas": 22,
-   "bytes_gz": 2051
+   "filas": 144,
+   "bytes_gz": 5405
   },
   {
    "tabla": "concentracion",
-   "filas": 26,
-   "bytes_gz": 2249
+   "filas": 37,
+   "bytes_gz": 3213
   },
   {
    "tabla": "concentracion_detalle",
-   "filas": 25,
-   "bytes_gz": 1475
+   "filas": 34,
+   "bytes_gz": 1921
   }
  ]
 }

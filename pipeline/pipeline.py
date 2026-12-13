@@ -45,8 +45,10 @@ PASOS = [
     ("p03c", "p03_clasificar.py", [], "clasificación por texto de los recién descargados"),
     ("p05c", "p05_extraer.py", [], "extracción por reglas otra vez (incluye los recién descargados)"),
     ("p05d", "p05b_modelo.py", ["--backend", "jev"], "Jev otra vez (lo ya juzgado sale de la caché)"),
+    ("p05e", "p05e_etapas.py", [], "Jev: segunda pasada por etapa, con el objeto del contrato, para los que siguen dudosos"),
     ("p08", "p08_rud_cenu.py", [], "RUD oficial (UNGRD) por municipio y fecha + censo económico (CENU)"),
     ("p09", "p09_cumplimiento_actividades.py", [], "cumplimiento por actividad en cada informe (Jev)"),
+    ("p04c", "p04_descargar.py", ["--obligaciones"], "descarga los contratos que faltan para leer las obligaciones"),
     ("p09b", "p09b_cumplimiento_apoyos.py", [], "cumplimiento por obligación en los contratos de los programas (Jev)"),
     ("p11c", "p11c_asignacion.py", [], "acto de asignación: ¿hay un acto publicado que asigne el apoyo a beneficiarios? (Jev)"),
     ("p12", "p12_sinteticos.py", [], "beneficiarios y ayudas sintéticos"),
@@ -105,7 +107,7 @@ def main() -> int:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
     codigo_final = 0
     for nombre, script, extra, que in PASOS[nombres.index(args.desde): nombres.index(args.hasta) + 1]:
-        if nombre in ("p04", "p04b") and args.sin_descarga:
+        if nombre in ("p04", "p04b", "p04c") and args.sin_descarga:
             continue
         if not (AQUI / script).exists():
             if nombre in OPCIONALES_SI_FALTA:

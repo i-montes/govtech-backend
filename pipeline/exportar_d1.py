@@ -37,6 +37,28 @@ MAX_BYTES = 90_000          # D1 acepta sentencias de hasta 100 KB
 ID_ALERTAS = 1_000_000      # alertas del pipeline: ids propios
 
 
+def _sal() -> bytes:
+    """La sal del piloto (PILOTO_SAL o ~/.piloto_cali/sal), la misma de p12. Nunca se imprime."""
+    import os
+    v = os.environ.get("PILOTO_SAL")
+    if v:
+        return v.encode()
+    ruta = Path.home() / ".piloto_cali" / "sal"
+    if not ruta.exists():
+        sys.exit("Falta la sal del piloto (PILOTO_SAL o ~/.piloto_cali/sal): sin ella no se pueden ocultar los nodos de personas")
+    return ruta.read_text(encoding="ascii").strip().encode()
+
+
+def nodo_publico(v, sal: bytes):
+    """`ctr:<cédula>` de un contratista persona natural → `ctr:pn-<12 hex>` (HMAC con la sal): el mismo nodo en todos
+    sus flujos, sin el número. Los NIT de empresas y cualquier otro nodo quedan igual."""
+    import hashlib
+    import hmac
+    if isinstance(v, str) and v.startswith("ctr:") and es_persona_natural(v[4:]):
+        return "ctr:pn-" + hmac.new(sal, v[4:].strip().encode(), hashlib.sha256).hexdigest()[:12]
+    return v
+
+
 def es_persona_natural(doc) -> bool:
     """Mismo criterio que comun.es_persona_natural: cédula (hasta 8 dígitos, o 10 que empiezan por 1). Los NIT tienen 9."""
     d = str(doc or "").strip()
@@ -56,8 +78,21 @@ def lit(v) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
+RX_NUMERO = re.compile(r"(?<!\d)(?<!PCCNTR\.)(?<!PPI\.)(\d{6,10})(?!\d)")
+
+
+def es_identificador(col: str) -> bool:
+    """Llaves y códigos (`id`, `*_id`, `id_*`, hashes): una cifra dentro de ellos no es una cédula y cambiarla rompe
+    los enlaces. Los nodos de flujos con cédula se ocultan aparte (nodo_publico)."""
+    c = col.lower()
+    return c == "id" or c.startswith("id_") or c.endswith("_id") or "hash" in c or "sha" in c or c in ("referencia", "proceso", "bpin", "divipola")
+
+
 class Escritor:
-    def __init__(self, salida: Path, inicio: int = 0):
+    def __init__(self, salida: Path, inicio: int = 0, cedulas: set[str] | None = None):
+        # cédulas de contratistas personas naturales: se reemplazan por «[documento]» en cualquier texto (nombres de
+        # archivo, objetos, detalles), porque a veces aparecen ahí aunque documento_contratista ya vaya vacío
+        self.cedulas = cedulas or set()
         self.salida = salida
         salida.mkdir(parents=True, exist_ok=True)
         for viejo in list(salida.glob("*.sql")) + list(salida.glob("*.sql.gz")):
@@ -77,7 +112,11 @@ class Escritor:
                     if upd else f" ON CONFLICT ({', '.join(pk)}) DO NOTHING")
         cab = f"INSERT INTO {nombre} ({', '.join(cols)}) VALUES\n"
         partes, lote, tam = ([antes.rstrip(";") + ";\n"] if antes else []), [], len(cab) + len(cola)
+        limpiar = (lambda v: RX_NUMERO.sub(lambda m: "[documento]" if m.group(1) in self.cedulas else m.group(0), v)) \
+            if self.cedulas else None
         for f in filas:
+            if limpiar:
+                f = {c: (limpiar(v) if isinstance(v, str) and not es_identificador(c) else v) for c, v in f.items()}
             fila = "(" + ", ".join(lit(f.get(c)) for c in cols) + ")"
             if lote and tam + len(fila) + 2 > MAX_BYTES:
                 partes.append(cab + ",\n".join(lote) + cola + ";\n")
@@ -109,7 +148,12 @@ def main() -> None:
     con = sqlite3.connect(a.db)
     con.row_factory = sqlite3.Row
     salida = Path(a.salida)
-    w = Escritor(salida / "reales")
+    cedulas = set()
+    for t in ("contratos", "otros_contratos"):
+        if hay(con, t):
+            cedulas |= {str(d).strip() for (d,) in con.execute(f"SELECT DISTINCT documento_contratista FROM {t}")
+                        if es_persona_natural(d) and len(str(d).strip()) >= 6}
+    w = Escritor(salida / "reales", cedulas=cedulas)
     ahora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # ---------------------------------------------------------------- catálogos
@@ -276,9 +320,16 @@ def main() -> None:
                 [{**r, "gestion": None, "evidencia": None, "contrato_id": r["contrato_id"] if r["contrato_id"] in ids_c else None}
                  for r in filas(con, "SELECT * FROM actividades_informe")])
     if hay(con, "flujos"):
+        sal = _sal()
         w.tabla("flujos", ["id", "origen_id", "origen_nombre", "origen_tipo", "destino_id", "destino_nombre", "destino_tipo",
                            "etapa", "tipo", "monto", "n_beneficiarios", "fecha", "evidencia_tipo", "evidencia_id", "confianza"],
-                ["id"], filas(con, "SELECT * FROM flujos"))
+                ["id"], [{**r, "origen_id": nodo_publico(r["origen_id"], sal), "destino_id": nodo_publico(r["destino_id"], sal),
+                          # la evidencia puede ser el contrato (ok) o el nodo del contratista
+                          "evidencia_id": nodo_publico(r["evidencia_id"], sal)}
+                         for r in filas(con, "SELECT * FROM flujos")],
+                # p07 vuelve a numerar los flujos en cada corrida y sólo el pipeline los escribe: se reemplaza la tabla
+                # entera, para que no queden flujos viejos (con ids que ya no existen) de cargas anteriores
+                antes="DELETE FROM flujos")
 
     # ---------------------------------------------------------------- contexto real (p05, p08, p02)
     if hay(con, "agregados_geo"):
@@ -341,7 +392,10 @@ def main() -> None:
                  [{**r, "id": ID_ALERTAS + r["id"]} for r in filas(con, "SELECT * FROM confirmaciones") if r["ayuda_id"] in ids_sint])
     if hay(con, "posibles_duplicados"):
         ws.tabla("posibles_duplicados", ["id", "id_protegido_a", "id_protegido_b", "metodo", "score", "estado"], ["id"],
-                 [{**r, "id": ID_ALERTAS + r["id"]} for r in filas(con, "SELECT * FROM posibles_duplicados")])
+                 [{**r, "id": ID_ALERTAS + r["id"]} for r in filas(con, "SELECT * FROM posibles_duplicados")],
+                 # p12 vuelve a numerar los pares al regenerar: se reemplazan los del pipeline (ids >= ID_ALERTAS);
+                 # los que crea la API (ids bajos) no se tocan
+                 antes=f"DELETE FROM posibles_duplicados WHERE id >= {ID_ALERTAS}")
 
     for t in ("sint_beneficiarios", "sint_unidades", "sint_ayudas", "confirmaciones_msg", "combinaciones", "concentracion",
               "concentracion_detalle"):

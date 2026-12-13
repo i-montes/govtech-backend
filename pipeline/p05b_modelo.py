@@ -47,6 +47,7 @@ import p05_extraer as rx
 import jev
 from jev import JEV_MODELO, llamar_jev
 
+REGLA_FUERTE = 0.85                    # desde aquí una regla no se cambia por el modelo
 VERSION_PREGUNTAS = "v3"              # cambiarla invalida la caché
 CLAUDE_MODELO = os.environ.get("CLAUDE_MODELO", "claude-haiku-5-5")
 MAX_CHARS = int(os.environ.get("MODELO_MAX_CHARS", "12000"))   # texto que se manda por documento
@@ -556,25 +557,30 @@ def guardar(con, trabajos, resultados, args, stats) -> None:
                 continue
             conf = p if p is not None else 0.8   # Claude no da probabilidad calibrada
             etapa, p_etapa, mejor = cat[2:5] if len(cat) >= 5 else (ETAPA.get(c, "otro"), conf, c)
+            debil = d["confianza"] < REGLA_FUERTE    # regla de nombre o de texto (0.8) o sin regla
             if conf >= args.umbral_modelo:
-                if conf > d["confianza"]:
+                # Jev seguro: confirma la regla (dos fuentes de acuerdo) o, si la regla era débil, la reemplaza.
+                # Antes sólo se aplicaba si superaba la confianza de la regla, así que un 0.75 que coincidía con una
+                # regla de 0.8 se descartaba y el documento quedaba «no confiable».
+                if c == d["categoria"] or debil or conf > d["confianza"]:
+                    nueva = max(conf, d["confianza"]) if c == d["categoria"] else conf
                     con.execute("""UPDATE documentos SET categoria=?, etapa=?, confianza=?, confianza_etapa=?,
                                    metodo_clasificacion=? WHERE id_documento=?""",
-                                (c, ETAPA.get(c, "otro"), round(conf, 3), round(max(conf, p_etapa), 3), metodo, d["id_documento"]))
-                    stats[f"reclasificados_{metodo}"] += 1
+                                (c, ETAPA.get(c, "otro"), round(nueva, 3), round(max(nueva, p_etapa), 3), metodo, d["id_documento"]))
+                    stats["confirma_reglas" if c == d["categoria"] else f"reclasificados_{metodo}"] += 1
                 else:
-                    stats["confirma_reglas" if c == d["categoria"] else "reglas_prevalecen"] += 1
+                    stats["reglas_prevalecen"] += 1
             elif p_etapa >= args.umbral_modelo and etapa != "otro":
                 # seguro de la etapa, no de la categoría exacta
-                if d["confianza"] < args.umbral_modelo:
+                if grupo(d["categoria"]) == etapa:
+                    con.execute("UPDATE documentos SET confianza_etapa=? WHERE id_documento=?",
+                                (round(p_etapa, 3), d["id_documento"]))
+                elif debil:
+                    # la regla débil apuntaba a otra etapa: se toma la mejor categoría de la etapa en que Jev está seguro
                     con.execute("""UPDATE documentos SET categoria=?, etapa=?, confianza=?, confianza_etapa=?,
                                    metodo_clasificacion=? WHERE id_documento=?""",
                                 (mejor, ETAPA.get(mejor, "otro"), round(cat[1] if mejor == c else 0.0, 3), round(p_etapa, 3),
                                  f"{metodo}_etapa", d["id_documento"]))
-                else:
-                    if grupo(d["categoria"]) == etapa:
-                        con.execute("UPDATE documentos SET confianza_etapa=? WHERE id_documento=?",
-                                    (round(p_etapa, 3), d["id_documento"]))
                 stats["solo_etapa"] += 1
             else:
                 stats["categoria_dudosa"] += 1
