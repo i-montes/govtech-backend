@@ -1,10 +1,10 @@
 {
- "generado": "2026-12-13T06:15:36Z",
+ "generado": "2026-12-13T07:06:25Z",
  "reales": [
   {
    "tabla": "fuentes",
    "filas": 10,
-   "bytes_gz": 1061
+   "bytes_gz": 1062
   },
   {
    "tabla": "entidades",
@@ -24,12 +24,12 @@
   {
    "tabla": "programa_pares",
    "filas": 561,
-   "bytes_gz": 4797
+   "bytes_gz": 4798
   },
   {
    "tabla": "contratos",
    "filas": 2452,
-   "bytes_gz": 330920
+   "bytes_gz": 330925
   },
   {
    "tabla": "pagos",
@@ -39,27 +39,27 @@
   {
    "tabla": "documentos",
    "filas": 38567,
-   "bytes_gz": 1699254
+   "bytes_gz": 1698049
   },
   {
    "tabla": "verificaciones",
    "filas": 24718,
-   "bytes_gz": 143154
+   "bytes_gz": 143157
   },
   {
    "tabla": "verificaciones_objeto",
    "filas": 20,
-   "bytes_gz": 1460
+   "bytes_gz": 1462
   },
   {
    "tabla": "alertas",
    "filas": 1672,
-   "bytes_gz": 28913
+   "bytes_gz": 28916
   },
   {
    "tabla": "ayudas",
    "filas": 2,
-   "bytes_gz": 506
+   "bytes_gz": 507
   },
   {
    "tabla": "contrato_alcance",
@@ -69,7 +69,7 @@
   {
    "tabla": "contrato_programa",
    "filas": 95,
-   "bytes_gz": 2435
+   "bytes_gz": 2436
   },
   {
    "tabla": "programa_seguimiento",
@@ -84,7 +84,7 @@
   {
    "tabla": "proyectos",
    "filas": 300,
-   "bytes_gz": 34340
+   "bytes_gz": 34341
   },
   {
    "tabla": "contrato_proyecto",
@@ -109,7 +109,7 @@
   {
    "tabla": "flujos",
    "filas": 2681,
-   "bytes_gz": 72104
+   "bytes_gz": 73070
   },
   {
    "tabla": "agregados_geo",
@@ -151,7 +151,7 @@
   {
    "tabla": "beneficiarios",
    "filas": 97876,
-   "bytes_gz": 9492545
+   "bytes_gz": 9492547
   },
   {
    "tabla": "unidades_productivas",
@@ -191,7 +191,7 @@
   {
    "tabla": "confirmaciones_msg",
    "filas": 1200,
-   "bytes_gz": 39244
+   "bytes_gz": 39246
   },
   {
    "tabla": "combinaciones",
