@@ -147,6 +147,36 @@ Todas con `Authorization: Bearer <ADMIN_TOKEN>` (detalle en [`docs/api.md`](docs
 curl -X POST <BASE_URL>/admin/consumidores/<id>/reemitir -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
+## Operador: sesión y datos de ejemplo
+
+El inicio de sesión de la app del operador (`/operador`, ver [`docs/api.md`](docs/api.md)) corre sobre tablas propias y se prueba con datos de ejemplo. Todas sus filas tienen id `demo_…`.
+
+| | Operador A | Operador B |
+| --- | --- | --- |
+| Id | `demo_op_a` | `demo_op_b` |
+| Documento | CC `1000000001` | CC `1000000002` |
+| Fecha de expedición | `2010-05-14` | `2012-08-20` |
+| Celular | `***4521` | `***4521` |
+| Dispositivo | `demo-dispositivo-00000000000001` (aprobado) | ninguno: sirve para probar la aprobación |
+
+- El código de acceso de los operadores de ejemplo es siempre **`1234`** y no se envía nada por WhatsApp.
+- Organización de ambos: "Operador Logístico del Valle S.A.S." (NIT 900123456-7). Punto "Punto Centro", de la "Alcaldía de Cali" (NIT 890399011-3); "Gobierno nacional" aparece en el historial.
+- La jornada de ejemplo (`demo_jor_AAAAMMDD`) reparte Mercado, 1 por persona, cupo 200 y tope de 3 amarillos, de 00:00 a 23:59 de hoy en hora de Colombia, para que funcione a cualquier hora.
+- Flujo de aprobación: B verifica con un dispositivo nuevo y queda `pendiente`; el equipo lo ve con `GET /admin/dispositivos?estado=pendiente` y lo aprueba con `POST /admin/dispositivos/:id/aprobar`. Para dar de baja a un operador: `POST /admin/usuarios/:id/desactivar` (sus sesiones dejan de valer de inmediato).
+
+**Sembrar producción la primera vez** (idempotente; hay que repetirlo solo si hace falta):
+
+```sh
+curl -X POST "$BASE_URL/admin/demo/sembrar" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Después, un Cron Trigger diario (`5 5 * * *` UTC, las **00:05 hora de Colombia**) crea la jornada del día. Está declarado en `cloudflare.config.ts`.
+
+**Advertencias**
+
+- **WhatsApp.** Para operadores reales el código sale por WhatsApp, que no deja enviar texto libre a quien no escribió en las últimas 24 horas. Producción necesita una plantilla de tipo "authentication" aprobada por Meta antes de que los operadores reales reciban códigos; esa plantilla no está hecha todavía.
+- **`es_demo`.** Esa marca es la que fija el código `1234` y evita el envío: cualquiera que conozca el documento y la fecha de un operador de ejemplo puede entrar. **Nunca** se debe poner `es_demo = 1` a un operador real.
+
 ## Protección en el borde (panel de Cloudflare, manual)
 
 El worker limita por su cuenta, pero conviene una capa externa que pare el abuso antes de llegar al worker. Se configura en el panel, sobre la zona que sirve el dominio:

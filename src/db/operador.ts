@@ -353,3 +353,79 @@ export async function obtenerClaveLista(env: EnvDb, jornadaId: string): Promise<
     .limit(1)
   return rows[0]?.claveLista ?? null
 }
+
+/** Dispositivos por estado, con el nombre y la entidad del usuario. Nunca trae `huella_hash`. */
+export async function listarDispositivosPorEstado(env: EnvDb, estado: string) {
+  return getDb(env as Env)
+    .select({
+      id: dispositivos.id,
+      estado: dispositivos.estado,
+      creadoEn: dispositivos.creadoEn,
+      usuarioId: usuarios.id,
+      usuarioNombre: usuarios.nombre,
+      entidadNombre: entidades.nombre
+    })
+    .from(dispositivos)
+    .innerJoin(usuarios, eq(dispositivos.usuarioId, usuarios.id))
+    .leftJoin(entidades, eq(usuarios.entidadId, entidades.id))
+    .where(eq(dispositivos.estado, estado))
+    .orderBy(asc(dispositivos.creadoEn), asc(dispositivos.id))
+}
+
+/** Dispositivo por id (sin la huella). */
+export async function obtenerDispositivoPorId(env: EnvDb, id: string) {
+  const rows = await getDb(env as Env)
+    .select({ id: dispositivos.id, usuarioId: dispositivos.usuarioId, estado: dispositivos.estado })
+    .from(dispositivos)
+    .where(eq(dispositivos.id, id))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+/** Ids de las sesiones no revocadas del usuario, en cualquier dispositivo. */
+export async function idsSesionesVivasDeUsuario(env: EnvDb, usuarioId: string): Promise<string[]> {
+  const rows = await getDb(env as Env)
+    .select({ id: sesiones.id })
+    .from(sesiones)
+    .where(and(eq(sesiones.usuarioId, usuarioId), isNull(sesiones.revocadaEn)))
+  return rows.map((r) => r.id)
+}
+
+/** Pasa `pendiente` a `aprobado` (o `rechazado`). Devuelve false si ya no estaba `pendiente`. */
+export async function resolverDispositivoPendiente(
+  env: EnvDb,
+  id: string,
+  estado: 'aprobado' | 'rechazado',
+  ahora: string
+): Promise<boolean> {
+  const rows = await getDb(env as Env)
+    .update(dispositivos)
+    .set(estado === 'aprobado' ? { estado, aprobadoEn: ahora } : { estado })
+    .where(and(eq(dispositivos.id, id), eq(dispositivos.estado, 'pendiente')))
+    .returning({ id: dispositivos.id })
+  return rows.length > 0
+}
+
+/** Desactiva los demás dispositivos aprobados del usuario. */
+export async function desactivarOtrosDispositivosAprobados(
+  env: EnvDb,
+  usuarioId: string,
+  exceptoId: string
+): Promise<void> {
+  await getDb(env as Env)
+    .update(dispositivos)
+    .set({ estado: 'desactivado' })
+    .where(
+      and(eq(dispositivos.usuarioId, usuarioId), eq(dispositivos.estado, 'aprobado'), ne(dispositivos.id, exceptoId))
+    )
+}
+
+/** Pone al usuario en `desactivado`. Devuelve false si no existe. */
+export async function desactivarUsuario(env: EnvDb, id: string): Promise<boolean> {
+  const rows = await getDb(env as Env)
+    .update(usuarios)
+    .set({ estado: 'desactivado' })
+    .where(eq(usuarios.id, id))
+    .returning({ id: usuarios.id })
+  return rows.length > 0
+}

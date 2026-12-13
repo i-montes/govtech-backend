@@ -92,6 +92,82 @@ Las listas aceptan `pagina` (entero ≥ 1, por defecto 1) y `por_pagina` (entero
 
 Como consumidor no puedes revocar un token sin reemplazarlo. Si tu token se filtró, rótalo de inmediato: el token filtrado deja de funcionar. Si lo perdiste (o tu cuenta quedó activa sin recibir token), pide al administrador que lo reemita (ver "Administración").
 
+## App del operador
+
+Rutas bajo `/operador` para la app móvil de los operadores de entrega. Cuentan en el límite por IP; pedir y verificar el código tienen además `limite_sesion` (5 por minuto por IP). Todas las respuestas llevan `Cache-Control: no-store`. Los errores usan el formato de siempre: `{ "error": { "codigo", "mensaje" } }`.
+
+**Flujo de las 5 pantallas**
+
+1. **Pedir código.** El operador escribe tipo y número de documento y fecha de expedición: `POST /operador/sesion/codigo`.
+2. **Verificar el código.** Escribe los 4 dígitos que le llegan por WhatsApp: `POST /operador/sesion/verificar`. Con un dispositivo aprobado recibe un token `vso_…`. Con uno nuevo la respuesta es `202 pendiente_aprobacion`: espera a que el equipo lo apruebe (`/admin/dispositivos`) y vuelve a pedir un código.
+3. **Crear el PIN local.** Es solo de la app: el servidor no interviene.
+4. **Preparar la jornada.** Con el token: `GET /operador/jornada`, `GET /operador/jornada/lista` y `GET /operador/compatibilidad` traen lo necesario para trabajar sin señal.
+5. **Inicio.** Muestra la jornada, el punto, el apoyo y "Usados X de N". Al volver la señal, `GET /operador/sesion` comprueba que la sesión siga vigente. "Terminar jornada" llama a `POST /operador/sesion/cerrar`.
+
+Las rutas con sesión exigen `Authorization: Bearer vso_…`. Un token `vso_` no sirve en `/v1` ni un token `vrd_` en `/operador`.
+
+### `POST /operador/sesion/codigo`
+
+```json
+{ "tipo_documento": "CC", "numero": "1000000001", "fecha_expedicion": "2010-05-14" }
+```
+
+`tipo_documento` es `CC`, `PPT` o `PA`. En `CC` el número son solo dígitos; en los otros, 3 a 20 caracteres alfanuméricos. Responde siempre `202`, existan o no los datos (no se puede averiguar si un documento existe):
+
+```json
+{ "solicitud": "k3j9x0a8s7d6f5g4", "celular": "***4521", "canal": "whatsapp", "expira_en": "2026-12-12T15:05:00.000Z", "intentos_max": 3 }
+```
+
+El código es de 4 dígitos y vence a los 5 minutos. Si el usuario no existe, la fecha no coincide, está desactivado o superó los límites de códigos por hora, no se envía nada, pero la forma y los campos de la respuesta son los mismos (el celular falso es estable para un mismo documento). `400 datos_invalidos` si el cuerpo no tiene el formato esperado.
+
+### `POST /operador/sesion/verificar`
+
+```json
+{ "solicitud": "k3j9x0a8s7d6f5g4", "codigo": "1234", "dispositivo": "demo-dispositivo-00000000000001" }
+```
+
+`dispositivo` es el id de instalación de la app (22 a 64 caracteres: letras, dígitos, `_` y `-`).
+
+- **200**, dispositivo aprobado: `{ "token": "vso_…", "expira_en": "…", "usuario": { "nombre", "entidad" }, "jornada": { "id" } | null }`. El token se muestra una sola vez. La sesión vence al terminar la jornada elegida, o a las 23:59 (hora de Colombia) si no hay jornada.
+- **202**, dispositivo nuevo o pendiente: `{ "estado": "pendiente_aprobacion" }`. No hay sesión.
+- **401 `codigo_invalido`**, siempre igual sin importar el motivo (documento, fecha, código, vencimiento, uso previo o dispositivo rechazado):
+
+```json
+{ "error": { "codigo": "codigo_invalido", "mensaje": "Datos o código incorrectos." }, "intentos_restantes": 2 }
+```
+
+Cada solicitud tiene 3 intentos. Con 0 restantes el código muere y la app vuelve a la pantalla 1. `400 datos_invalidos` si el cuerpo no tiene el formato esperado.
+
+### `GET /operador/sesion`
+
+`200 { "usuario": { "nombre", "entidad" }, "expira_en", "jornada_id" }`. Una sesión vencida, revocada, de un usuario desactivado o de un dispositivo ya no aprobado da `401 sesion_invalida`, en la petición siguiente.
+
+### `GET /operador/jornada`
+
+```json
+{
+  "jornada": { "id", "fecha", "hora_inicio", "hora_fin", "estado" },
+  "punto": { "nombre", "entidad", "municipio" },
+  "apoyo": { "nombre", "cantidad_por_persona", "unidad" },
+  "tope_amarillos": 3, "amarillos_usados": 1, "entregas_hoy": 1,
+  "compatibilidad_version": 3
+}
+```
+
+`404 sin_jornada` si la sesión no tiene jornada.
+
+### `GET /operador/jornada/lista`
+
+`200 { "jornada_id", "clave_lista", "version_compatibilidad", "entradas": [{ "clave", "nombre_enmascarado", "documento_enmascarado", "historial" }] }`. Solo datos enmascarados: sin documentos completos, teléfonos, montos ni `id_protegido`. `404 sin_jornada` si no hay jornada.
+
+### `GET /operador/compatibilidad`
+
+`200 { "version", "huella", "apoyos": [{ "id", "nombre" }], "reglas": [{ "ya_recibio", "va_a_recibir", "resultado" }] }`. `404 sin_jornada` si no hay jornada.
+
+### `POST /operador/sesion/cerrar`
+
+"Terminar jornada": revoca la sesión de inmediato. `204` sin cuerpo.
+
 ## Administración
 
 Rutas para el equipo que opera el servicio. Todas exigen `Authorization: Bearer <ADMIN_TOKEN>` (si falta o no coincide: `401 token_invalido`) y cuentan en el límite por IP. Las respuestas que traen un token llevan `Cache-Control: no-store`.
@@ -104,8 +180,13 @@ Rutas para el equipo que opera el servicio. Todas exigen `Authorization: Bearer 
 | `POST /admin/consumidores/:id/suspender` | Estado `suspendido`, revoca todos sus tokens e invalida su caché. `200 { id, estado, tokens_revocados }`. |
 | `POST /admin/consumidores/:id/reactivar` | Estado `activo`. Sus tokens siguen revocados: para darle uno, `reemitir`. `200 { id, estado }`. |
 | `POST /admin/consumidores/:id/reemitir` | Revoca todos sus tokens y emite uno nuevo con los scopes del más reciente (`["publico"]` si no tenía). Devuelve `{ token, token_id, consumidor_id, aviso }`: el token se muestra **una sola vez**. Sirve para quien perdió su token y para una cuenta activada sin token. Un consumidor `pendiente` queda `activo`; uno `suspendido` da `409 consumidor_suspendido` (primero `reactivar`). |
+| `GET /admin/dispositivos?estado=` | Dispositivos de operadores por estado (`pendiente` por defecto; también `aprobado`, `rechazado`, `desactivado`): `[{ id, usuario: { id, nombre, entidad }, estado, creado_en }]`. Nunca trae la huella. |
+| `POST /admin/dispositivos/:id/aprobar` | Aprueba un dispositivo `pendiente`, desactiva los demás aprobados del usuario y revoca sus sesiones. `200 { id, estado, sesiones_revocadas }`. `404 dispositivo_no_encontrado`; `409 dispositivo_no_pendiente`. |
+| `POST /admin/dispositivos/:id/rechazar` | Pasa un dispositivo `pendiente` a `rechazado`. `200 { id, estado }`. Mismos 404 y 409. |
+| `POST /admin/usuarios/:id/desactivar` | Desactiva al operador y revoca todas sus sesiones vivas; la siguiente petición con ese token da 401. `200 { id, estado, sesiones_revocadas }`. `404 usuario_no_encontrado`. |
+| `POST /admin/demo/sembrar` | Crea (idempotente) los datos de ejemplo del operador y la jornada de hoy. `200 { jornada_id, creadas }`. |
 
-Las rutas con `:id` de consumidor responden `404 consumidor_no_encontrado` si no existe.
+Las rutas con `:id` de consumidor responden `404 consumidor_no_encontrado` si no existe. Las de dispositivos y usuarios son **provisionales**: las reemplazará el panel del funcionario.
 
 **Scopes.** `publico` (datos de `/v1`), `interno` (rutas internas: `/import`, `/beneficiarios`, `/entregas`, `/semaforo`, `/alertas`, `/reportes`) y `admin`. El scope `admin` está **reservado**: se acepta al emitir un token, pero hoy ninguna ruta lo exige; la administración usa `ADMIN_TOKEN`.
 
@@ -148,6 +229,14 @@ Todos los errores tienen la forma:
 | 400 | `parametro_invalido` | Parámetro de query no admitido en `/public`. |
 | 400 | `turnstile_invalido` | Falta la verificación anti-bots del registro o no es válida. |
 | 400 | `codigo_invalido` | Código de verificación inválido, usado o vencido. |
+| 400 | `datos_invalidos` | Solo `/operador/sesion/codigo` y `/operador/sesion/verificar`: el cuerpo no tiene el formato esperado. No dice qué dato falló. |
+| 401 | `codigo_invalido` | Solo `POST /operador/sesion/verificar`: datos o código incorrectos, vencidos o ya usados. Siempre el mismo mensaje y trae `intentos_restantes`. |
+| 401 | `sesion_invalida` | Solo `/operador` con sesión: token `vso_…` ausente, mal formado, vencido, revocado, o de un usuario o dispositivo ya no activo. |
+| 404 | `sin_jornada` | Solo `/operador`: la sesión no tiene jornada asignada. |
+| 404 | `dispositivo_no_encontrado` | Solo administración: no existe el dispositivo. |
+| 404 | `usuario_no_encontrado` | Solo administración: no existe el usuario del operador. |
+| 409 | `dispositivo_no_pendiente` | Solo administración: aprobar o rechazar un dispositivo que ya no está `pendiente`. |
+| 429 | `limite_sesion` | Solo `/operador/sesion/codigo` y `/verificar`: más de 5 solicitudes por minuto desde la IP. Trae `Retry-After: 60`. |
 | 400 | `clave_invalida` | El identificador del documento no es válido para buscar su archivo. |
 | 401 | `token_invalido` | Token ausente, mal formado, desconocido o revocado. |
 | 403 | `scope_insuficiente` | El token no tiene permiso para la ruta. |

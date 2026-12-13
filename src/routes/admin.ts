@@ -12,10 +12,20 @@ import {
   obtenerToken,
   tokenMasReciente
 } from '../db/queries.ts'
+import {
+  desactivarOtrosDispositivosAprobados,
+  desactivarUsuario,
+  idsSesionesVivasDeUsuario,
+  listarDispositivosPorEstado,
+  obtenerDispositivoPorId,
+  obtenerUsuario,
+  resolverDispositivoPendiente
+} from '../db/operador.ts'
 import { sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
 import { ApiError } from '../lib/errors.ts'
 import { adminTokenSchema, alFallar, correo } from '../lib/validators.ts'
 import { tokenInvalido } from '../middleware/auth.ts'
+import { revocarSesiones } from '../services/acceso-operador.ts'
 import { asegurarDemo } from '../services/demo-operador.ts'
 import { AVISO_TOKEN } from '../services/registro.ts'
 import {
@@ -71,6 +81,77 @@ admin.post('/tokens', zValidator('json', adminTokenSchema, alFallar()), async (c
     { token, token_id: tokenId, consumidor_id: consumidor.id, aviso: AVISO_TOKEN },
     201
   )
+})
+
+// ------------------------------------------------------------ aprobación provisional de dispositivos
+
+const dispositivoNoEncontrado = () =>
+  new ApiError(404, 'dispositivo_no_encontrado', 'No existe un dispositivo con ese identificador.')
+const dispositivoNoPendiente = () =>
+  new ApiError(409, 'dispositivo_no_pendiente', 'El dispositivo no está pendiente de aprobación.')
+const usuarioNoEncontrado = () =>
+  new ApiError(404, 'usuario_no_encontrado', 'No existe un usuario con ese identificador.')
+
+const ID_OPERADOR = /^[A-Za-z0-9_-]{1,64}$/
+
+async function dispositivoOError(env: Env, id: string) {
+  const d = ID_OPERADOR.test(id) ? await obtenerDispositivoPorId(env, id) : null
+  if (!d) throw dispositivoNoEncontrado()
+  return d
+}
+
+/** Dispositivos por estado (por defecto `pendiente`), sin la huella. */
+admin.get(
+  '/dispositivos',
+  zValidator('query', z.object({ estado: z.enum(['pendiente', 'aprobado', 'rechazado', 'desactivado']).default('pendiente') }), alFallar()),
+  async (c) => {
+    const filas = await listarDispositivosPorEstado(c.env, c.req.valid('query').estado)
+    c.header('Cache-Control', 'no-store')
+    return c.json(
+      filas.map((f) => ({
+        id: f.id,
+        usuario: { id: f.usuarioId, nombre: f.usuarioNombre, entidad: f.entidadNombre },
+        estado: f.estado,
+        creado_en: f.creadoEn
+      }))
+    )
+  }
+)
+
+/**
+ * Aprueba un dispositivo `pendiente`, desactiva los demás aprobados del usuario y revoca sus
+ * sesiones vivas (marca `rses:` en KV incluida) para que el cambio rija en la petición siguiente.
+ */
+admin.post('/dispositivos/:id/aprobar', async (c) => {
+  const d = await dispositivoOError(c.env, c.req.param('id'))
+  if (d.estado !== 'pendiente') throw dispositivoNoPendiente()
+  // Primero las sesiones vivas: tras aprobar, la sesión de un dispositivo viejo no debe seguir sirviendo.
+  const ids = await idsSesionesVivasDeUsuario(c.env, d.usuarioId)
+  if (!(await resolverDispositivoPendiente(c.env, d.id, 'aprobado', new Date().toISOString()))) {
+    throw dispositivoNoPendiente()
+  }
+  await desactivarOtrosDispositivosAprobados(c.env, d.usuarioId, d.id)
+  await revocarSesiones(c.env, ids)
+  return c.json({ id: d.id, estado: 'aprobado', sesiones_revocadas: ids.length })
+})
+
+admin.post('/dispositivos/:id/rechazar', async (c) => {
+  const d = await dispositivoOError(c.env, c.req.param('id'))
+  if (d.estado !== 'pendiente') throw dispositivoNoPendiente()
+  if (!(await resolverDispositivoPendiente(c.env, d.id, 'rechazado', new Date().toISOString()))) {
+    throw dispositivoNoPendiente()
+  }
+  return c.json({ id: d.id, estado: 'rechazado' })
+})
+
+/** Desactiva al usuario y revoca todas sus sesiones vivas con efecto inmediato. */
+admin.post('/usuarios/:id/desactivar', async (c) => {
+  const id = c.req.param('id')
+  if (!ID_OPERADOR.test(id) || !(await obtenerUsuario(c.env, id))) throw usuarioNoEncontrado()
+  await desactivarUsuario(c.env, id)
+  const ids = await idsSesionesVivasDeUsuario(c.env, id)
+  await revocarSesiones(c.env, ids)
+  return c.json({ id, estado: 'desactivado', sesiones_revocadas: ids.length })
 })
 
 // ------------------------------------------------------------ revocación y recuperación
