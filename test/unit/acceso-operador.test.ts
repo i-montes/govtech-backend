@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   codigoAleatorio,
   elegirJornada,
+  falloSinFila,
   mensajeCodigo,
+  solicitudCaducada,
   operadorHabilitado
 } from '../../src/services/acceso-operador.ts'
 
@@ -97,5 +99,47 @@ describe('operadorHabilitado', () => {
   })
   it('un bloqueo ya vencido no cuenta', () => {
     expect(operadorHabilitado({ ...base, bloqueadoHasta: '2026-12-12T14:00:00.000Z' }, 'abc', ahora)).toBe(true)
+  })
+})
+
+/** KV en memoria que registra el TTL de cada put. */
+function kvFalso() {
+  const datos = new Map<string, string>()
+  const ttls: number[] = []
+  const CACHE = {
+    async get(k: string, tipo?: string) {
+      const v = datos.get(k)
+      return v === undefined ? null : tipo === 'json' ? JSON.parse(v) : v
+    },
+    async put(k: string, v: string, o: { expirationTtl: number }) {
+      datos.set(k, v)
+      ttls.push(o.expirationTtl)
+    }
+  }
+  return { env: { CACHE } as unknown as Env, ttls }
+}
+
+describe('contador de solicitudes sin fila (R7, reloj inyectado)', () => {
+  const T0 = Date.UTC(2026, 11, 12, 15, 0)
+  const HORA = 60 * 60 * 1000
+
+  it('el contador en KV dura 24 h desde la primera falla y no se reinicia a los 5 minutos', async () => {
+    const { env, ttls } = kvFalso()
+    expect((await falloSinFila(env, 'abcdefghijklmnop', T0)).intentos_restantes).toBe(2)
+    expect(ttls[0]).toBe(24 * 60 * 60)
+    // 10 minutos después sigue contando (antes expiraba a los 300 s).
+    expect((await falloSinFila(env, 'abcdefghijklmnop', T0 + 10 * 60 * 1000)).intentos_restantes).toBe(1)
+    expect(ttls[1]).toBe(24 * 60 * 60 - 10 * 60)
+    expect((await falloSinFila(env, 'abcdefghijklmnop', T0 + 23 * HORA)).intentos_restantes).toBe(0)
+    expect((await falloSinFila(env, 'abcdefghijklmnop', T0 + 23 * HORA)).intentos_restantes).toBe(0)
+    expect(ttls[3]).toBe(60 * 60)
+  })
+
+  it('una solicitud real con más de 24 h se trata como desconocida', () => {
+    const creado = new Date(T0).toISOString()
+    expect(solicitudCaducada(creado, T0 + 5 * 60 * 1000)).toBe(false)
+    expect(solicitudCaducada(creado, T0 + 24 * HORA)).toBe(false)
+    expect(solicitudCaducada(creado, T0 + 24 * HORA + 1)).toBe(true)
+    expect(solicitudCaducada('no-es-fecha', T0)).toBe(true)
   })
 })

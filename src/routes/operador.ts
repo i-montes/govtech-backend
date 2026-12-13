@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { MiddlewareHandler } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
-import { sha256Hex } from '../lib/crypto.ts'
+import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
 import { ApiError } from '../lib/errors.ts'
 import { claveIp } from '../middleware/rate-limit.ts'
 import { solicitarCodigo, verificarCodigo } from '../services/acceso-operador.ts'
@@ -49,8 +49,9 @@ const FALLO = { codigo: 'codigo_invalido', mensaje: 'Datos o código incorrectos
 
 operador.post('/sesion/codigo', zValidator('json', codigoSchema, datosInvalidos), limiteSesion, async (c) => {
   c.header('Cache-Control', 'no-store')
-  // Origen = hash de la IP agrupada: el límite por usuario y origen no guarda la IP en claro.
-  const origen = await sha256Hex(claveIp(c))
+  // Origen = HMAC de la IP agrupada: no se guarda la IP en claro y, a diferencia de un sha256, no
+  // se puede revertir enumerando las IPv4.
+  const origen = await hmacHex(exigirSecreto(c.env.HMAC_SECRET), claveIp(c))
   const r = await solicitarCodigo(c.env, c.executionCtx, c.req.valid('json'), origen)
   return c.json(r, 202)
 })

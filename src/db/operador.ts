@@ -80,15 +80,6 @@ export async function consumirCodigoAcceso(env: EnvDb, id: string, ahora: string
   return rows.length > 0
 }
 
-/** Solicitudes de código del usuario desde `desde` (límite por usuario). */
-export async function contarCodigosDesde(env: EnvDb, usuarioId: string, desde: string): Promise<number> {
-  const rows = await getDb(env as Env)
-    .select({ n: sql<number>`count(*)` })
-    .from(codigosAcceso)
-    .where(and(eq(codigosAcceso.usuarioId, usuarioId), gt(codigosAcceso.creadoEn, desde)))
-  return Number(rows[0]?.n ?? 0)
-}
-
 /**
  * Códigos del usuario creados después de `desde`: en total y desde `origen` (hash de la IP
  * agrupada). Una sola consulta para los dos límites por hora.

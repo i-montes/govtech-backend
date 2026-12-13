@@ -26,6 +26,8 @@ import { enviarTexto } from './whatsapp.ts'
 const MINUTO_MS = 60 * 1000
 const VIGENCIA_MS = 5 * MINUTO_MS
 const HORA_MS = 60 * MINUTO_MS
+/** Vida del contador de una solicitud sin fila, y edad desde la que una real cuenta como desconocida. */
+const VIDA_SOLICITUD_MS = 24 * HORA_MS
 export const INTENTOS_MAX = 3
 const MAX_POR_HORA_ORIGEN = 5
 const MAX_POR_HORA_TOTAL = 15
@@ -113,6 +115,9 @@ export async function solicitarCodigo(
   ])
   const usuario = await obtenerUsuarioPorDocumento(env, documentoHash)
   const real = operadorHabilitado(usuario, fechaHash, ahoraIso)
+  // R6: el celular depende solo de si existe un usuario con ese documento, nunca de la fecha, el
+  // rol, el estado ni el límite; si no, una fecha correcta se delataría por el celular real.
+  const celular = usuario ? celularEnmascarado(usuario.telefono) : falso
 
   ctx.waitUntil(
     real && usuario
@@ -124,7 +129,7 @@ export async function solicitarCodigo(
 
   return {
     solicitud,
-    celular: real && usuario ? celularEnmascarado(usuario.telefono) : falso,
+    celular,
     canal: 'whatsapp',
     expira_en: expiraEn,
     intentos_max: INTENTOS_MAX
@@ -171,16 +176,26 @@ async function emitirCodigo(
   }
 }
 
-/** Falla en una solicitud sin fila (falsa, desconocida o pasada del límite): contador en KV. */
-async function falloSinFila(env: Env, solicitud: string, ahoraMs: number) {
+/**
+ * Falla en una solicitud sin fila (falsa, desconocida, pasada del límite o real de más de 24 h):
+ * contador en KV `sol:<id>` que vive 24 h desde la primera falla (R7). Así una solicitud falsa no
+ * vuelve a 3 intentos mientras una real conserva su conteo, y el tiempo no las distingue.
+ */
+export async function falloSinFila(env: Pick<Env, 'CACHE'>, solicitud: string, ahoraMs: number) {
   const clave = `sol:${solicitud}`
   const ahoraS = Math.floor(ahoraMs / 1000)
   const previo = await env.CACHE.get<{ n: number; exp: number }>(clave, 'json')
-  const exp = typeof previo?.exp === 'number' ? previo.exp : ahoraS + VIGENCIA_MS / 1000
+  const exp = typeof previo?.exp === 'number' ? previo.exp : ahoraS + VIDA_SOLICITUD_MS / 1000
   const n = Math.min((typeof previo?.n === 'number' ? previo.n : 0) + 1, INTENTOS_MAX)
   // KV exige un TTL de al menos 60 s.
   await env.CACHE.put(clave, JSON.stringify({ n, exp }), { expirationTtl: Math.max(60, exp - ahoraS) })
   return { tipo: 'fallo' as const, intentos_restantes: INTENTOS_MAX - n }
+}
+
+/** ¿La solicitud real tiene más de 24 h? Entonces se trata como desconocida. Ilegible cuenta como caducada. */
+export function solicitudCaducada(creadoEn: string, ahoraMs: number): boolean {
+  const t = Date.parse(creadoEn)
+  return Number.isNaN(t) || ahoraMs - t > VIDA_SOLICITUD_MS
 }
 
 /**
@@ -195,7 +210,7 @@ export async function verificarCodigo(
   const pepper = exigirSecreto(env.TOKEN_PEPPER)
   const ahoraIso = new Date(ahoraMs).toISOString()
   const fila = await obtenerCodigoAcceso(env, entrada.solicitud)
-  if (!fila) return falloSinFila(env, entrada.solicitud, ahoraMs)
+  if (!fila || solicitudCaducada(fila.creadoEn, ahoraMs)) return falloSinFila(env, entrada.solicitud, ahoraMs)
 
   const fallo = async () => {
     const n = await registrarIntentoFallido(env, fila.id)
