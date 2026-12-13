@@ -105,7 +105,16 @@ def u(ruta: str, **kw) -> str:
     return ruta + ("?" + urlencode(kw) if kw else "")
 
 
+RX_URL = re.compile(r"https?://[^\s\"<>]+")
+
+
 def a(href: str, txt, ext: bool = False, cls: str = "") -> str:
+    if ext or not str(href).startswith(("/", "#", "?")):
+        # Fuentes externas: algunas traen la descripción pegada a la URL («https://… (tablero …)») o sólo texto.
+        m = RX_URL.search(str(href or ""))
+        if not m:
+            return f'<span title="{e(href)}">{e(txt)}</span>'
+        href = m.group(0).rstrip(").,;")
     extra = ' target="_blank" rel="noopener noreferrer"' if ext else ""
     if cls:
         extra += f' class="{e(cls)}"'
