@@ -1,3 +1,4 @@
+import { cors } from 'hono/cors'
 import { z } from 'zod'
 import { HTTPException } from 'hono/http-exception'
 import type { Context, MiddlewareHandler } from 'hono'
@@ -61,3 +62,21 @@ export const camposDocumento = {
 /** Refinamiento del número según el tipo: `CC` solo dígitos; `PPT` y `PA`, 3 a 20 alfanuméricos. */
 export const numeroDocumentoValido = (d: { tipo_documento: string; numero: string }): boolean =>
   (d.tipo_documento === 'CC' ? /^\d{3,20}$/ : /^[A-Za-z0-9]{3,20}$/).test(d.numero)
+
+/** Lista de orígenes permitidos desde el binding `CORS_ORIGENES` (separados por comas). */
+export function origenesPermitidos(valor: string | undefined): string[] {
+  return (valor ?? '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)
+}
+
+/**
+ * CORS de `/panel` y `/operador`: solo los orígenes de `CORS_ORIGENES` (tokens Bearer, sin cookies).
+ * Se registra antes que todo lo demás: responde el preflight `OPTIONS` y pone
+ * `Access-Control-Allow-Origin` también en las respuestas de error.
+ */
+export const corsSesion = cors({
+  origin: (origen, c) => (origenesPermitidos(c.env.CORS_ORIGENES).includes(origen) ? origen : null),
+  allowMethods: ['GET', 'POST', 'OPTIONS'],
+  allowHeaders: ['Content-Type', 'Authorization'],
+  exposeHeaders: ['Retry-After'],
+  maxAge: 600
+})

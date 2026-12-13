@@ -19,7 +19,7 @@ import { docs } from './routes/docs.ts'
 import { entregasRouter } from './routes/entregas.ts'
 import { importRouter } from './routes/import.ts'
 import { operador } from './routes/operador.ts'
-import { sinCache } from './routes/login-comun.ts'
+import { corsSesion, sinCache } from './routes/login-comun.ts'
 import { panel } from './routes/panel.ts'
 import { publico } from './routes/public.ts'
 import { registro } from './routes/registro.ts'
@@ -46,6 +46,8 @@ app.get('/health', (c) => c.json({ servicio: 'Verídia', ok: true }))
 
 // `/operador` nunca se guarda en caché, tampoco sus errores (401 `sesion_invalida`, 400, 429): este
 // middleware va antes que el límite por IP y pone el header después, sobre la respuesta final.
+app.use('/operador/*', corsSesion)
+app.use('/panel/*', corsSesion)
 app.use('/operador/*', sinCache)
 app.use('/panel/*', sinCache)
 

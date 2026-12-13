@@ -140,6 +140,10 @@ Las listas aceptan `pagina` (entero ≥ 1, por defecto 1) y `por_pagina` (entero
 
 Como consumidor no puedes revocar un token sin reemplazarlo. Si tu token se filtró, rótalo de inmediato: el token filtrado deja de funcionar. Si lo perdiste (o tu cuenta quedó activa sin recibir token), pide al administrador que lo reemita (ver "Administración").
 
+## CORS (navegador)
+
+`/v1` y `/public` aceptan cualquier origen. `/panel` y `/operador` solo los orígenes de la variable `CORS_ORIGENES` (en `cloudflare.config.ts`, separados por comas; hoy `http://localhost:4321` y `https://govtech-frontend-users.i-montes.workers.dev`). Para ellos el preflight `OPTIONS` responde `204` con `Access-Control-Allow-Methods: GET,POST,OPTIONS` y `Access-Control-Allow-Headers: Content-Type, Authorization`, y todas las respuestas, también las de error, llevan `Access-Control-Allow-Origin` con el origen. Los tokens van en `Authorization: Bearer`; no hay cookies. Para publicar el frontend en otro dominio, agrégalo a `CORS_ORIGENES` y despliega.
+
 ## App del operador
 
 Rutas bajo `/operador` para la app móvil de los operadores de entrega. Cuentan en el límite por IP; pedir y verificar el código tienen además `limite_sesion` (5 por minuto por IP). Todas las respuestas llevan `Cache-Control: no-store`. Los errores usan el formato de siempre: `{ "error": { "codigo", "mensaje" } }`.
