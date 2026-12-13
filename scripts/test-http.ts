@@ -10,7 +10,12 @@ import { join } from 'node:path'
  * `"expectNotContains":["a","b"]` falla si el cuerpo de la respuesta (texto, o el JSON serializado)
  * contiene alguna de esas cadenas; si el paso no trae body, también falla. batch solo sabe comprobar lo que sí está.
  */
-type Extras = { expectSaved?: Record<string, string>; expectNotContains?: string[] }
+type Extras = {
+  expectSaved?: Record<string, string>
+  /** Como `expectSaved`, pero solo exige que lo guardado empiece por el prefijo. */
+  expectSavedPrefix?: Record<string, string>
+  expectNotContains?: string[]
+}
 
 function extrasPorLinea(texto: string): Extras[] {
   return texto
@@ -40,6 +45,12 @@ function compararExtras(pasos: any[], extras: Extras[]) {
       const real = paso.saved?.[k]
       if (real !== esperado) {
         errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> ${k}: esperado ${JSON.stringify(esperado)}, obtenido ${JSON.stringify(real)}`)
+      }
+    }
+    for (const [k, prefijo] of Object.entries(extras[i]?.expectSavedPrefix ?? {})) {
+      const real = paso.saved?.[k]
+      if (typeof real !== 'string' || !real.startsWith(prefijo)) {
+        errores.push(`  ${paso.method} ${paso.path} (paso ${i + 1}) -> ${k}: esperado prefijo ${JSON.stringify(prefijo)}, obtenido ${JSON.stringify(real)}`)
       }
     }
   })

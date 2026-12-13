@@ -16,6 +16,7 @@ import { sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
 import { ApiError } from '../lib/errors.ts'
 import { adminTokenSchema, alFallar, correo } from '../lib/validators.ts'
 import { tokenInvalido } from '../middleware/auth.ts'
+import { asegurarDemo } from '../services/demo-operador.ts'
 import { AVISO_TOKEN } from '../services/registro.ts'
 import {
   emitirToken,
@@ -39,6 +40,12 @@ admin.use('*', async (c, next) => {
   ])
   if (!timingSafeEqual(a, b)) throw tokenInvalido()
   await next()
+})
+
+/** Siembra (idempotente) los datos de ejemplo del operador para hoy, hora de Colombia. */
+admin.post('/demo/sembrar', async (c) => {
+  const { jornadaId, creadas } = await asegurarDemo(c.env, Date.now())
+  return c.json({ jornada_id: jornadaId, creadas })
 })
 
 /** Alta de funcionarios: consumidor `activo` y token con los scopes pedidos. */

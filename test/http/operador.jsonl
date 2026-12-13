@@ -1,0 +1,3 @@
+{"method":"POST","path":"/admin/demo/sembrar","headers":{"authorization":"Bearer dev-admin-token","cf-connecting-ip":"203.0.113.30"},"expect":{"status":200},"save":{"jid":".jornada_id"},"expectSavedPrefix":{"jid":"demo_jor_"}}
+{"method":"POST","path":"/admin/demo/sembrar","headers":{"authorization":"Bearer dev-admin-token","cf-connecting-ip":"203.0.113.30"},"expect":{"status":200,"body":{"creadas":0}},"save":{"jid2":".jornada_id"},"expectSaved":{"jid2":"{{jid}}"}}
+{"method":"POST","path":"/admin/demo/sembrar","headers":{"cf-connecting-ip":"203.0.113.30"},"expect":{"status":401}}

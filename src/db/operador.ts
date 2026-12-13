@@ -190,3 +190,13 @@ export async function obtenerJornadaDelUsuario(env: EnvDb, usuarioId: string, fe
     .limit(1)
   return rows[0] ?? null
 }
+
+/** Lee la `clave_lista` guardada de una jornada (la que vale, aunque otra llamada la haya creado antes). */
+export async function obtenerClaveLista(env: EnvDb, jornadaId: string): Promise<string | null> {
+  const rows = await getDb(env as Env)
+    .select({ claveLista: jornadas.claveLista })
+    .from(jornadas)
+    .where(eq(jornadas.id, jornadaId))
+    .limit(1)
+  return rows[0]?.claveLista ?? null
+}

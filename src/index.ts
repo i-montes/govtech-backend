@@ -16,6 +16,7 @@ import { registro } from './routes/registro.ts'
 import { reportesRouter } from './routes/reportes.ts'
 import { semaforoRouter } from './routes/semaforo.ts'
 import { whatsappRouter } from './routes/whatsapp.ts'
+import { asegurarDemo } from './services/demo-operador.ts'
 
 export { CuotaToken } from './durable/cuota-token.ts'
 
@@ -60,4 +61,9 @@ app.notFound((c) =>
 )
 app.onError(errorHandler)
 
-export default app
+/** Cron diario (05:05 UTC = 00:05 Colombia): deja lista la jornada de ejemplo de hoy. */
+function scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+  ctx.waitUntil(asegurarDemo(env, Date.now()).then(() => undefined))
+}
+
+export default { fetch: app.fetch, scheduled }
