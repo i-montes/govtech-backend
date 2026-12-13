@@ -94,7 +94,16 @@ El detalle de este flujo (pasos y textos) se ajusta a la página que envía el e
      sus alertas, igual que el botón «No lo recibí».
    - «Otra», sin ayudas registradas, o si los datos no coinciden: se pide describirla en un mensaje, que queda en
      `reportes_ciudadanos` (sin documento; el texto nunca se publica).
-3. Cada paso admite 3 respuestas no entendidas seguidas: las dos primeras repiten la indicación con «Escribe MENÚ para
+3. La lista de tipos de documento trae «Volver al menú» (`menu_volver`, o 7 en el menú en texto) y cada pregunta recuerda
+   «Escribe MENÚ para volver al inicio».
+4. Audios, fotos y archivos (`NumMedia` > 0 sin texto) no se procesan: se responde que por ahora sólo se leen mensajes de
+   texto y la conversación sigue en el mismo paso, sin contar como intento.
+5. En la consulta, si los datos no coinciden, el mensaje repite lo que la persona escribió en el chat (tipo y número de
+   documento, fecha de expedición; del portal no se tienen) y trae tres botones (`TWILIO_PLANTILLA_NO_COINCIDE`):
+   «Intentar de nuevo» (`reintentar_consulta`, o 1) vuelve a la lista de tipos; «Reportar un error» (`reportar_error`,
+   o 2) pide describirlo y queda en `reportes_ciudadanos` con el prefijo «Error en la consulta por WhatsApp»; «Volver al
+   menú» (`menu_volver`).
+6. Cada paso admite 3 respuestas no entendidas seguidas: las dos primeras repiten la indicación con «Escribe MENÚ para
    volver al inicio»; la tercera cierra el paso y envía el menú.
 
 ## Datos
@@ -135,6 +144,7 @@ suma cuántos avisos se enviaron y cuántos siguen sin respuesta (agregado, k �
 | `TWILIO_PLANTILLA_PAGO`, `TWILIO_PLANTILLA_RECORDATORIO` | texto | `HX…` de las plantillas aprobadas |
 | `TWILIO_PLANTILLA_TIPO_DOC` | texto | `HX…` de la lista de tipos de documento (sin ella va un menú numerado en texto) |
 | `TWILIO_PLANTILLA_MENU` | texto | `HX…` del menú de inicio con dos botones (sin él va un menú numerado en texto) |
+| `TWILIO_PLANTILLA_NO_COINCIDE` | texto | `HX…` de «no encontramos registros {{1}}» con «Intentar de nuevo» / «Reportar un error» / «Volver al menú» |
 
 `bun run desplegar` ya exige que el worker tenga cada `bindings.secret()`: los nuevos entran solos al chequeo, y
 `--secretos` los sube validados (se agrega un validador que pida la cuenta a Twilio con la API Key).

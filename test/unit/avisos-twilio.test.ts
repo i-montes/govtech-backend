@@ -8,7 +8,7 @@ import { enviarAviso, procesarAvisos, registrarAviso } from '../../src/services/
 import { hashFechaExpedicion, hashTelefono } from '../../src/services/beneficiarios.ts'
 import { idProtegido } from '../../src/services/identity.ts'
 import type { enviarPlantilla } from '../../src/services/twilio.ts'
-import { crearCodigoConsulta, esInicio, leerFecha, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
+import { crearCodigoConsulta, esInicio, leerEntrante, leerFecha, TEXTOS, validarFecha, validarNumero, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
 import type { AppEnv } from '../../src/types.ts'
 import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
 
@@ -270,6 +270,97 @@ describe('menú de inicio, reporte de una ayuda no recibida y sin bucles', () =>
     expect(await procesarEntrante(env, entrante('2'))).toBe('consulta')
   })
 
+  it('un audio o una foto: pide texto y la conversación sigue en el mismo paso', async () => {
+    await beneficiario('70000001', TEL_A)
+    const f = new URLSearchParams({ MessageSid: 'SMaudio000000001', From: `whatsapp:+${TEL_A}`, Body: '', NumMedia: '1', MediaContentType0: 'audio/ogg' })
+    expect(leerEntrante(f)?.media).toBe('audio/ogg')
+    await procesarEntrante(env, entrante('consultar'))
+    for (let i = 0; i < 4; i++) expect(await procesarEntrante(env, entrante('', { media: 'audio/ogg' }))).toBe('ayuda')
+    await procesarEntrante(env, entrante('', { media: 'image/jpeg' }))
+    expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(0)
+    // sigue en la lista de tipos (los audios no cuentan como intentos fallidos)
+    await procesarEntrante(env, entrante('1'))
+    await procesarEntrante(env, entrante('70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
+    expect(consultas('sin_ayudas')).toBe(1)
+  })
+
+  it('datos que no coinciden: muestra lo escrito; «Intentar de nuevo» (1) vuelve a pedirlos', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('16/03/2010'))
+    expect(consultas('no_coincide')).toBe(1)
+    expect(await procesarEntrante(env, entrante('1'))).toBe('consulta')
+    await procesarEntrante(env, entrante('1'))
+    await procesarEntrante(env, entrante('70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
+    expect(consultas('respondida')).toBe(1)
+    // y con el botón
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('16/03/2010'))
+    expect(await procesarEntrante(env, entrante('Intentar de nuevo', { boton: 'reintentar_consulta' }))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('Cédula de ciudadanía', { boton: 'tipo_doc_CC' }))).toBe('consulta')
+  })
+
+  it('el texto de «no coincide» trae el documento, la fecha y los tres caminos', () => {
+    const t = TEXTOS.noCoincide('para la cédula de ciudadanía 70000001, con fecha de expedición 16/03/2010 y este número de WhatsApp')
+    expect(t).toContain('cédula de ciudadanía 70000001')
+    expect(t).toContain('16/03/2010')
+    expect(t).toMatch(/1 para intentar de nuevo, 2 para reportar un error o escribe MENÚ/)
+  })
+
+  it('datos que no coinciden: «Reportar un error» (botón o 2) pide describirlo y queda como reporte', async () => {
+    await beneficiario('70000001', TEL_A)
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('16/03/2010'))
+    expect(consultas('no_coincide')).toBe(1)
+    expect(await procesarEntrante(env, entrante('2'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('Me inscribió la alcaldía con este mismo número'))).toBe('reporte')
+    const r = db.prepare('SELECT texto FROM reportes_ciudadanos').get() as { texto: string }
+    expect(r.texto).toBe('Error en la consulta por WhatsApp: Me inscribió la alcaldía con este mismo número')
+    // con el botón, desde otro teléfono
+    await procesarEntrante(env, entrante('CC 70000001', { telefono: TEL_B }))
+    await procesarEntrante(env, entrante('15/03/2010', { telefono: TEL_B }))
+    expect(await procesarEntrante(env, entrante('Reportar un error', { boton: 'reportar_error', telefono: TEL_B }))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('Cambié de número', { telefono: TEL_B }))).toBe('reporte')
+    expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(2)
+  })
+
+  it('con los botones de «no coincide» configurados, van como plantilla', async () => {
+    env = { ...env, TWILIO_PLANTILLA_NO_COINCIDE: 'HX' + 'c'.repeat(32) } as Env
+    await beneficiario('70000001', TEL_A)
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('16/03/2010'))
+    expect(contar(`SELECT COUNT(*) AS n FROM notificaciones WHERE plantilla = ?`, 'HX' + 'c'.repeat(32))).toBe(1)
+  })
+
+  it('verificada en este chat: «No recibí una ayuda» y «Consultar» no vuelven a pedir los datos (sólo ese número)', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
+    expect(consultas('respondida')).toBe(1)
+    // directo a la lista de sus ayudas
+    expect(await procesarEntrante(env, entrante('REPORTAR'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('1'))).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ay1' AND respuesta = 'nada'`)).toBe(1)
+    expect(await procesarEntrante(env, entrante('Consultar mis ayudas', { boton: 'menu_consultar' }))).toBe('consulta')
+    expect(consultas('respondida')).toBe(3)
+    // otro teléfono sí tiene que dar los datos: «1» ahí es cédula de ciudadanía en la lista de tipos
+    await procesarEntrante(env, entrante('No recibí una ayuda', { boton: 'menu_reportar', telefono: TEL_B }))
+    expect(await procesarEntrante(env, entrante('1', { telefono: TEL_B }))).toBe('consulta')
+    expect(contar('SELECT COUNT(*) AS n FROM confirmaciones')).toBe(1)
+  })
+
+  it('«Volver al menú» de la lista (o 7 en el menú en texto) regresa al inicio', async () => {
+    await procesarEntrante(env, entrante('consultar'))
+    expect(await procesarEntrante(env, entrante('Volver al menú', { boton: 'menu_volver' }))).toBe('ayuda')
+    expect(await procesarEntrante(env, entrante('1'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('7'))).toBe('ayuda')
+    expect(await procesarEntrante(env, entrante('2'))).toBe('consulta')
+  })
+
   it('con el menú configurado, un saludo lo envía como plantilla', async () => {
     env = { ...env, TWILIO_PLANTILLA_MENU: 'HX' + 'b'.repeat(32) } as Env
     expect(await procesarEntrante(env, entrante('Hola'))).toBe('ayuda')
@@ -291,6 +382,10 @@ describe('menú de inicio, reporte de una ayuda no recibida y sin bucles', () =>
     expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'nueva'`)).toBe(0)
     expect((db.prepare(`SELECT estado FROM ayudas WHERE id = 'vieja'`).get() as { estado: string }).estado).toBe('en_disputa')
     expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'vieja'`)).toBeGreaterThan(0)
+    // el caso: un reporte ligado a la ayuda, sin texto de la persona
+    expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'vieja'`)).toBe(1)
+    expect(TEXTOS.noRecibida('Arriendo de $300.000', 7)).toMatch(/generamos una alerta\. El número de tu caso es 7\./)
+    expect(TEXTOS.reporte(8)).toMatch(/El número de tu caso es 8\./)
   })
 
   it('reportar otra ayuda que no aparece, o sin datos que coincidan: se describe y queda como reporte', async () => {
@@ -408,6 +503,39 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     expect(leerFecha('31/02/2010')).toBeNull()
     expect(leerFecha('01/01/2999')).toBeNull()
     expect(leerFecha('ayer')).toBeNull()
+  })
+
+  it('validarFecha: dice qué está mal (formato, año corto, mes, día inexistente, futura)', () => {
+    const err = (t: string) => { const v = validarFecha(t); return 'error' in v ? v.error : '' }
+    expect(validarFecha('15/03/2010')).toEqual({ fecha: '2010-03-15' })
+    expect(err('ayer')).toMatch(/^No entendí la fecha/)
+    expect(err('15/03/10')).toMatch(/año completo/)
+    expect(err('15/13/2010')).toMatch(/mes va de 1 a 12 y escribiste 13/)
+    expect(err('31/02/2010')).toMatch(/febrero de 2010 no tiene día 31/)
+    expect(err('01/01/2999')).toMatch(/posterior a hoy/)
+    expect(err('01/01/1850')).toMatch(/anterior a 1900/)
+  })
+
+  it('validarNumero: formato según el tipo de documento', () => {
+    const err = (tipo: string, t: string) => { const v = validarNumero(tipo, t); return 'error' in v ? v.error : '' }
+    expect(validarNumero('CC', '70.000.001')).toEqual({ numero: '70000001' })
+    expect(validarNumero('PA', 'ab 123456')).toEqual({ numero: 'AB123456' })
+    expect(err('CC', '7000A001')).toMatch(/cédula de ciudadanía solo lleva números/)
+    expect(err('CC', '12345678901')).toMatch(/entre 3 y 10 dígitos y escribiste 11/)
+    expect(err('TI', '123456')).toMatch(/tarjeta de identidad tiene entre 10 y 11 dígitos/)
+    expect(err('CC', '70*01')).toMatch(/solo puede llevar letras y números/)
+    expect(err('PA', 'ABCDEF')).toMatch(/debe llevar números/)
+  })
+
+  it('un número mal escrito explica el error y se queda pidiendo el número', async () => {
+    await beneficiario('70000001', TEL_A)
+    expect(await procesarEntrante(env, entrante('CC 7000000100000'))).toBe('consulta')
+    expect(consultas('datos_invalidos')).toBe(1)
+    await procesarEntrante(env, entrante('70000001'))
+    await procesarEntrante(env, entrante('31/02/2010'))
+    expect(consultas('datos_invalidos')).toBe(2)
+    await procesarEntrante(env, entrante('15/03/2010'))
+    expect(consultas('sin_ayudas')).toBe(1)
   })
 
   it('leerTipoDocumento: id de la lista, número, sigla o título', () => {

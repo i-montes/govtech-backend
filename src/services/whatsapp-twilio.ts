@@ -18,8 +18,16 @@ import { interpretarRespuesta, marcarProcesado, yaProcesado } from './whatsapp.t
 /**
  * `boton`: el id del botón (`ButtonPayload`) o de la opción de la lista (`ListId`) que tocó la persona.
  * `respondeA`: el `MessageSid` del mensaje al que responde (Twilio `OriginalRepliedMessageSid`; lo trae un botón).
+ * `media`: el tipo del primer adjunto (`MediaContentType0`: audio, imagen, documento…), si trae alguno.
  */
-export type EntranteTwilio = { sid: string; telefono: string; texto: string; boton: string | null; respondeA: string | null }
+export type EntranteTwilio = {
+  sid: string
+  telefono: string
+  texto: string
+  boton: string | null
+  respondeA: string | null
+  media?: string | null
+}
 
 const SID = /^[A-Za-z0-9]{10,64}$/
 
@@ -34,7 +42,8 @@ export function leerEntrante(f: URLSearchParams): EntranteTwilio | null {
     telefono: from.slice('whatsapp:+'.length),
     texto: (f.get('Body') ?? '').slice(0, 2000),
     boton: f.get('ButtonPayload') || f.get('ListId') || null,
-    respondeA: SID.test(respondeA) ? respondeA : null
+    respondeA: SID.test(respondeA) ? respondeA : null,
+    media: Number(f.get('NumMedia') ?? '0') > 0 ? (f.get('MediaContentType0') ?? 'desconocido').slice(0, 100) : null
   }
 }
 
@@ -55,6 +64,8 @@ export const TEXTOS = {
     'Hola, soy el asistente de Verídia. ¿Qué quieres hacer?\nResponde con el número de la opción:\n' +
     '1. Consultar mis ayudas\n2. Reportar una ayuda que no recibí',
   volverMenu: 'Escribe MENÚ para volver al inicio.',
+  sinAudio: 'Por ahora no podemos escuchar audios. Escríbenos en un mensaje de texto, por favor.',
+  soloTexto: 'Por ahora solo podemos leer mensajes de texto. Escríbenos en un mensaje de texto, por favor.',
   reinicio: 'No pude entender tus respuestas. Empecemos de nuevo.',
   menuInvalido: 'Responde 1 para consultar tus ayudas o 2 para reportar una ayuda que no recibiste.',
   introReporte: 'Para reportar una ayuda que no recibiste, primero buscamos tus ayudas con tus datos.',
@@ -62,16 +73,23 @@ export const TEXTOS = {
     'Para consultar tus ayudas, elige tu tipo de documento. Solo lo usamos para buscar tus ayudas y no lo guardamos.\n' +
     'Responde con el número de la opción:\n' +
     '1. Cédula de ciudadanía\n2. Cédula de extranjería\n3. Tarjeta de identidad\n' +
-    '4. Permiso especial (PEP)\n5. Permiso temporal (PPT)\n6. Pasaporte',
-  tipoInvalido: 'No entendí la opción. Responde con un número del 1 al 6 o elige tu tipo de documento en la lista.',
-  pedirNumero: (tipo: string) => `Escribe el número de tu ${NOMBRE_TIPO[tipo] ?? 'documento'}, sin puntos ni espacios.`,
-  numeroInvalido: 'No entendí el número. Escríbelo sin puntos ni espacios, por ejemplo 1234567890.',
-  pedirFecha: 'Ahora escribe la fecha de expedición de tu documento (día/mes/año), por ejemplo 15/03/2010.',
-  fechaInvalida: 'No entendí la fecha. Escríbela así: día/mes/año, por ejemplo 15/03/2010.',
+    '4. Permiso especial (PEP)\n5. Permiso temporal (PPT)\n6. Pasaporte\n7. Volver al menú',
+  tipoInvalido: 'No entendí la opción. Responde con un número del 1 al 7 o elige tu tipo de documento en la lista.',
+  pedirNumero: (tipo: string) =>
+    `Escribe el número de tu ${NOMBRE_TIPO[tipo] ?? 'documento'}, sin puntos ni espacios. Escribe MENÚ para volver al inicio.`,
+  pedirFecha:
+    'Ahora escribe la fecha de expedición de tu documento (día/mes/año), por ejemplo 15/03/2010. ' +
+    'Escribe MENÚ para volver al inicio.',
   codigoVencido: 'Ese código ya se usó o venció. Vuelve a la página de consulta o escribe CONSULTAR.',
-  noCoincide:
-    'No encontramos ayudas con ese documento, esa fecha de expedición y este número de WhatsApp. Revisa los datos; ' +
-    'si crees que es un error, comunícate con la entidad que te inscribió.',
+  /** `datos`: «para la cédula de ciudadanía 123…, con fecha de expedición 15/03/2010 y este número de WhatsApp». */
+  noCoincide: (datos: string) =>
+    `No encontramos registros ${datos}. Revisa si escribiste bien los datos e inténtalo de nuevo. Si deberías tener ` +
+    'ayudas registradas, reporta un error.\nResponde 1 para intentar de nuevo, 2 para reportar un error o escribe MENÚ ' +
+    'para volver al inicio.',
+  errorInvalido: 'Responde 1 para intentar de nuevo o 2 para reportar un error.',
+  pedirError:
+    'Cuéntanos en un solo mensaje qué pasó; por ejemplo, qué entidad te inscribió y desde cuándo. No incluyas tu número ' +
+    'de documento. Escribe MENÚ para volver al inicio.',
   sinAyudas: 'Estás registrado, pero todavía no hay pagos a tu nombre.',
   todo: '¡Gracias! Registramos que recibiste el pago completo.',
   pedirMonto: 'Gracias. ¿Cuánto recibiste? Escribe solo el valor, por ejemplo 800000.',
@@ -79,19 +97,22 @@ export const TEXTOS = {
   nada: 'Gracias por avisar. Registramos que no recibiste el pago; la entidad lo revisará.',
   baja: 'Listo, no te enviaremos más mensajes sobre tus pagos.',
   elegirAyuda: (lineas: string[]) =>
-    ['¿Cuál ayuda no recibiste? Responde con el número:', ...lineas].join('\n'),
+    ['¿Cuál ayuda no recibiste? Responde con el número:', ...lineas, 'Escribe MENÚ para volver al inicio.'].join('\n'),
   elegirInvalido: (n: number) => `Responde con un número del 1 al ${n}.`,
-  noRecibida: (ayuda: string) =>
-    `Gracias por avisar. Registramos que no recibiste ${ayuda}; la entidad lo revisará. Escribe MENÚ si necesitas algo más.`,
+  noRecibida: (ayuda: string, caso: number) =>
+    `Gracias por avisar. Registramos que no recibiste ${ayuda} y generamos una alerta. El número de tu caso es ${caso}. ` +
+    'Escribe MENÚ si necesitas algo más.',
   pedirDescripcion:
-    'Describe en un solo mensaje qué ayuda esperabas, de qué entidad y desde cuándo. No incluyas tu número de documento.',
+    'Describe en un solo mensaje qué ayuda esperabas, de qué entidad y desde cuándo. No incluyas tu número de documento. ' +
+    'Escribe MENÚ para volver al inicio.',
   sinAyudasReporte:
     'No hay ayudas registradas a tu nombre. Describe en un solo mensaje qué ayuda esperabas, de qué entidad y desde ' +
     'cuándo. No incluyas tu número de documento.',
   noCoincideReporte:
     'No encontramos ayudas con ese documento, esa fecha de expedición y este número de WhatsApp. Si quieres, describe ' +
     'en un solo mensaje qué ayuda esperabas, de qué entidad y desde cuándo; la revisarán. No incluyas tu número de documento.',
-  reporte: 'Gracias, recibimos tu reporte; la entidad lo revisará. Escribe MENÚ si necesitas algo más.'
+  reporte: (caso: number) =>
+    `Gracias, recibimos tu reporte y quedó registrado. El número de tu caso es ${caso}. Escribe MENÚ si necesitas algo más.`
 }
 
 const ESTADO_LEGIBLE: Record<string, string> = {
@@ -136,7 +157,8 @@ type Conversacion =
   | { paso: 'numero'; fin?: Fin; tipo: string; intentos?: number }
   | { paso: 'fecha'; fin?: Fin; tipo: string; numero: string; intentos?: number }
   | { paso: 'elegir_ayuda'; idProt: string; ayudas: string[]; intentos?: number }
-  | { paso: 'describir'; idProt: string | null; intentos?: number }
+  | { paso: 'error_consulta'; intentos?: number }
+  | { paso: 'describir'; idProt: string | null; error?: boolean; intentos?: number }
   | { paso: 'monto'; confirmacionId: number; intentos?: number }
 
 /** Saludos y palabras para volver al inicio: si todo el mensaje es eso, se muestra el menú desde cualquier paso. */
@@ -178,25 +200,71 @@ const MESES: Record<string, number> = {
   octubre: 10, noviembre: 11, diciembre: 12
 }
 
-/** Fecha de expedición escrita a mano → `AAAA-MM-DD`: `15/03/2010`, `15-3-2010`, `2010-03-15` o `15 de marzo de 2010`. */
-export function leerFecha(texto: string): string | null {
+const NOMBRE_MES = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre',
+  'noviembre', 'diciembre']
+const COMO_FECHA = 'Escríbela así: día/mes/año, por ejemplo 15/03/2010.'
+
+/**
+ * Fecha de expedición escrita a mano → `AAAA-MM-DD`: `15/03/2010`, `15-3-2010`, `2010-03-15` o `15 de marzo de 2010`.
+ * Si no sirve, `error` dice qué está mal (formato, mes, día que no existe, futura o anterior a 1900).
+ */
+export function validarFecha(texto: string): { fecha: string } | { error: string } {
   const t = normal(texto).replace(/\s+/g, ' ')
   let a: number, m: number, d: number
   let r = /^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4})$/.exec(t)
   if (r) [d, m, a] = [Number(r[1]), Number(r[2]), Number(r[3])]
   else if ((r = /^(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})$/.exec(t))) [a, m, d] = [Number(r[1]), Number(r[2]), Number(r[3])]
   else if ((r = /^(\d{1,2}) de ([a-z]+) (?:de |del )?(\d{4})$/.exec(t)) && MESES[r[2]!]) [d, m, a] = [Number(r[1]), MESES[r[2]!]!, Number(r[3])]
-  else return null
+  else if (/^\d{1,2}[/.\- ]\d{1,2}[/.\- ]\d{2}$/.test(t)) return { error: `Escribe el año completo, con cuatro cifras. ${COMO_FECHA}` }
+  else return { error: `No entendí la fecha. ${COMO_FECHA}` }
+  if (m < 1 || m > 12) return { error: `El mes va de 1 a 12 y escribiste ${m}. Revisa la fecha. ${COMO_FECHA}` }
   const iso = `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
   const f = new Date(`${iso}T00:00:00Z`)
-  if (Number.isNaN(f.getTime()) || f.toISOString().slice(0, 10) !== iso) return null
-  return iso >= '1900-01-01' && iso <= new Date().toISOString().slice(0, 10) ? iso : null
+  if (d < 1 || Number.isNaN(f.getTime()) || f.toISOString().slice(0, 10) !== iso) {
+    return { error: `Esa fecha no existe: ${NOMBRE_MES[m]} de ${a} no tiene día ${d}. Revisa la fecha. ${COMO_FECHA}` }
+  }
+  if (iso > new Date().toISOString().slice(0, 10)) {
+    return { error: `La fecha de expedición no puede ser posterior a hoy. Revisa el año. ${COMO_FECHA}` }
+  }
+  if (iso < '1900-01-01') return { error: `Revisa el año: la fecha de expedición no puede ser anterior a 1900. ${COMO_FECHA}` }
+  return { fecha: iso }
 }
 
-/** Número de documento sin puntos, guiones ni espacios: 3 a 20 letras o dígitos. */
-function leerNumero(texto: string): string | null {
-  const n = texto.replace(/[\s.\-]/g, '')
-  return /^[0-9A-Za-z]{3,20}$/.test(n) && pareceDocumento(n) ? n : null
+export function leerFecha(texto: string): string | null {
+  const v = validarFecha(texto)
+  return 'fecha' in v ? v.fecha : null
+}
+
+/**
+ * Formato del número según el tipo de documento (sin puntos, guiones ni espacios). Cédulas y tarjeta de identidad sólo
+ * llevan dígitos; los permisos y el pasaporte pueden llevar letras. Los rangos son amplios a propósito: rechazan lo
+ * que claramente está mal escrito (letras en una cédula, un dígito de más) sin dejar por fuera documentos antiguos.
+ */
+const FORMATO_DOC: Record<string, { soloDigitos: boolean; min: number; max: number; nombre: string }> = {
+  CC: { soloDigitos: true, min: 3, max: 10, nombre: 'La cédula de ciudadanía' },
+  CE: { soloDigitos: true, min: 3, max: 10, nombre: 'La cédula de extranjería' },
+  TI: { soloDigitos: true, min: 10, max: 11, nombre: 'La tarjeta de identidad' },
+  PEP: { soloDigitos: false, min: 4, max: 20, nombre: 'El Permiso Especial de Permanencia' },
+  PPT: { soloDigitos: false, min: 4, max: 20, nombre: 'El Permiso por Protección Temporal' },
+  PA: { soloDigitos: false, min: 4, max: 20, nombre: 'El pasaporte' }
+}
+const COMO_NUMERO = 'Revisa y vuelve a escribirlo, sin puntos ni espacios.'
+
+/** Número del documento del tipo dado; si no sirve, `error` dice qué está mal. */
+export function validarNumero(tipo: string, texto: string): { numero: string } | { error: string } {
+  const f = FORMATO_DOC[tipo] ?? FORMATO_DOC.PA!
+  const n = texto.trim().replace(/[\s.\-]/g, '').toUpperCase()
+  if (!n) return { error: `No entendí el número. ${COMO_NUMERO}` }
+  if (!/^[0-9A-Z]+$/.test(n)) return { error: `El número solo puede llevar letras y números. ${COMO_NUMERO}` }
+  if (f.soloDigitos && /\D/.test(n)) return { error: `${f.nombre} solo lleva números y escribiste letras. ${COMO_NUMERO}` }
+  if (!/\d/.test(n)) return { error: `El número de tu documento debe llevar números. ${COMO_NUMERO}` }
+  if (n.length < f.min || n.length > f.max) {
+    const rango = f.min === f.max ? `${f.min}` : `entre ${f.min} y ${f.max}`
+    const unidad = f.soloDigitos ? 'dígitos' : 'caracteres'
+    return { error: `${f.nombre} tiene ${rango} ${unidad} y escribiste ${n.length}. ${COMO_NUMERO}` }
+  }
+  // igual que al inscribir (normalizarDocumento): sin separadores y en mayúsculas, con los ceros a la izquierda
+  return { numero: n }
 }
 const llave = (telHash: string) => `wa-conv:${telHash}`
 
@@ -297,7 +365,13 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
     return 'baja'
   }
 
-  if (!m.boton && esInicio(m.texto)) {
+  // audios, fotos y archivos no se procesan: se pide texto y la conversación sigue en el mismo paso
+  if (m.media && !m.texto.trim()) {
+    await responder(env, m, m.media.startsWith('audio/') ? TEXTOS.sinAudio : TEXTOS.soloTexto, 'acuse', null)
+    return 'ayuda'
+  }
+
+  if (m.boton === 'menu_volver' || (!m.boton && esInicio(m.texto))) {
     await enviarMenu(env, m, telHash)
     return 'ayuda'
   }
@@ -335,8 +409,27 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
     return responderAyudas(env, m, telHash, pre.idProt, pre.fechaHash)
   }
 
+  // tras una consulta que no coincidió: «Intentar de nuevo» vuelve a pedir los datos; «Reportar un error» pide describirlo
+  // y queda como reporte ciudadano
+  if (m.boton === 'reintentar_consulta' || (conv?.paso === 'error_consulta' && (/^1[.)]?$/.test(t) || t.startsWith('intentar')))) {
+    await guardarConv(env.CACHE, telHash, { paso: 'tipo', fin: 'consultar' })
+    await pedirTipo(env, m)
+    return 'consulta'
+  }
+  if (m.boton === 'reportar_error' || (conv?.paso === 'error_consulta' && (/^2[.)]?$/.test(t) || t.startsWith('reportar')))) {
+    await guardarConv(env.CACHE, telHash, { paso: 'describir', idProt: null, error: true })
+    await responder(env, m, TEXTOS.pedirError, 'respuesta_consulta', null)
+    return 'consulta'
+  }
+
   const opcion = opcionMenu(t, m.boton, conv?.paso === 'menu')
   if (opcion) {
+    // ya verificada en este chat (últimos 30 min): no se le vuelven a pedir los datos
+    const verificado = await yaVerificado(env, telHash)
+    if (verificado) {
+      await guardarConv(env.CACHE, telHash, null)
+      return opcion === 'reportar' ? listarAyudasReporte(env, m, telHash, verificado) : mostrarAyudas(env, m, telHash, verificado)
+    }
     await guardarConv(env.CACHE, telHash, { paso: 'tipo', fin: opcion })
     if (opcion === 'reportar') await responder(env, m, TEXTOS.introReporte, 'respuesta_consulta', null)
     await pedirTipo(env, m)
@@ -349,7 +442,16 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
     conv.paso === 'numero' || conv.paso === 'fecha'
   if (doc && pareceDocumento(doc[2]!) && libre) {
     const fin = conv && 'fin' in conv && conv.fin ? conv.fin : 'consultar'
-    await guardarConv(env.CACHE, telHash, { paso: 'fecha', fin, tipo: doc[1]!.toUpperCase(), numero: doc[2]! })
+    const tipo = doc[1]!.toUpperCase()
+    const v = validarNumero(tipo, doc[2]!)
+    if ('error' in v) {
+      // el tipo sí se entendió: se queda pidiendo el número
+      await registrarConsulta(env, telHash, null, 'datos_invalidos')
+      await guardarConv(env.CACHE, telHash, { paso: 'numero', fin, tipo, intentos: 1 })
+      await responder(env, m, `${v.error} ${TEXTOS.volverMenu}`, 'respuesta_consulta', null)
+      return 'consulta'
+    }
+    await guardarConv(env.CACHE, telHash, { paso: 'fecha', fin, tipo, numero: v.numero })
     await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
     return 'consulta'
   }
@@ -358,7 +460,14 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
     case 'menu':
       await responder(env, m, TEXTOS.menuInvalido, 'acuse', null)
       return 'ayuda'
+    case 'error_consulta':
+      return noEntendido(env, m, telHash, conv, TEXTOS.errorInvalido)
     case 'tipo': {
+      // 7: «Volver al menú» del menú en texto
+      if (normal(m.texto).replace(/[.)]$/, '') === '7') {
+        await enviarMenu(env, m, telHash)
+        return 'ayuda'
+      }
       const elegido = leerTipoDocumento(m.texto, m.boton)
       if (!elegido) return noEntendido(env, m, telHash, conv, TEXTOS.tipoInvalido)
       await guardarConv(env.CACHE, telHash, { paso: 'numero', fin: conv.fin, tipo: elegido })
@@ -366,27 +475,29 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
       return 'consulta'
     }
     case 'numero': {
-      const n = leerNumero(m.texto)
-      if (!n) {
+      const v = validarNumero(conv.tipo, m.texto)
+      if ('error' in v) {
         await registrarConsulta(env, telHash, null, 'datos_invalidos')
-        return noEntendido(env, m, telHash, conv, TEXTOS.numeroInvalido)
+        return noEntendido(env, m, telHash, conv, v.error)
       }
+      const n = v.numero
       await guardarConv(env.CACHE, telHash, { paso: 'fecha', fin: conv.fin, tipo: conv.tipo, numero: n })
       await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
       return 'consulta'
     }
     case 'fecha': {
-      const f = leerFecha(m.texto)
-      if (!f) {
+      const v = validarFecha(m.texto)
+      if ('error' in v) {
         await registrarConsulta(env, telHash, null, 'datos_invalidos')
-        return noEntendido(env, m, telHash, conv, TEXTOS.fechaInvalida)
+        return noEntendido(env, m, telHash, conv, v.error)
       }
+      const f = v.fecha
       await guardarConv(env.CACHE, telHash, null)
       const idProt = await idProtegido(env, conv.tipo, conv.numero)
       const fechaHash = await hashFechaExpedicion(env, idProt, f)
       return conv.fin === 'reportar'
         ? ofrecerAyudasReporte(env, m, telHash, idProt, fechaHash)
-        : responderAyudas(env, m, telHash, idProt, fechaHash)
+        : responderAyudas(env, m, telHash, idProt, fechaHash, { tipo: conv.tipo, numero: conv.numero, fecha: f })
     }
     case 'elegir_ayuda':
       return elegirAyudaReporte(env, m, telHash, conv)
@@ -394,8 +505,12 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
       const texto = m.texto.trim()
       if (texto.length < 3) return noEntendido(env, m, telHash, conv, TEXTOS.pedirDescripcion)
       await guardarConv(env.CACHE, telHash, null)
-      await insertarReporte(env, { canal: 'whatsapp', texto, telefonoHash: telHash })
-      await responder(env, m, TEXTOS.reporte, 'acuse', null)
+      const caso = await insertarReporte(env, {
+        canal: 'whatsapp',
+        texto: conv.error ? `Error en la consulta por WhatsApp: ${texto}` : texto,
+        telefonoHash: telHash
+      })
+      await responder(env, m, TEXTOS.reporte(caso), 'acuse', null)
       return 'reporte'
     }
     case 'monto': {
@@ -429,7 +544,7 @@ async function noEntendido(env: Env, m: EntranteTwilio, telHash: string, conv: C
     return 'ayuda'
   }
   await guardarConv(env.CACHE, telHash, { ...conv, intentos } as Conversacion)
-  await responder(env, m, `${texto} ${TEXTOS.volverMenu}`, 'respuesta_consulta', null)
+  await responder(env, m, texto.includes('MENÚ') ? texto : `${texto} ${TEXTOS.volverMenu}`, 'respuesta_consulta', null)
   return conv.paso === 'monto' ? 'monto' : 'consulta'
 }
 
@@ -454,10 +569,16 @@ async function registrarRespuesta(
  * Envía un mensaje con opciones de la Content API (lista o botones, sólo dentro de la conversación, sin aprobación de
  * Meta). Sin plantilla, o si falla, el mismo menú en texto numerado.
  */
-async function enviarOpciones(env: Env, m: EntranteTwilio, plantilla: string | undefined, respaldo: string) {
+async function enviarOpciones(
+  env: Env,
+  m: EntranteTwilio,
+  plantilla: string | undefined,
+  respaldo: string,
+  variables: Record<string, string> = {}
+) {
   if (plantilla && plantillaValida(plantilla)) {
     try {
-      const r = await enviarPlantilla(env, m.telefono, plantilla, {})
+      const r = await enviarPlantilla(env, m.telefono, plantilla, variables)
       await env.DB.prepare(
         `INSERT INTO notificaciones (ayuda_id, id_protegido, tipo, plantilla, twilio_sid, estado, creada_en) VALUES (NULL, NULL, 'respuesta_consulta', ?, ?, ?, ?)`
       ).bind(plantilla, r.sid, r.simulado ? 'simulado' : 'enviado', new Date().toISOString()).run()
@@ -482,7 +603,40 @@ async function enviarMenu(env: Env, m: EntranteTwilio, telHash: string) {
 async function verificar(env: Env, telHash: string, idProt: string, fechaHash: string): Promise<boolean> {
   const b = await env.DB.prepare('SELECT telefono_hash, fecha_expedicion_hash FROM beneficiarios WHERE id_protegido = ?')
     .bind(idProt).first<{ telefono_hash: string | null; fecha_expedicion_hash: string | null }>()
-  return !!b && b.telefono_hash === telHash && !!b.fecha_expedicion_hash && timingSafeEqual(b.fecha_expedicion_hash, fechaHash)
+  const ok = !!b && b.telefono_hash === telHash && !!b.fecha_expedicion_hash && timingSafeEqual(b.fecha_expedicion_hash, fechaHash)
+  if (ok) await recordarVerificado(env.CACHE, telHash, idProt)
+  return ok
+}
+
+// ------------------------------------------------------------ persona ya verificada en este chat
+
+/**
+ * Tras verificar documento, fecha y teléfono, el `id_protegido` queda 30 minutos en KV bajo el HMAC del teléfono: si
+ * luego elige consultar o «No recibí una ayuda», no se le vuelven a pedir los datos. Sólo sirve desde ese mismo número.
+ */
+const TTL_VERIFICADO_S = 30 * 60
+const llaveVerificado = (telHash: string) => `wa-ver:${telHash}`
+
+async function recordarVerificado(kv: KVNamespace, telHash: string, idProt: string) {
+  try {
+    await kv.put(llaveVerificado(telHash), idProt, { expirationTtl: TTL_VERIFICADO_S })
+  } catch (err) {
+    console.error('whatsapp-twilio: KV verificado', resumenError(err))
+  }
+}
+
+/** El `id_protegido` verificado en los últimos 30 minutos, si el teléfono sigue inscrito para esa persona. */
+async function yaVerificado(env: Env, telHash: string): Promise<string | null> {
+  let idProt: string | null = null
+  try {
+    idProt = await env.CACHE.get(llaveVerificado(telHash))
+  } catch {
+    return null
+  }
+  if (!idProt) return null
+  const b = await env.DB.prepare('SELECT 1 AS ok FROM beneficiarios WHERE id_protegido = ? AND telefono_hash = ?')
+    .bind(idProt, telHash).first<{ ok: number }>()
+  return b ? idProt : null
 }
 
 /** Las ayudas de `idProt`, sólo si el documento, la fecha de expedición y el teléfono coinciden con la inscripción. */
@@ -491,13 +645,27 @@ async function responderAyudas(
   m: EntranteTwilio,
   telHash: string,
   idProt: string,
-  fechaHash: string
+  fechaHash: string,
+  escritos?: { tipo: string; numero: string; fecha: string }
 ): Promise<ResultadoTwilio> {
   if (!(await verificar(env, telHash, idProt, fechaHash))) {
     await registrarConsulta(env, telHash, null, 'no_coincide')
-    await responder(env, m, TEXTOS.noCoincide, 'respuesta_consulta', null)
+    // se le muestran los datos que escribió en este chat (para que vea si se equivocó); del portal no se tienen
+    const datos = escritos
+      ? `para la ${NOMBRE_TIPO[escritos.tipo] ?? 'identificación'} ${escritos.numero}, con fecha de expedición ` +
+        `${escritos.fecha.split('-').reverse().join('/')} y este número de WhatsApp`
+      : 'con los datos que escribiste en la página y este número de WhatsApp'
+    // botones «Intentar de nuevo» / «Reportar un error» / «Volver al menú» (`TWILIO_PLANTILLA_NO_COINCIDE`; sin ella,
+    // el texto con 1 / 2 / MENÚ)
+    await guardarConv(env.CACHE, telHash, { paso: 'error_consulta' })
+    await enviarOpciones(env, m, env.TWILIO_PLANTILLA_NO_COINCIDE, TEXTOS.noCoincide(datos), { 1: datos })
     return 'consulta'
   }
+  return mostrarAyudas(env, m, telHash, idProt)
+}
+
+/** Las ayudas de una persona ya verificada. */
+async function mostrarAyudas(env: Env, m: EntranteTwilio, telHash: string, idProt: string): Promise<ResultadoTwilio> {
   const ayudas = await env.DB.prepare(
     `SELECT p.nombre AS programa, a.monto, a.fecha, a.estado FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
      WHERE a.id_protegido = ? AND a.es_agregada = 0 ORDER BY a.fecha DESC LIMIT 10`
@@ -512,7 +680,8 @@ async function responderAyudas(
   )
   const porConfirmar = ayudas.results.filter((a) => a.estado === 'reportada').length
   const texto = ['Estas son tus ayudas registradas:', ...lineas,
-    ...(porConfirmar ? [`Tienes ${porConfirmar} pago(s) por confirmar: responde TODO, MENOS o NADA.`] : [])].join('\n')
+    ...(porConfirmar ? [`Tienes ${porConfirmar} pago(s) por confirmar: responde TODO, MENOS o NADA.`] : []),
+    'Si alguna no te llegó, escribe REPORTAR.'].join('\n')
   await registrarConsulta(env, telHash, idProt, 'respondida')
   await responder(env, m, texto, 'respuesta_consulta', idProt)
   return 'consulta'
@@ -535,6 +704,11 @@ async function ofrecerAyudasReporte(
     await responder(env, m, TEXTOS.noCoincideReporte, 'respuesta_consulta', null)
     return 'consulta'
   }
+  return listarAyudasReporte(env, m, telHash, idProt)
+}
+
+/** Reportar, con la persona ya verificada: sus ayudas para elegir la que no recibió (o describir otra). */
+async function listarAyudasReporte(env: Env, m: EntranteTwilio, telHash: string, idProt: string): Promise<ResultadoTwilio> {
   const ayudas = (await env.DB.prepare(
     `SELECT a.id, p.nombre AS programa, a.monto, a.fecha FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
      WHERE a.id_protegido = ? AND a.es_agregada = 0 AND a.estado IN ('reportada','confirmada','verificada')
@@ -579,7 +753,14 @@ async function elegirAyudaReporte(
     return 'ayuda'
   }
   await registrarRespuesta(env, a.id, 'nada', null)
-  await responder(env, m, TEXTOS.noRecibida(describirAyuda(a)), 'acuse', conv.idProt, a.id)
+  // el caso: un reporte ciudadano ligado a la ayuda (sin texto de la persona)
+  const caso = await insertarReporte(env, {
+    canal: 'whatsapp',
+    ayudaId: a.id,
+    texto: 'No recibió la ayuda (reportado por WhatsApp)',
+    telefonoHash: telHash
+  })
+  await responder(env, m, TEXTOS.noRecibida(describirAyuda(a), caso), 'acuse', conv.idProt, a.id)
   return 'confirmacion'
 }
 

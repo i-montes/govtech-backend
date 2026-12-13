@@ -69,9 +69,12 @@ export default defineConfig(({ mode }) => {
       // envío falla y se reintenta cada hora. Tipo de documento y menú: sólo van dentro de la conversación.
       TWILIO_PLANTILLA_PAGO: bindings.text('HXafd349bd674a099fc4eb21a34fc4cb9d'),
       TWILIO_PLANTILLA_RECORDATORIO: bindings.text('HXbed5e268e726bc17afc1db9181159e6e'),
-      TWILIO_PLANTILLA_TIPO_DOC: bindings.text('HXc475e57bdeb2fa288fa0f4fadf662add'),
+      TWILIO_PLANTILLA_TIPO_DOC: bindings.text('HX3136a5883c8a03d69289b31fcea1ad2f'),
       // Menú de inicio (botones «Consultar mis ayudas» / «No recibí una ayuda»); sólo dentro de la conversación.
       TWILIO_PLANTILLA_MENU: bindings.text('HX0254f00e8fa3e0b611d15f54d5171685'),
+      // «No encontramos registros {{1}}…» con «Intentar de nuevo» / «Reportar un error» / «Volver al menú»; sólo dentro
+      // de la conversación.
+      TWILIO_PLANTILLA_NO_COINCIDE: bindings.text('HXbbcc8744d9b65405f5bd678e9827bc30'),
       MAX_RECORDATORIOS: bindings.text('3'),
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),
