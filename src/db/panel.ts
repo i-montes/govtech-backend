@@ -229,3 +229,9 @@ export async function insertarCuentaPanel(
     .returning({ id: usuarios.id })
   return rows.length > 0
 }
+
+/** Si existe la entidad (para el alta de cuentas del panel). */
+export async function existeEntidad(env: EnvDb, id: string): Promise<boolean> {
+  const rows = await getDb(env as Env).select({ id: entidades.id }).from(entidades).where(eq(entidades.id, id)).limit(1)
+  return rows.length > 0
+}

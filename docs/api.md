@@ -7,6 +7,17 @@ Verídia publica datos sobre la contratación pública y sobre las ayudas entreg
 
 En los ejemplos, `https://veridia.example` es la URL base del servicio y `$TOKEN` es tu token.
 
+## Cómo autenticarse y usuarios de prueba
+
+| Acceso | Token y header | Cómo obtenerlo | Datos de prueba |
+| --- | --- | --- | --- |
+| API pública `/v1` | `vrd_…` en `Authorization: Bearer` | Registrarse en `POST /v1/registro` y verificar el correo (ver "Registro y verificación") | Ninguno |
+| App del operador `/operador` | `vso_…` en `Authorization: Bearer` | `POST /operador/sesion/codigo` y luego `/operador/sesion/verificar` | Operador A: CC `1000000001`, expedida `2010-05-14`. Operador B: CC `1000000002`, expedida `2012-08-20`. Código `1234`. Dispositivo `demo-dispositivo-00000000000001` (aprobado para A). Ambos pertenecen a la Alcaldía de Cali |
+| Panel `/panel` | `vsp_…` en `Authorization: Bearer` | `POST /panel/sesion/codigo` con `{ correo }` y luego `/panel/sesion/verificar` con `{ solicitud, codigo }` | `admin.demo@cali.gov.co` (admin de entidad, Alcaldía de Cali) y `veeduria.demo@veridia.example` (veeduría). Código `123456` |
+| Administración `/admin` | `ADMIN_TOKEN` en `Authorization: Bearer` | Se pide al equipo de Verídia | Ninguno: es la credencial real del servicio y no se publica |
+
+Los datos de prueba se restauran todos los días a las 00:05 (hora de Colombia) y a demanda con `POST /admin/demo/sembrar`. Los tokens de un tipo no sirven en las rutas de otro: `vsp_` no autentica en `/operador` ni en `/v1`, y `vso_` o `vrd_` no autentican en `/panel`.
+
 ## Registro y verificación
 
 1. **Solicita acceso** con `POST /v1/registro` y un cuerpo JSON:
@@ -168,6 +179,69 @@ Cada solicitud tiene 3 intentos. Con 0 restantes el código muere y la app vuelv
 
 "Terminar jornada": revoca la sesión de inmediato. `204` sin cuerpo.
 
+## Panel (admin de entidad y veeduría)
+
+Rutas bajo `/panel` para el panel web. Lo usan dos roles: el **funcionario** (admin de una entidad) y la **veeduría**. Un usuario con otro rol (por ejemplo, un operador) se trata exactamente como un correo que no existe. Cuentan en el límite por IP; pedir y verificar el código tienen además `limite_sesion` (5 por minuto por IP). **Todas** las respuestas, también los errores, llevan `Cache-Control: no-store`, y un cuerpo con formato inválido da `400 datos_invalidos`.
+
+**Flujo de dos pasos**
+
+1. **Correo.** `POST /panel/sesion/codigo` con el correo. Llega un código de 6 dígitos por correo y WhatsApp.
+2. **Código.** `POST /panel/sesion/verificar` con la solicitud y el código. Devuelve un token `vsp_…` de 8 horas.
+
+Las rutas con sesión exigen `Authorization: Bearer vsp_…`. Un token `vsp_` no sirve en `/operador` ni en `/v1`, y los `vso_` y `vrd_` no sirven en `/panel`.
+
+### `POST /panel/sesion/codigo`
+
+```json
+{ "correo": "admin.demo@cali.gov.co" }
+```
+
+El correo se normaliza (sin espacios alrededor, en minúsculas). Responde siempre `202`, exista o no la cuenta:
+
+```json
+{ "solicitud": "k3j9x0a8s7d6f5g4", "enviado_a": { "correo": "a*****@cali.gov.co", "celular": "***9001" }, "expira_en": "2026-12-12T15:10:00.000Z", "intentos_max": 3 }
+```
+
+El correo enmascarado deja la primera letra y el dominio, con cinco asteriscos fijos (no revela el largo). El código vence a los 10 minutos y se pueden pedir hasta 5 por hora y cuenta. Si el correo no existe, es de un operador, o la cuenta está desactivada o superó los límites, no se envía nada, pero la forma de la respuesta es la misma (el celular falso es estable para un mismo correo). Una cuenta **bloqueada** muestra su celular real enmascarado y tampoco envía nada: así el bloqueo no se puede distinguir de una cuenta normal.
+
+### `POST /panel/sesion/verificar`
+
+```json
+{ "solicitud": "k3j9x0a8s7d6f5g4", "codigo": "123456" }
+```
+
+- **200**: `{ "token": "vsp_…", "expira_en": "…", "usuario": { "nombre", "rol", "entidad": { "id", "nombre", "nit" } | null } }`. El token se muestra una sola vez. La veeduría no tiene entidad.
+- **401 `codigo_invalido`**, siempre igual sin importar el motivo (correo, código, vencimiento, uso previo o cuenta no válida):
+
+```json
+{ "error": { "codigo": "codigo_invalido", "mensaje": "Correo o código incorrectos." }, "intentos_restantes": 2 }
+```
+
+Cada solicitud tiene 3 intentos. Con 0 restantes el código muere y hay que volver al paso 1. Cuando se agotan los intentos de una cuenta real, la cuenta queda **bloqueada 15 minutos**; las cuentas de prueba nunca se bloquean.
+
+### `GET /panel/sesion`
+
+`200 { "usuario": { "nombre", "rol", "entidad" }, "expira_en" }`. Una sesión vencida, revocada o de un usuario desactivado da `401 sesion_invalida` ("Sesión ausente o vencida.") en la petición siguiente.
+
+### `POST /panel/sesion/cerrar`
+
+Revoca la sesión de inmediato. `204` sin cuerpo.
+
+### `GET /panel/bitacora?pagina=&por_pagina=`
+
+Bitácora de accesos, del evento más reciente al más antiguo. `pagina` (≥ 1, por defecto 1) y `por_pagina` (1 a 200, por defecto 50); un valor fuera de rango da `400 datos_invalidos`.
+
+```json
+{ "eventos": [{ "evento": "ingreso", "usuario": { "nombre": "Operador Demo A", "rol": "operador" }, "creado_en": "2026-12-12T15:00:00.000Z" }], "pagina": 1, "por_pagina": 50 }
+```
+
+Esta respuesta no trae `total`, a diferencia de las listas de `/v1`.
+
+- **Eventos:** `codigo_solicitado`, `codigo_fallido`, `ingreso`, `bloqueo` y `cierre`. Los accesos de los operadores también quedan: su `ingreso` y su `cierre`.
+- **Atribución.** `usuario` es `null` cuando no hay cuenta del panel detrás del evento. `codigo_solicitado` y `codigo_fallido` se atribuyen al usuario cuando hay una cuenta de rol del panel. Si la cuenta está bloqueada o desactivada, `codigo_solicitado` se sigue atribuyendo, pero un `codigo_fallido` sobre esa solicitud queda con `usuario` `null`, para no revelar el estado de la cuenta.
+- **Quién ve qué.** Un funcionario ve los eventos de las cuentas de su entidad, operadores incluidos. La veeduría ve todos. Un funcionario sin entidad recibe `401 sesion_invalida`.
+- **Nunca** se expone el correo, el código ni el origen (la IP).
+
 ## Administración
 
 Rutas para el equipo que opera el servicio. Todas exigen `Authorization: Bearer <ADMIN_TOKEN>` (si falta o no coincide: `401 token_invalido`) y cuentan en el límite por IP. Las respuestas que traen un token llevan `Cache-Control: no-store`.
@@ -184,9 +258,10 @@ Rutas para el equipo que opera el servicio. Todas exigen `Authorization: Bearer 
 | `POST /admin/dispositivos/:id/aprobar` | Aprueba un dispositivo `pendiente`, desactiva los demás aprobados del usuario y revoca sus sesiones. `200 { id, estado, sesiones_revocadas }`. `404 dispositivo_no_encontrado`; `409 dispositivo_no_pendiente`. |
 | `POST /admin/dispositivos/:id/rechazar` | Pasa un dispositivo `pendiente` a `rechazado`. `200 { id, estado }`. Mismos 404 y 409. |
 | `POST /admin/usuarios/:id/desactivar` | Desactiva al usuario (operador o cuenta del panel) y revoca todas sus sesiones vivas, `vso_…` y `vsp_…`; la siguiente petición con ese token da 401. `200 { id, estado, sesiones_revocadas }`, donde `sesiones_revocadas` suma las de ambos tipos. `404 usuario_no_encontrado`. |
-| `POST /admin/demo/sembrar` | Crea (idempotente) los datos de ejemplo del operador y la jornada de hoy. `200 { jornada_id, creadas }`. |
+| `POST /admin/panel/cuentas` | Alta provisional de una cuenta real (no demo) del panel. Cuerpo: `{ nombre, correo, rol, entidad_id?, telefono, tipo_documento, numero, fecha_expedicion }`, con `rol` `funcionario` (exige `entidad_id`) o `veeduria`, `telefono` en formato E.164 (`+573000009101`) y los documentos como en el login del operador. `201 { id }`. `404 entidad_no_encontrada`; `409 cuenta_existente` si el correo, el teléfono o el documento ya están en uso; `400 solicitud_invalida` si el cuerpo no es válido (por ejemplo, `rol: "operador"`). Respuesta con `Cache-Control: no-store`. |
+| `POST /admin/demo/sembrar` | Crea (idempotente) los datos de ejemplo del operador, las cuentas demo del panel y la jornada de hoy, y deja las cuentas demo activas y sin bloqueo. `200 { jornada_id, creadas }`. |
 
-Las rutas con `:id` de consumidor responden `404 consumidor_no_encontrado` si no existe. Las de dispositivos y usuarios son **provisionales**: las reemplazará el panel del funcionario.
+Las rutas con `:id` de consumidor responden `404 consumidor_no_encontrado` si no existe. Las de dispositivos, usuarios y cuentas del panel son **provisionales**: las reemplazará el panel del funcionario.
 
 **Scopes.** `publico` (datos de `/v1`), `interno` (rutas internas: `/import`, `/beneficiarios`, `/entregas`, `/semaforo`, `/alertas`, `/reportes`) y `admin`. El scope `admin` está **reservado**: se acepta al emitir un token, pero hoy ninguna ruta lo exige; la administración usa `ADMIN_TOKEN`.
 
@@ -229,14 +304,16 @@ Todos los errores tienen la forma:
 | 400 | `parametro_invalido` | Parámetro de query no admitido en `/public`. |
 | 400 | `turnstile_invalido` | Falta la verificación anti-bots del registro o no es válida. |
 | 400 | `codigo_invalido` | Código de verificación inválido, usado o vencido. |
-| 400 | `datos_invalidos` | Solo `/operador/sesion/codigo` y `/operador/sesion/verificar`: el cuerpo no tiene el formato esperado. No dice qué dato falló. |
-| 401 | `codigo_invalido` | Solo `POST /operador/sesion/verificar`: datos o código incorrectos, vencidos o ya usados. Siempre el mismo mensaje y trae `intentos_restantes`. |
-| 401 | `sesion_invalida` | Solo `/operador` con sesión: token `vso_…` ausente, mal formado, vencido, revocado, o de un usuario o dispositivo ya no activo. |
+| 400 | `datos_invalidos` | Solo `/operador/sesion/codigo` y `/verificar`, y `/panel`: el cuerpo (o la consulta de la bitácora) no tiene el formato esperado. No dice qué dato falló. |
+| 401 | `codigo_invalido` | Solo `POST /operador/sesion/verificar` y `POST /panel/sesion/verificar`: datos o código incorrectos, vencidos o ya usados. Siempre el mismo mensaje y trae `intentos_restantes`. |
+| 401 | `sesion_invalida` | Solo `/operador` y `/panel` con sesión: token `vso_…` (operador) o `vsp_…` (panel) ausente, mal formado, vencido, revocado, o de un usuario (o dispositivo) ya no activo. En `/panel`, también un funcionario sin entidad en la bitácora. |
 | 404 | `sin_jornada` | Solo `/operador`: la sesión no tiene jornada asignada. |
 | 404 | `dispositivo_no_encontrado` | Solo administración: no existe el dispositivo. |
-| 404 | `usuario_no_encontrado` | Solo administración: no existe el usuario del operador. |
+| 404 | `usuario_no_encontrado` | Solo administración: no existe el usuario. |
+| 404 | `entidad_no_encontrada` | Solo administración (`POST /admin/panel/cuentas`): no existe la entidad. |
+| 409 | `cuenta_existente` | Solo administración (`POST /admin/panel/cuentas`): el correo, el teléfono o el documento ya están en uso. |
 | 409 | `dispositivo_no_pendiente` | Solo administración: aprobar o rechazar un dispositivo que ya no está `pendiente`. |
-| 429 | `limite_sesion` | Solo `/operador/sesion/codigo` y `/verificar`: más de 5 solicitudes por minuto desde la IP. Trae `Retry-After: 60`. |
+| 429 | `limite_sesion` | Solo `/operador/sesion/codigo` y `/verificar`, y los de `/panel`: más de 5 solicitudes por minuto desde la IP. Trae `Retry-After: 60`. |
 | 400 | `clave_invalida` | El identificador del documento no es válido para buscar su archivo. |
 | 401 | `token_invalido` | Token ausente, mal formado, desconocido o revocado. |
 | 403 | `scope_insuficiente` | El token no tiene permiso para la ruta. |

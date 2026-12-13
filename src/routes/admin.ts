@@ -21,13 +21,15 @@ import {
   obtenerDispositivoPorId,
   obtenerUsuario
 } from '../db/operador.ts'
-import { sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
+import { existeEntidad, insertarCuentaPanel } from '../db/panel.ts'
+import { exigirSecreto, hmacHex, sha256Hex, timingSafeEqual } from '../lib/crypto.ts'
 import { ApiError } from '../lib/errors.ts'
 import { adminTokenSchema, alFallar, correo } from '../lib/validators.ts'
 import { tokenInvalido } from '../middleware/auth.ts'
 import { revocarSesiones } from '../services/acceso-operador.ts'
 import { revocarSesionesPanelDeUsuario } from '../services/acceso-panel.ts'
 import { asegurarDemo } from '../services/demo-operador.ts'
+import { idProtegido } from '../services/identity.ts'
 import { AVISO_TOKEN } from '../services/registro.ts'
 import {
   emitirToken,
@@ -155,6 +157,58 @@ admin.post('/usuarios/:id/desactivar', async (c) => {
   await revocarSesiones(c.env, ids)
   const panel = await revocarSesionesPanelDeUsuario(c.env, id)
   return c.json({ id, estado: 'desactivado', sesiones_revocadas: ids.length + panel })
+})
+
+// ------------------------------------------------------------ alta provisional de cuentas del panel
+
+const fechaValida = (f: string) => {
+  const d = new Date(`${f}T00:00:00.000Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f
+}
+
+const cuentaPanelSchema = z
+  .object({
+    nombre: z.string().trim().min(1).max(200),
+    correo,
+    rol: z.enum(['funcionario', 'veeduria']),
+    entidad_id: z.string().regex(ID_OPERADOR).optional(),
+    telefono: z.string().regex(/^\+[1-9]\d{7,14}$/),
+    tipo_documento: z.enum(['CC', 'PPT', 'PA']),
+    numero: z.string(),
+    fecha_expedicion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(fechaValida)
+  })
+  .refine((d) => (d.tipo_documento === 'CC' ? /^\d{3,20}$/ : /^[A-Za-z0-9]{3,20}$/).test(d.numero))
+  .refine((d) => d.rol !== 'funcionario' || d.entidad_id !== undefined)
+
+/**
+ * Crea una cuenta real (`es_demo = 0`) del panel: `funcionario` con su entidad o `veeduria`.
+ * Provisional, hasta que el panel permita altas. Un correo, teléfono o documento ya usados dan 409.
+ */
+admin.post('/panel/cuentas', zValidator('json', cuentaPanelSchema, alFallar()), async (c) => {
+  const d = c.req.valid('json')
+  const entidadId = d.rol === 'funcionario' ? (d.entidad_id as string) : null
+  if (entidadId !== null && !(await existeEntidad(c.env, entidadId))) {
+    throw new ApiError(404, 'entidad_no_encontrada', 'No existe una entidad con ese identificador.')
+  }
+  const secreto = exigirSecreto(c.env.HMAC_SECRET)
+  const documentoHash = await idProtegido(c.env, d.tipo_documento, d.numero)
+  const id = `usr_${crypto.randomUUID()}`
+  const creada = await insertarCuentaPanel(c.env, {
+    id,
+    rol: d.rol,
+    entidadId,
+    nombre: d.nombre,
+    correo: d.correo,
+    telefono: d.telefono,
+    documentoHash,
+    tipoDocumento: d.tipo_documento,
+    fechaExpedicionHash: await hmacHex(secreto, `fexp:${documentoHash}:${d.fecha_expedicion}`),
+    esDemo: 0,
+    creadoEn: new Date().toISOString()
+  })
+  if (!creada) throw new ApiError(409, 'cuenta_existente', 'Ya existe una cuenta con ese correo, teléfono o documento.')
+  c.header('Cache-Control', 'no-store')
+  return c.json({ id }, 201)
 })
 
 // ------------------------------------------------------------ revocación y recuperación

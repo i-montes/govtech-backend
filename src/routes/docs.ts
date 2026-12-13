@@ -4,6 +4,7 @@ import type { AppEnv } from '../types.ts'
 import { datos } from './datos.ts'
 import { registrarDocsInternas } from './docs-internas.ts'
 import { registrarDocsOperador } from './docs-operador.ts'
+import { registrarDocsPanel } from './docs-panel.ts'
 
 /** `GET /v1/openapi.json` (sin token ni límite por IP) y `GET /docs` (UI de Scalar). */
 export const docs = new Hono<AppEnv>()
@@ -17,6 +18,7 @@ registro.registerComponent('securitySchemes', 'bearer', {
 })
 
 registrarDocsOperador(registro)
+registrarDocsPanel(registro)
 registrarDocsInternas(registro)
 
 const etiqueta = (path: string) =>
@@ -80,6 +82,19 @@ simple(
   '`{ total, grupos: [{ tipo, severidad, total }] }`, solo alertas de contratos. Sin parámetros. Caché de 5 minutos.'
 )
 
+const DESCRIPCION = `Datos públicos sobre ayudas y contratación. Las ayudas solo se publican agregadas, en celdas de 5 o más beneficiarios, y nunca con datos personales. Este documento cubre la API pública (\`/v1\`, \`/public\`), la app del operador, el panel, las rutas internas (scope \`interno\`), la administración y los webhooks.
+
+## Cómo autenticarse y usuarios de prueba
+
+| Acceso | Token y header | Cómo obtenerlo | Datos de prueba |
+| --- | --- | --- | --- |
+| API pública \`/v1\` | \`vrd_…\` en \`Authorization: Bearer\` | Registrarse en \`POST /v1/registro\` y verificar el correo | Ninguno |
+| App del operador \`/operador\` | \`vso_…\` en \`Authorization: Bearer\` | \`POST /operador/sesion/codigo\` y luego \`/verificar\` | A: CC \`1000000001\`, expedida \`2010-05-14\`. B: CC \`1000000002\`, expedida \`2012-08-20\`. Código \`1234\`. Dispositivo \`demo-dispositivo-00000000000001\` (aprobado para A). Ambos son de la Alcaldía de Cali |
+| Panel \`/panel\` | \`vsp_…\` en \`Authorization: Bearer\` | \`POST /panel/sesion/codigo\` con \`{ correo }\` y luego \`/verificar\` con \`{ solicitud, codigo }\` | \`admin.demo@cali.gov.co\` (admin de entidad, Alcaldía de Cali) y \`veeduria.demo@veridia.example\` (veeduría). Código \`123456\` |
+| Administración \`/admin\` | \`ADMIN_TOKEN\` en \`Authorization: Bearer\` | Se pide al equipo de Verídia | Ninguno: es una credencial real y no se publica |
+
+Los datos de prueba se restauran todos los días a las 00:05 (hora de Colombia) y a demanda con \`POST /admin/demo/sembrar\`.`
+
 docs.get('/v1/openapi.json', (c) =>
   c.json(
     datos.getOpenAPI31Document({
@@ -87,8 +102,7 @@ docs.get('/v1/openapi.json', (c) =>
       info: {
         title: 'Verídia API',
         version: '1.0.0',
-        description:
-          'Datos públicos sobre ayudas y contratación. Las ayudas solo se publican agregadas, en celdas de 5 o más beneficiarios, y nunca con datos personales. Este documento cubre la API pública (`/v1`, `/public`), la app del operador (token `vso_`), las rutas internas (scope `interno`), la administración (`ADMIN_TOKEN`) y los webhooks.'
+        description: DESCRIPCION
       },
       servers: [{ url: c.env.BASE_URL, description: 'Verídia' }]
     })

@@ -21,6 +21,12 @@ describe('GET /v1/openapi.json', () => {
       ['post', '/admin/dispositivos/{id}/rechazar', 'Administración'],
       ['post', '/admin/usuarios/{id}/desactivar', 'Administración'],
       ['post', '/admin/demo/sembrar', 'Administración'],
+      ['post', '/admin/panel/cuentas', 'Administración'],
+      ['post', '/panel/sesion/codigo', 'Panel'],
+      ['post', '/panel/sesion/verificar', 'Panel'],
+      ['get', '/panel/sesion', 'Panel'],
+      ['post', '/panel/sesion/cerrar', 'Panel'],
+      ['get', '/panel/bitacora', 'Panel'],
       ['post', '/import', 'Interno'],
       ['post', '/beneficiarios', 'Interno'],
       ['get', '/beneficiarios/{id}/estado', 'Interno'],
@@ -35,5 +41,9 @@ describe('GET /v1/openapi.json', () => {
     for (const [metodo, ruta, tag] of esperadas) {
       expect(doc.paths[ruta]?.[metodo]?.tags, `${metodo} ${ruta}`).toEqual([tag])
     }
+    const info = (doc as unknown as { info: { description: string } }).info.description
+    expect(info).toContain('Cómo autenticarse y usuarios de prueba')
+    expect(info).toContain('admin.demo@cali.gov.co')
+    expect(info).not.toContain('dev-admin-token')
   })
 })

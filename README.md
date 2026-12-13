@@ -147,9 +147,9 @@ Todas con `Authorization: Bearer <ADMIN_TOKEN>` (detalle en [`docs/api.md`](docs
 curl -X POST <BASE_URL>/admin/consumidores/<id>/reemitir -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
-## Operador: sesión y datos de ejemplo
+## Operador y panel: sesión y datos de ejemplo
 
-El inicio de sesión de la app del operador (`/operador`, ver [`docs/api.md`](docs/api.md)) corre sobre tablas propias y se prueba con datos de ejemplo. Todas sus filas tienen id `demo_…`.
+El inicio de sesión de la app del operador (`/operador`) y el del panel (`/panel`, ver [`docs/api.md`](docs/api.md)) corren sobre tablas propias y se prueban con datos de ejemplo. Todas sus filas tienen id `demo_…`. La tabla de "Cómo autenticarse y usuarios de prueba" está al inicio de `docs/api.md` y en `/docs`.
 
 | | Operador A | Operador B |
 | --- | --- | --- |
@@ -161,20 +161,22 @@ El inicio de sesión de la app del operador (`/operador`, ver [`docs/api.md`](do
 
 - El código de acceso de los operadores de ejemplo es siempre **`1234`** y no se envía nada por WhatsApp.
 - Organización de ambos: la "Alcaldía de Cali" (NIT 890399011-3), porque el operador es del equipo del funcionario. Punto "Punto Centro", de la misma Alcaldía; "Gobierno nacional" aparece en el historial.
-- Cuentas demo del panel (código **`123456`**, no se envía nada): `admin.demo@cali.gov.co` (funcionario, Alcaldía de Cali, celular `***9001`) y `veeduria.demo@veridia.example` (veeduría, sin entidad, celular `***9002`). `asegurarDemo` las crea y, cada día, las deja activas y sin bloqueo.
+- Cuentas demo del panel (código **`123456`**, no se envía nada): `admin.demo@cali.gov.co` (funcionario, Alcaldía de Cali, celular `***9001`) y `veeduria.demo@veridia.example` (veeduría, sin entidad, celular `***9002`). `asegurarDemo` las crea y, cada día, las deja activas y sin bloqueo. Nunca se bloquean.
+- Bitácora del panel: el `ingreso` y el `cierre` de los operadores quedan en la bitácora de accesos; el funcionario ve los de su entidad (los operadores demo son de la Alcaldía de Cali) y la veeduría ve todos.
+- Cuentas reales del panel, de forma provisional: `POST /admin/panel/cuentas` (con `ADMIN_TOKEN`) crea un `funcionario` (con `entidad_id`) o una `veeduria` con `es_demo = 0`. Esas cuentas reciben el código por correo y WhatsApp, y se bloquean 15 minutos tras agotar los 3 intentos de una solicitud.
 - La jornada de ejemplo (`demo_jor_AAAAMMDD`) reparte Mercado, 1 por persona, cupo 200 y tope de 3 amarillos, de 00:00 a 23:59 de hoy en hora de Colombia, para que funcione a cualquier hora.
 - Flujo de aprobación: B verifica con un dispositivo nuevo y queda `pendiente`; el equipo lo ve con `GET /admin/dispositivos?estado=pendiente` y lo aprueba con `POST /admin/dispositivos/:id/aprobar`. Para dar de baja a un operador: `POST /admin/usuarios/:id/desactivar` (sus sesiones dejan de valer de inmediato).
 
 **Puesta en producción, en este orden:**
 
-1. Aplicar la migración 0004 en producción **antes** de hacer merge o desplegar. Solo agrega tablas (no cambia ni borra nada), así que el código que ya está desplegado sigue funcionando igual sobre ella:
+1. Aplicar la migración 0005 en producción **antes** de hacer merge o desplegar. Solo agrega columnas, tablas e índices (no cambia ni borra nada), así que el código que ya está desplegado sigue funcionando igual sobre ella:
 
    ```sh
    DATABASE_ID=4d7624ce-b41c-4266-b70a-675b660af9c2 bun run migrate:remote
    ```
 
 2. Hacer merge y desplegar (`bun run deploy`).
-3. Sembrar la demo una vez (idempotente; se puede repetir):
+3. Sembrar la demo una vez (idempotente; se puede repetir). Esto pasa los operadores demo a la Alcaldía de Cali y crea las cuentas demo del panel:
 
    ```sh
    curl -X POST "$BASE_URL/admin/demo/sembrar" -H "Authorization: Bearer $ADMIN_TOKEN"
@@ -184,7 +186,7 @@ Después, un Cron Trigger diario (`5 5 * * *` UTC, las **00:05 hora de Colombia*
 
 **Qué toca la demo**
 
-- **El login de la demo es público a propósito.** Cualquiera con los documentos y fechas de esta tabla entra y ve solo datos sintéticos. Para que una acción de admin no la deje rota, la siembra (el cron diario y cada `POST /admin/demo/sembrar`) restaura `demo_op_a` y `demo_op_b` a `activo` y sin bloqueo, y el dispositivo demo de A a `aprobado`. Solo toca esas filas `demo_…`; desactivar un operador de ejemplo dura, como mucho, hasta la siguiente siembra.
+- **El login de la demo es público a propósito.** Cualquiera con los documentos y fechas de esta tabla entra y ve solo datos sintéticos. Para que una acción de admin no la deje rota, la siembra (el cron diario y cada `POST /admin/demo/sembrar`) restaura `demo_op_a` y `demo_op_b` (y las cuentas `demo_panel_*`) a `activo` y sin bloqueo, la entidad de los operadores a la Alcaldía y el dispositivo demo de A a `aprobado`. Solo toca esas filas `demo_…`; desactivar un operador de ejemplo dura, como mucho, hasta la siguiente siembra.
 - **10 filas sintéticas en `beneficiarios`.** La lista de la jornada (`lista_jornada`) tiene una llave foránea a `beneficiarios`, así que la demo siembra ahí las 10 personas de ejemplo (documentos CC `2000000001` a `2000000010`). No aparecen en `/public`, que sale de `ayudas`, pero sí suman en cualquier conteo interno de `beneficiarios`.
 
 **Advertencias**

@@ -248,9 +248,9 @@ export function registrarDocsInternas(registro: Registro) {
     method: 'post',
     path: '/admin/usuarios/{id}/desactivar',
     tags: tagAdmin,
-    summary: 'Desactivar a un operador',
+    summary: 'Desactivar a un usuario',
     description:
-      'Desactiva al usuario y revoca todas sus sesiones vivas: la siguiente petición con su token da 401 `sesion_invalida`.',
+      'Desactiva al usuario (operador o cuenta del panel) y revoca todas sus sesiones vivas, `vso_…` y `vsp_…`: la siguiente petición con su token da 401 `sesion_invalida`. `sesiones_revocadas` suma las de ambos tipos.',
     security: admin,
     request: { params: idParam('usr_demo_a', 'Id del usuario operador (letras, dígitos, `_` y `-`, hasta 64).') },
     responses: {
@@ -263,11 +263,41 @@ export function registrarDocsInternas(registro: Registro) {
 
   registro.registerPath({
     method: 'post',
+    path: '/admin/panel/cuentas',
+    tags: tagAdmin,
+    summary: 'Crear una cuenta del panel',
+    description:
+      'Alta provisional de una cuenta real (no demo) de `funcionario` (con `entidad_id`) o `veeduria`. Responde con `Cache-Control: no-store`. El correo, el teléfono (E.164) y el documento no pueden repetirse.',
+    security: admin,
+    request: cuerpo(
+      z.object({
+        nombre: z.string().openapi({ example: 'Funcionaria Prueba' }),
+        correo: z.string().openapi({ example: 'funcionaria@cali.gov.co' }),
+        rol: z.enum(['funcionario', 'veeduria']),
+        entidad_id: z.string().optional().openapi({ example: 'demo_ent_cali', description: 'Obligatorio para `funcionario`.' }),
+        telefono: z.string().openapi({ example: '+573000009101', description: 'Formato E.164.' }),
+        tipo_documento: z.enum(['CC', 'PPT', 'PA']),
+        numero: z.string().openapi({ example: '1000000201' }),
+        fecha_expedicion: z.string().openapi({ example: '2012-06-15', description: 'Formato `YYYY-MM-DD`.' })
+      })
+    ),
+    responses: {
+      201: json(z.object({ id: z.string() }), 'Cuenta creada.'),
+      400: error('Cuerpo inválido, rol no permitido o falta `entidad_id` (`solicitud_invalida`).'),
+      401: adminNoAutorizado,
+      404: error('No existe la entidad (`entidad_no_encontrada`).'),
+      409: error('Ya existe una cuenta con ese correo, teléfono o documento (`cuenta_existente`).'),
+      429: limiteIp
+    }
+  })
+
+  registro.registerPath({
+    method: 'post',
     path: '/admin/demo/sembrar',
     tags: tagAdmin,
     summary: 'Sembrar los datos de la demo',
     description:
-      'Crea, de forma idempotente, los datos de ejemplo del operador y la jornada de hoy (hora de Colombia). Sin cuerpo. El cron diario hace lo mismo a las 00:05.',
+      'Crea, de forma idempotente, los datos de ejemplo del operador, las cuentas demo del panel y la jornada de hoy (hora de Colombia), y restaura el estado de las cuentas demo. Sin cuerpo. El cron diario hace lo mismo a las 00:05.',
     security: admin,
     responses: {
       200: json(
