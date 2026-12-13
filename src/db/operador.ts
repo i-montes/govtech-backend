@@ -1,8 +1,9 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm'
 import { getDb } from './client.ts'
 import {
   codigosAcceso,
   dispositivos,
+  entidades,
   jornadaOperadores,
   jornadas,
   puntos,
@@ -48,19 +49,16 @@ export async function obtenerCodigoAcceso(env: EnvDb, id: string) {
   return rows[0] ?? null
 }
 
-/** Suma un intento fallido sin pasar de 3. Devuelve los intentos tras el cambio, o null si no aplicaba. */
-export async function registrarIntentoFallido(env: EnvDb, id: string, ahora: string): Promise<number | null> {
+/**
+ * Suma un intento fallido sin pasar de 3, esté el código vigente, usado, invalidado o vencido: así
+ * un código usado o vencido gasta intentos igual que uno incorrecto. Devuelve los intentos tras el
+ * cambio, o null si ya estaba en 3 (o no existe).
+ */
+export async function registrarIntentoFallido(env: EnvDb, id: string): Promise<number | null> {
   const rows = await getDb(env as Env)
     .update(codigosAcceso)
     .set({ intentos: sql`${codigosAcceso.intentos} + 1` })
-    .where(
-      and(
-        eq(codigosAcceso.id, id),
-        isNull(codigosAcceso.usadoEn),
-        gt(codigosAcceso.expiraEn, ahora),
-        sql`${codigosAcceso.intentos} < 3`
-      )
-    )
+    .where(and(eq(codigosAcceso.id, id), sql`${codigosAcceso.intentos} < 3`))
     .returning({ intentos: codigosAcceso.intentos })
   return rows[0]?.intentos ?? null
 }
@@ -89,6 +87,90 @@ export async function contarCodigosDesde(env: EnvDb, usuarioId: string, desde: s
     .from(codigosAcceso)
     .where(and(eq(codigosAcceso.usuarioId, usuarioId), gt(codigosAcceso.creadoEn, desde)))
   return Number(rows[0]?.n ?? 0)
+}
+
+/**
+ * Códigos del usuario creados después de `desde`: en total y desde `origen` (hash de la IP
+ * agrupada). Una sola consulta para los dos límites por hora.
+ */
+export async function contarCodigosRecientes(
+  env: EnvDb,
+  usuarioId: string,
+  origen: string,
+  desde: string
+): Promise<{ total: number; desdeOrigen: number }> {
+  const rows = await getDb(env as Env)
+    .select({
+      total: sql<number>`count(*)`,
+      desdeOrigen: sql<number>`coalesce(sum(case when ${codigosAcceso.origen} = ${origen} then 1 else 0 end), 0)`
+    })
+    .from(codigosAcceso)
+    .where(and(eq(codigosAcceso.usuarioId, usuarioId), gt(codigosAcceso.creadoEn, desde)))
+  return { total: Number(rows[0]?.total ?? 0), desdeOrigen: Number(rows[0]?.desdeOrigen ?? 0) }
+}
+
+/** Usuario con el nombre de su organización (`usuarios.entidad_id`). */
+export async function obtenerUsuarioConEntidad(env: EnvDb, id: string) {
+  const rows = await getDb(env as Env)
+    .select({
+      id: usuarios.id,
+      rol: usuarios.rol,
+      nombre: usuarios.nombre,
+      estado: usuarios.estado,
+      bloqueadoHasta: usuarios.bloqueadoHasta,
+      entidad: entidades.nombre
+    })
+    .from(usuarios)
+    .leftJoin(entidades, eq(usuarios.entidadId, entidades.id))
+    .where(eq(usuarios.id, id))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+/** Dispositivo del usuario por huella, en cualquier estado. */
+export async function obtenerDispositivo(env: EnvDb, usuarioId: string, huellaHash: string) {
+  const rows = await getDb(env as Env)
+    .select({ id: dispositivos.id, estado: dispositivos.estado })
+    .from(dispositivos)
+    .where(and(eq(dispositivos.usuarioId, usuarioId), eq(dispositivos.huellaHash, huellaHash)))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+/** Registra un dispositivo `pendiente`; si ya existía (UNIQUE usuario+huella) no lo toca. */
+export async function insertarDispositivoPendiente(
+  env: EnvDb,
+  d: { id: string; usuarioId: string; huellaHash: string; creadoEn: string }
+): Promise<void> {
+  await getDb(env as Env)
+    .insert(dispositivos)
+    .values({ ...d, estado: 'pendiente' })
+    .onConflictDoNothing()
+}
+
+/**
+ * Jornadas de la fecha (AAAA-MM-DD, hora de Colombia) asignadas al usuario, sin las `cerrada`,
+ * por `hora_inicio`. Solo lo necesario para elegir la jornada de la sesión: sin `clave_lista`.
+ */
+export async function listarJornadasDelDia(env: EnvDb, usuarioId: string, fecha: string) {
+  return getDb(env as Env)
+    .select({
+      id: jornadas.id,
+      fecha: jornadas.fecha,
+      horaInicio: jornadas.horaInicio,
+      horaFin: jornadas.horaFin,
+      estado: jornadas.estado
+    })
+    .from(jornadaOperadores)
+    .innerJoin(jornadas, eq(jornadaOperadores.jornadaId, jornadas.id))
+    .where(
+      and(
+        eq(jornadaOperadores.usuarioId, usuarioId),
+        eq(jornadas.fecha, fecha),
+        ne(jornadas.estado, 'cerrada')
+      )
+    )
+    .orderBy(asc(jornadas.horaInicio))
 }
 
 export async function obtenerDispositivoAprobado(env: EnvDb, usuarioId: string, huellaHash: string) {

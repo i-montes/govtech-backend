@@ -59,8 +59,10 @@ function compararExtras(pasos: any[], extras: Extras[]) {
 
 /**
  * Cada archivo (salvo `rate-limit.jsonl`, que usa la IP local por defecto) manda en todos sus pasos
- * su propio `cf-connecting-ip` del rango de documentación, para tener su propio balde de `RL_IP`.
- * Devuelve los problemas: pasos sin IP, IPs mezcladas en un archivo o compartidas entre archivos.
+ * un `cf-connecting-ip` del rango de documentación, para tener sus propios baldes de `RL_IP`. Un
+ * archivo puede usar varias IPs (p. ej. `operador.jsonl` rota IPs para no topar `RL_REGISTRO`, 5 por
+ * minuto), pero ninguna IP se comparte entre archivos.
+ * Devuelve los problemas: pasos sin IP o IPs compartidas entre archivos.
  */
 const SIN_IP_PROPIA = new Set(['rate-limit.jsonl'])
 const ipsUsadas = new Map<string, string>()
@@ -69,13 +71,14 @@ function revisarIp(archivo: string, texto: string): string[] {
   const ips = new Set(
     extrasPorLinea(texto).map((l: any) => String(l.headers?.['cf-connecting-ip'] ?? '(sin cf-connecting-ip)'))
   )
-  if (ips.size !== 1 || ips.has('(sin cf-connecting-ip)')) {
-    return [`  todos los pasos deben llevar el mismo cf-connecting-ip; hay: ${[...ips].join(', ')}`]
+  if (ips.has('(sin cf-connecting-ip)')) return ['  todos los pasos deben llevar cf-connecting-ip']
+  const errores: string[] = []
+  for (const ip of ips) {
+    const otro = ipsUsadas.get(ip)
+    if (otro && otro !== archivo) errores.push(`  la IP ${ip} ya la usa ${otro}`)
+    else ipsUsadas.set(ip, archivo)
   }
-  const ip = [...ips][0]!
-  const otro = ipsUsadas.get(ip)
-  ipsUsadas.set(ip, archivo)
-  return otro ? [`  la IP ${ip} ya la usa ${otro}`] : []
+  return errores
 }
 
 /**
