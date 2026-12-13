@@ -1,0 +1,60 @@
+import { hmacHex, exigirSecreto } from '../lib/crypto.ts'
+import { normalizarDocumento } from './identity.ts'
+
+const SESION_RE = /^vso_([a-z0-9]{16})_([A-Za-z0-9_-]{43})$/
+
+export function formatoSesion(id: string, secreto: string): string {
+  return `vso_${id}_${secreto}`
+}
+
+export function parsearSesion(raw: string): { id: string; secreto: string } | null {
+  const m = SESION_RE.exec(raw)
+  return m ? { id: m[1]!, secreto: m[2]! } : null
+}
+
+/** `***` + últimos 4 caracteres del teléfono. */
+export function celularEnmascarado(tel: string): string {
+  return `***${tel.slice(-4)}`
+}
+
+/** Celular falso estable por documento: `***` + 4 dígitos derivados de un HMAC. */
+export async function celularFalso(
+  env: Pick<Env, 'HMAC_SECRET'>,
+  documentoHash: string
+): Promise<string> {
+  const hex = await hmacHex(exigirSecreto(env.HMAC_SECRET), `mask:${documentoHash}`)
+  const n = parseInt(hex.slice(0, 8), 16) % 10000
+  return `***${String(n).padStart(4, '0')}`
+}
+
+/** HMAC(claveJornada, "TIPO:NUMERO") con la misma normalización que `idProtegido`. */
+export async function claveLista(
+  claveJornada: string,
+  tipo: string,
+  numero: string
+): Promise<string> {
+  const n = normalizarDocumento(tipo, numero)
+  return hmacHex(claveJornada, `${n.tipo}:${n.documento}`)
+}
+
+/**
+ * Primeras 3 letras de la primera palabra y 1 de las demás; el resto `*`, uno por carácter, pero
+ * en las palabras siguientes a la primera con un máximo de 3 (así "María López" → "Mar** L***").
+ */
+export function nombreEnmascarado(nombre: string): string {
+  return nombre
+    .trim()
+    .split(/\s+/)
+    .map((palabra, i) => {
+      const chars = [...palabra]
+      const visibles = i === 0 ? 3 : 1
+      const ocultos = chars.length - Math.min(visibles, chars.length)
+      return chars.slice(0, visibles).join('') + '*'.repeat(i === 0 ? ocultos : Math.min(ocultos, 3))
+    })
+    .join(' ')
+}
+
+/** "1000000001" → "****0001". */
+export function documentoEnmascarado(numero: string): string {
+  return `****${numero.slice(-4)}`
+}
