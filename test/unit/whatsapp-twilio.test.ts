@@ -106,7 +106,9 @@ describe('webhook de Twilio', () => {
   })
   it('lee el formulario de WhatsApp y descarta lo que no lo es', () => {
     const f = new URLSearchParams({ MessageSid: 'SM0123456789abcdef', From: 'whatsapp:+573005550201', Body: 'Recibí todo', ButtonPayload: 'respuesta_todo' })
-    expect(leerEntrante(f)).toEqual({ sid: 'SM0123456789abcdef', telefono: '573005550201', texto: 'Recibí todo', boton: 'respuesta_todo' })
+    expect(leerEntrante(f)).toEqual({ sid: 'SM0123456789abcdef', telefono: '573005550201', texto: 'Recibí todo', boton: 'respuesta_todo', respondeA: null })
+    f.set('OriginalRepliedMessageSid', 'SMaaaaaaaaaaaaaaaa')
+    expect(leerEntrante(f)?.respondeA).toBe('SMaaaaaaaaaaaaaaaa')
     expect(leerEntrante(new URLSearchParams({ MessageSid: 'SM0123456789abcdef', From: '+573005550201' }))).toBeNull()
   })
 })

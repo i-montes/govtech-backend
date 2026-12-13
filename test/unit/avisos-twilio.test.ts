@@ -1,0 +1,236 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { Hono } from 'hono'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cifrar } from '../../src/lib/cifrado.ts'
+import { errorHandler } from '../../src/lib/errors.ts'
+import { twilioRouter } from '../../src/routes/twilio.ts'
+import { enviarAviso, procesarAvisos, registrarAviso } from '../../src/services/avisos.ts'
+import { hashTelefono } from '../../src/services/beneficiarios.ts'
+import { idProtegido } from '../../src/services/identity.ts'
+import type { enviarPlantilla } from '../../src/services/twilio.ts'
+import { procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
+import type { AppEnv } from '../../src/types.ts'
+import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
+
+/** Instante de Colombia (UTC−5) como epoch ms. */
+const co = (fechaHora: string) => Date.parse(`${fechaHora}:00-05:00`)
+const CLAVE_TEL = btoa('t'.repeat(32))
+const TEL_A = '573005550201'
+const TEL_B = '573005550202'
+
+function kvFalso(): KVNamespace {
+  const m = new Map<string, string>()
+  return {
+    async get(k: string, tipo?: string) {
+      const v = m.get(k) ?? null
+      return v !== null && tipo === 'json' ? JSON.parse(v) : v
+    },
+    async put(k: string, v: string) {
+      m.set(k, v)
+    },
+    async delete(k: string) {
+      m.delete(k)
+    }
+  } as unknown as KVNamespace
+}
+
+let db: DatabaseSync
+let env: Env
+
+async function beneficiario(doc: string, tel: string) {
+  const id = await idProtegido(env, 'CC', doc)
+  db.prepare(
+    `INSERT INTO beneficiarios (id_protegido, municipio, telefono_hash, telefono_cifrado) VALUES (?, 'Cali', ?, ?)`
+  ).run(id, await hashTelefono(env, tel), await cifrar(CLAVE_TEL, tel))
+  return id
+}
+function ayuda(id: string, idProt: string, fecha = '2026-12-10', monto = 400000) {
+  db.prepare(
+    `INSERT INTO ayudas (id, id_protegido, entidad_id, programa_id, monto, tipo, fecha, fuente, estado, municipio, es_agregada, sintetico)
+     VALUES (?, ?, 'e1', 'p1', ?, 'transferencia', ?, 'api', 'reportada', 'Cali', 0, 0)`
+  ).run(id, idProt, monto, fecha)
+}
+const seguimiento = (id: string) =>
+  db.prepare('SELECT estado, avisos, proximo_aviso_en FROM seguimiento_confirmacion WHERE ayuda_id = ?').get(id) as
+    { estado: string; avisos: number; proximo_aviso_en: string | null }
+const contar = (sql: string, ...args: string[]) => Number((db.prepare(sql).get(...args) as { n: number }).n)
+const entrante = (texto: string, extra: Partial<EntranteTwilio> = {}): EntranteTwilio => ({
+  sid: `SM${Math.random().toString(36).slice(2).padEnd(12, '0')}`,
+  telefono: TEL_A,
+  texto,
+  boton: null,
+  respondeA: null,
+  ...extra
+})
+
+beforeEach(() => {
+  db = nuevaBase()
+  env = {
+    ...d1Drizzle(db),
+    CACHE: kvFalso(),
+    HMAC_SECRET: 'hmac-de-prueba',
+    TELEFONO_CLAVE: CLAVE_TEL,
+    TWILIO_ACCOUNT_SID: '',
+    TWILIO_API_KEY_SID: '',
+    TWILIO_API_KEY_SECRET: '',
+    TWILIO_WHATSAPP_FROM: 'whatsapp:+18555077533',
+    TWILIO_WEBHOOK_CLAVE: 'clave-webhook',
+    TWILIO_PLANTILLA_PAGO: '',
+    TWILIO_PLANTILLA_RECORDATORIO: '',
+    MAX_RECORDATORIOS: '3',
+    BASE_URL: 'http://localhost:5173'
+  } as unknown as Env
+  db.exec(`INSERT INTO entidades (id, nombre, tipo) VALUES ('e1', 'Alcaldía', 'alcaldia')`)
+  db.exec(`INSERT INTO programas (id, nombre, entidad_id) VALUES ('p1', 'Arriendo', 'e1')`)
+})
+
+describe('webhook de Twilio: desafío Basic', () => {
+  it('sin credenciales responde 401 con WWW-Authenticate (Twilio sólo manda la clave de la URL tras el desafío)', async () => {
+    const app = new Hono<AppEnv>()
+    app.onError(errorHandler)
+    app.route('/webhook/twilio', twilioRouter)
+    for (const ruta of ['/webhook/twilio', '/webhook/twilio/estado']) {
+      const r = await app.request(ruta, { method: 'POST', body: 'MessageSid=SM1' }, { TWILIO_WEBHOOK_CLAVE: 'k' })
+      expect(r.status).toBe(401)
+      expect(r.headers.get('www-authenticate')).toBe('Basic realm="twilio"')
+    }
+  })
+})
+
+describe('avisos: envío y recordatorios', () => {
+  it('el cron y POST /entregas a la vez: un solo aviso sale', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    const ahora = co('2026-12-13T10:00')
+    expect(await registrarAviso(env, 'ay1', ahora)).toBe('pendiente')
+    const enviar = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 5))
+      return { sid: `SIMULADO-${Math.random()}`, simulado: true }
+    }) as unknown as typeof enviarPlantilla
+    const r = await Promise.all([enviarAviso(env, 'ay1', ahora, { enviar }), enviarAviso(env, 'ay1', ahora, { enviar })])
+    expect(r.sort()).toEqual(['enviado', 'omitido'])
+    expect(enviar).toHaveBeenCalledTimes(1)
+    expect(seguimiento('ay1').avisos).toBe(1)
+    expect(contar('SELECT COUNT(*) AS n FROM notificaciones WHERE ayuda_id = ?', 'ay1')).toBe(1)
+  })
+
+  it('un pago registrado a las 9:05 p. m. no sale ya: queda para las 5:00 a. m.', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    const ahora = co('2026-12-13T21:05')
+    await registrarAviso(env, 'ay1', ahora)
+    expect(seguimiento('ay1').proximo_aviso_en).toBe(new Date(co('2026-12-14T05:00')).toISOString())
+    // lo que hace POST /entregas justo después de registrar
+    expect(await enviarAviso(env, 'ay1', ahora)).toBe('omitido')
+    expect(seguimiento('ay1').avisos).toBe(0)
+  })
+
+  it('con Twilio configurado y sin SID de plantilla: no intenta ni deja notificaciones fallidas, reintenta en 1 h', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    const conTwilio = { ...env, TWILIO_ACCOUNT_SID: 'AC1', TWILIO_API_KEY_SID: 'SK1', TWILIO_API_KEY_SECRET: 's' } as Env
+    const ahora = co('2026-12-13T10:00')
+    await registrarAviso(conTwilio, 'ay1', ahora)
+    const enviar = vi.fn() as unknown as typeof enviarPlantilla
+    for (let h = 0; h < 5; h++) await procesarAvisos(conTwilio, ahora + h * 3_600_000 + 60_000)
+    expect(await enviarAviso(conTwilio, 'ay1', ahora + 6 * 3_600_000, { enviar })).toBe('sin_plantilla')
+    expect(enviar).not.toHaveBeenCalled()
+    expect(contar('SELECT COUNT(*) AS n FROM notificaciones')).toBe(0)
+    expect(seguimiento('ay1')).toMatchObject({ estado: 'pendiente', avisos: 0 })
+  })
+
+  it('pago + 3 recordatorios cada 24 h, nunca de noche, y luego sin_respuesta con alerta', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    const inicio = co('2026-12-13T20:50')
+    await registrarAviso(env, 'ay1', inicio)
+    const envios: number[] = []
+    // el cron cada 15 minutos durante 6 días
+    for (let t = co('2026-12-13T21:00'); t < co('2026-12-19T21:00'); t += 15 * 60_000) {
+      const antes = seguimiento('ay1').avisos
+      await procesarAvisos(env, t)
+      if (seguimiento('ay1').avisos > antes) envios.push(t)
+    }
+    expect(envios.map((t) => new Date(t - 5 * 3_600_000).toISOString().slice(0, 16))).toEqual([
+      '2026-12-13T21:00',
+      '2026-12-14T21:00',
+      '2026-12-15T21:00',
+      '2026-12-16T21:00'
+    ])
+    const tipos = db.prepare('SELECT tipo FROM notificaciones ORDER BY id').all().map((f) => (f as { tipo: string }).tipo)
+    expect(tipos).toEqual(['pago_registrado', 'recordatorio', 'recordatorio', 'recordatorio'])
+    expect(seguimiento('ay1').estado).toBe('sin_respuesta')
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'ay1' AND tipo = 'sin_confirmacion'`)).toBe(1)
+  })
+})
+
+describe('mensajes entrantes', () => {
+  it('BAJA desde un teléfono de dos beneficiarios revoca a los dos', async () => {
+    const a = await beneficiario('70000001', TEL_A)
+    const b = await beneficiario('70000002', TEL_A)
+    ayuda('ay1', a)
+    ayuda('ay2', b)
+    await registrarAviso(env, 'ay1', co('2026-12-13T10:00'))
+    await registrarAviso(env, 'ay2', co('2026-12-13T10:00'))
+    expect(await procesarEntrante(env, entrante('BAJA'))).toBe('baja')
+    expect(contar('SELECT COUNT(*) AS n FROM consentimientos WHERE autorizado = 0')).toBe(2)
+    expect(seguimiento('ay1').estado).toBe('revocado')
+    expect(seguimiento('ay2').estado).toBe('revocado')
+  })
+
+  it('un botón en medio de la consulta confirma el pago (no es un documento inválido)', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await registrarAviso(env, 'ay1', co('2026-12-13T10:00'))
+    expect(await procesarEntrante(env, entrante('Consultar mis ayudas'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('Recibí todo', { boton: 'respuesta_todo' }))).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ay1' AND respuesta = 'todo'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = 'datos_invalidos'`)).toBe(0)
+  })
+
+  it('el botón confirma la ayuda del aviso al que responde, no la más reciente', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('vieja', id, '2026-12-01')
+    ayuda('nueva', id, '2026-12-10')
+    for (const a of ['vieja', 'nueva']) {
+      await registrarAviso(env, a, co('2026-12-13T10:00'))
+      await enviarAviso(env, a, co('2026-12-13T10:00'))
+    }
+    const sid = (db.prepare(`SELECT twilio_sid FROM notificaciones WHERE ayuda_id = 'vieja'`).get() as { twilio_sid: string }).twilio_sid
+    const sidValido = sid.replace(/[^A-Za-z0-9]/g, '')
+    db.prepare(`UPDATE notificaciones SET twilio_sid = ? WHERE ayuda_id = 'vieja'`).run(sidValido)
+    await procesarEntrante(env, entrante('No lo recibí', { boton: 'respuesta_nada', respondeA: sidValido }))
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'vieja' AND respuesta = 'nada'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'nueva'`)).toBe(0)
+    expect(seguimiento('nueva').estado).toBe('pendiente')
+  })
+
+  it('el aviso al que responde no sirve si fue a otro teléfono', async () => {
+    const a = await beneficiario('70000001', TEL_A)
+    const b = await beneficiario('70000002', TEL_B)
+    ayuda('ayA', a)
+    ayuda('ayB', b)
+    db.exec(`INSERT INTO notificaciones (ayuda_id, tipo, twilio_sid, estado, creada_en)
+             VALUES ('ayB', 'pago_registrado', 'SMotroTelefono0001', 'enviado', '2026-12-13T15:00:00Z')`)
+    await procesarEntrante(env, entrante('NADA', { respondeA: 'SMotroTelefono0001' }))
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ayB'`)).toBe(0)
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ayA'`)).toBe(1)
+  })
+
+  it('«Recibí menos» y luego el monto: genera la alerta confirmacion_menos', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id, '2026-12-10', 400000)
+    await procesarEntrante(env, entrante('Recibí menos', { boton: 'respuesta_menos' }))
+    expect(await procesarEntrante(env, entrante('200.000'))).toBe('monto')
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'ay1' AND tipo = 'confirmacion_menos'`)).toBe(1)
+  })
+
+  it('un documento escrito sin «consultar» (o con la conversación vencida) no queda guardado como reporte', async () => {
+    await beneficiario('70000001', TEL_A)
+    expect(await procesarEntrante(env, entrante('CC 70000001'))).toBe('consulta')
+    expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(0)
+    expect(contar(`SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = 'sin_ayudas'`)).toBe(1)
+    // un texto corriente sigue siendo reporte
+    expect(await procesarEntrante(env, entrante('pa cuando llega el pago'))).toBe('reporte')
+  })
+})

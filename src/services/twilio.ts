@@ -48,6 +48,9 @@ async function enviar(env: TwilioEnv, campos: Record<string, string>, fetcher: t
   return { sid: datos.sid, simulado: false }
 }
 
+/** ¿Es el SID de una plantilla de la Content API (`HX` + 32 hex)? */
+export const plantillaValida = (contentSid: string | undefined) => /^HX[0-9a-f]{32}$/i.test(contentSid ?? '')
+
 /** Plantilla aprobada (`HX…`) con sus variables `{ "1": …, "2": … }`: para iniciar la conversación. */
 export function enviarPlantilla(
   env: TwilioEnv,
@@ -56,7 +59,7 @@ export function enviarPlantilla(
   variables: Record<string, string>,
   fetcher: typeof fetch = fetch
 ): Promise<Envio> {
-  if (!/^HX[0-9a-f]{32}$/i.test(contentSid) && twilioConfigurado(env)) throw new Error('twilio: plantilla sin configurar')
+  if (!plantillaValida(contentSid) && twilioConfigurado(env)) throw new Error('twilio: plantilla sin configurar')
   return enviar(env, { To: destinoWhatsApp(telefono), ContentSid: contentSid, ContentVariables: JSON.stringify(variables) }, fetcher)
 }
 

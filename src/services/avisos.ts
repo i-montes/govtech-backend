@@ -12,7 +12,7 @@
 import { descifrar } from '../lib/cifrado.ts'
 import { resumenError } from '../lib/errors.ts'
 import { enFranjaProhibida, GRACIA_MS, momentoPermitido, proximoAviso } from './horario-envio.ts'
-import { enviarPlantilla, type Envio } from './twilio.ts'
+import { enviarPlantilla, plantillaValida, twilioConfigurado, type Envio } from './twilio.ts'
 
 type Fila = Record<string, string | number | null>
 const ahoraIso = (ms: number) => new Date(ms).toISOString()
@@ -74,17 +74,30 @@ export async function registrarAviso(env: Env, ayudaId: string, ahoraMs = Date.n
   return r.meta.changes ? estado : null
 }
 
-/** Envía el aviso que le toca a una ayuda pendiente y deja todo registrado. */
+export type ResultadoAviso = 'enviado' | 'reprogramado' | 'sin_respuesta' | 'omitido' | 'fallido' | 'sin_plantilla'
+const UNA_HORA_MS = 3_600_000
+
+/**
+ * Envía el aviso que le toca a una ayuda pendiente y deja todo registrado.
+ *
+ * - Sólo si ya le tocaba (`proximo_aviso_en <= ahora`), salvo `forzar` (envío manual).
+ * - Antes de llamar a Twilio reclama el envío con un UPDATE condicionado a `avisos` y `proximo_aviso_en` tal como se
+ *   leyeron: si el cron y el `waitUntil` de `POST /entregas` (o un envío manual) llegan a la vez, sólo uno envía.
+ *   El reclamo deja el próximo intento en una hora, que es el reintento si el envío falla.
+ * - Sin el SID de la plantilla (mientras Meta no la aprueba) no intenta nada ni deja una notificación `fallido`:
+ *   lo vuelve a mirar en una hora.
+ */
 export async function enviarAviso(
   env: Env,
   ayudaId: string,
   ahoraMs = Date.now(),
-  enviar: typeof enviarPlantilla = enviarPlantilla
-): Promise<'enviado' | 'reprogramado' | 'sin_respuesta' | 'omitido' | 'fallido'> {
+  opciones: { enviar?: typeof enviarPlantilla; forzar?: boolean } = {}
+): Promise<ResultadoAviso> {
   const db = env.DB
+  const enviar = opciones.enviar ?? enviarPlantilla
   const a = await db
     .prepare(
-      `SELECT s.avisos, s.estado, a.id_protegido, a.monto, a.fecha, b.telefono_cifrado,
+      `SELECT s.avisos, s.estado, s.proximo_aviso_en, a.id_protegido, a.monto, a.fecha, b.telefono_cifrado,
               p.nombre AS programa, e.nombre AS entidad
        FROM seguimiento_confirmacion s JOIN ayudas a ON a.id = s.ayuda_id
        LEFT JOIN beneficiarios b ON b.id_protegido = a.id_protegido
@@ -94,9 +107,12 @@ export async function enviarAviso(
     .bind(ayudaId)
     .first<Fila>()
   if (!a || a.estado !== 'pendiente') return 'omitido'
-  if (enFranjaProhibida(ahoraMs, GRACIA_MS)) {
+  const programado = a.proximo_aviso_en === null ? null : String(a.proximo_aviso_en)
+  if (!opciones.forzar && (programado === null || Date.parse(programado) > ahoraMs)) return 'omitido'
+  // la gracia es para el cron (lo de las 9:00 p. m. sale a las 9:00 y pico); un envío manual no la usa
+  if (enFranjaProhibida(ahoraMs, opciones.forzar ? 0 : GRACIA_MS)) {
     await db
-      .prepare('UPDATE seguimiento_confirmacion SET proximo_aviso_en = ? WHERE ayuda_id = ?')
+      .prepare(`UPDATE seguimiento_confirmacion SET proximo_aviso_en = ? WHERE ayuda_id = ? AND estado = 'pendiente'`)
       .bind(ahoraIso(momentoPermitido(ahoraMs, ahoraMs)), ayudaId)
       .run()
     return 'reprogramado'
@@ -105,7 +121,7 @@ export async function enviarAviso(
   if (avisos > maxRecordatorios(env)) {
     await db.batch([
       db.prepare(`UPDATE seguimiento_confirmacion SET estado = 'sin_respuesta', proximo_aviso_en = NULL, cerrada_en = ?
-                  WHERE ayuda_id = ?`).bind(ahoraIso(ahoraMs), ayudaId),
+                  WHERE ayuda_id = ? AND estado = 'pendiente'`).bind(ahoraIso(ahoraMs), ayudaId),
       db.prepare(`INSERT INTO alertas (ayuda_id, tipo, severidad, estado, detalle)
                   SELECT ?, 'sin_confirmacion', 'media', 'abierta', ? WHERE NOT EXISTS
                   (SELECT 1 FROM alertas WHERE ayuda_id = ? AND tipo = 'sin_confirmacion')`)
@@ -120,6 +136,20 @@ export async function enviarAviso(
   }
   const tipo = avisos === 0 ? 'pago_registrado' : 'recordatorio'
   const plantilla = tipo === 'pago_registrado' ? env.TWILIO_PLANTILLA_PAGO : env.TWILIO_PLANTILLA_RECORDATORIO
+  const reintento = ahoraIso(momentoPermitido(ahoraMs + UNA_HORA_MS, ahoraMs))
+  if (twilioConfigurado(env) && !plantillaValida(plantilla)) {
+    await db.prepare(`UPDATE seguimiento_confirmacion SET proximo_aviso_en = ? WHERE ayuda_id = ? AND estado = 'pendiente'`)
+      .bind(reintento, ayudaId).run()
+    return 'sin_plantilla'
+  }
+  const reclamo = await db
+    .prepare(
+      `UPDATE seguimiento_confirmacion SET proximo_aviso_en = ?
+       WHERE ayuda_id = ? AND estado = 'pendiente' AND avisos = ? AND proximo_aviso_en IS ?`
+    )
+    .bind(reintento, ayudaId, avisos, programado)
+    .run()
+  if (!reclamo.meta.changes) return 'omitido'
   let envio: Envio | null = null
   let error: string | null = null
   try {
@@ -130,18 +160,19 @@ export async function enviarAviso(
     console.error('avisos: falló un envío', resumenError(err))
   }
   const ahora = ahoraIso(ahoraMs)
-  await db.batch([
-    db.prepare(`INSERT INTO notificaciones (ayuda_id, id_protegido, tipo, plantilla, twilio_sid, estado, error, creada_en)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(ayudaId, a.id_protegido, tipo, plantilla || null, envio?.sid ?? null,
-        envio ? (envio.simulado ? 'simulado' : 'enviado') : 'fallido', error, ahora),
+  const notificacion = db
+    .prepare(`INSERT INTO notificaciones (ayuda_id, id_protegido, tipo, plantilla, twilio_sid, estado, error, creada_en)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(ayudaId, a.id_protegido, tipo, plantilla || null, envio?.sid ?? null,
+      envio ? (envio.simulado ? 'simulado' : 'enviado') : 'fallido', error, ahora)
+  // si falló, el reclamo ya dejó el reintento en una hora (a una hora permitida)
+  await db.batch(
     envio
-      ? db.prepare(`UPDATE seguimiento_confirmacion SET avisos = avisos + 1, ultimo_aviso_en = ?, proximo_aviso_en = ?
-                    WHERE ayuda_id = ?`).bind(ahora, ahoraIso(proximoAviso(ahoraMs, ahoraMs)), ayudaId)
-      // si falló, se reintenta en una hora (a una hora permitida)
-      : db.prepare('UPDATE seguimiento_confirmacion SET proximo_aviso_en = ? WHERE ayuda_id = ?')
-        .bind(ahoraIso(momentoPermitido(ahoraMs + 3_600_000, ahoraMs)), ayudaId)
-  ])
+      ? [notificacion,
+        db.prepare(`UPDATE seguimiento_confirmacion SET avisos = avisos + 1, ultimo_aviso_en = ?, proximo_aviso_en = ?
+                    WHERE ayuda_id = ? AND avisos = ?`).bind(ahora, ahoraIso(proximoAviso(ahoraMs, ahoraMs)), ayudaId, avisos)]
+      : [notificacion]
+  )
   return envio ? 'enviado' : 'fallido'
 }
 

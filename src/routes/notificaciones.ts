@@ -24,7 +24,7 @@ notificacionesRouter.post('/ayudas/:id', ...conTokenInterno(), async (c) => {
   const s = await c.env.DB.prepare('SELECT estado FROM seguimiento_confirmacion WHERE ayuda_id = ?').bind(id).first<{ estado: string }>()
   if (!s) throw new ApiError(404, 'no_encontrado', 'La ayuda no existe o no es individual de un beneficiario real.')
   if (s.estado !== 'pendiente') return c.json({ ayuda_id: id, seguimiento: s.estado, envio: 'omitido' })
-  const envio = await enviarAviso(c.env, id)
+  const envio = await enviarAviso(c.env, id, Date.now(), { forzar: true })
   return c.json({ ayuda_id: id, seguimiento: inicial ?? s.estado, envio })
 })
 
