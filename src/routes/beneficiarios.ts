@@ -4,7 +4,9 @@ import { datosSemaforo, obtenerBeneficiario } from '../db/queries.ts'
 import { ApiError } from '../lib/errors.ts'
 import { ID_PROTEGIDO, alFallar, beneficiarioSchema } from '../lib/validators.ts'
 import { conTokenInterno } from '../middleware/rate-limit.ts'
+import { resumenError } from '../lib/errors.ts'
 import { registrarBeneficiario } from '../services/beneficiarios.ts'
+import { enviarBienvenida } from '../services/bienvenida.ts'
 import { calcularSemaforo } from '../services/semaforo.ts'
 import type { AppEnv } from '../types.ts'
 
@@ -27,6 +29,13 @@ export const beneficiarioNoEncontrado = () =>
  */
 beneficiariosRouter.post('/', ...conTokenInterno(), zValidator('json', beneficiarioSchema, alFallar()), async (c) => {
   const r = await registrarBeneficiario(c.env, c.req.valid('json'))
+  // bienvenida por WhatsApp: no demora la respuesta; respeta la franja de 9 p. m. a 5 a. m. (si no, la manda el cron)
+  if (r.creado) {
+    c.executionCtx.waitUntil(
+      enviarBienvenida(c.env, r.idProtegido).then(() => undefined)
+        .catch((err) => console.error('beneficiarios: bienvenida', resumenError(err)))
+    )
+  }
   return c.json(
     { id_protegido: r.idProtegido, posibles_duplicados: r.posiblesDuplicados },
     r.creado ? 201 : 200

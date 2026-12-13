@@ -31,6 +31,7 @@ import { whatsappRouter } from './routes/whatsapp.ts'
 import { twilioRouter } from './routes/twilio.ts'
 import { confirmacionesRouter, notificacionesRouter } from './routes/notificaciones.ts'
 import { procesarAvisos } from './services/avisos.ts'
+import { procesarBienvenidas } from './services/bienvenida.ts'
 import { autorizado } from './services/whatsapp-twilio.ts'
 import { correrSeguimiento } from './workers/seguimiento.ts'
 import { purgarContadoresVencidos } from './db/operador.ts'
@@ -133,6 +134,7 @@ function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionCont
   if (controller.cron === CRON_AVISOS) {
     ctx.waitUntil(
       procesarAvisos(env)
+        .then(() => procesarBienvenidas(env))
         .then(() => undefined)
         .catch((err) => console.error('cron avisos', resumenError(err)))
     )

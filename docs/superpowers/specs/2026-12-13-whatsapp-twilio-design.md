@@ -79,6 +79,10 @@ Todo queda contado en `seguimiento_confirmacion` (avisos, último aviso, estado)
    que no dice si la persona existe.
 4. Se guarda la consulta (`consultas_whatsapp`: resultado y fecha, sin documento ni teléfono) y el mensaje enviado
    (`notificaciones`, tipo `respuesta_consulta`). El estado de la conversación vive en KV con 30 min de vida.
+5. Después de la lista, si hay una ayuda por confirmar o en revisión, pregunta por la más reciente: «¿Recibiste
+   {{1}}?» con «Recibí todo» / «Recibí menos» / «No lo recibí» (`TWILIO_PLANTILLA_CONFIRMAR`; sin ella, TODO / MENOS /
+   NADA en texto). La respuesta queda sobre esa ayuda (no sobre la del último aviso). «No lo recibí» la deja en
+   disputa, con alerta y número de caso, igual que «No recibí una ayuda» del menú.
 
 El detalle de este flujo (pasos y textos) se ajusta a la página que envía el equipo de diseño.
 
@@ -105,6 +109,19 @@ El detalle de este flujo (pasos y textos) se ajusta a la página que envía el e
    menú» (`menu_volver`).
 6. Cada paso admite 3 respuestas no entendidas seguidas: las dos primeras repiten la indicación con «Escribe MENÚ para
    volver al inicio»; la tercera cierra el paso y envía el menú.
+
+### F. Bienvenida al inscribirse
+
+1. `POST /beneficiarios` que crea a alguien con teléfono deja `beneficiarios.bienvenida_estado = 'pendiente'` (con
+   `bienvenida_en` a la hora permitida más cercana) y la intenta enviar en `waitUntil`; el cron de avisos envía las
+   pendientes que ya tocaron. Volver a inscribir a la misma persona no repite la bienvenida; los inscritos antes de este
+   cambio no la reciben (`NULL`).
+2. Plantilla `TWILIO_PLANTILLA_BIENVENIDA` (utility, requiere aprobación de Meta): «Hola. Quedaste inscrito en Verídia…
+   Si no deberías estar inscrito o algún dato está mal, reporta un error. Escribe BAJA para no recibir mensajes.», con
+   los botones «Reportar un error» (`reportar_inscripcion`: pide describirlo y queda en `reportes_ciudadanos` con el
+   prefijo «Error en la inscripción») y «Ver opciones» (`menu_volver`).
+3. Nunca entre las 9:00 p. m. y las 5:00 a. m.; respeta la revocación (BAJA); si el envío falla, reintenta cada hora
+   hasta 5 veces y queda `omitida`. El estado queda en `beneficiarios.bienvenida_*` (no en `notificaciones`).
 
 ## Datos
 
@@ -144,7 +161,9 @@ suma cuántos avisos se enviaron y cuántos siguen sin respuesta (agregado, k �
 | `TWILIO_PLANTILLA_PAGO`, `TWILIO_PLANTILLA_RECORDATORIO` | texto | `HX…` de las plantillas aprobadas |
 | `TWILIO_PLANTILLA_TIPO_DOC` | texto | `HX…` de la lista de tipos de documento (sin ella va un menú numerado en texto) |
 | `TWILIO_PLANTILLA_MENU` | texto | `HX…` del menú de inicio con dos botones (sin él va un menú numerado en texto) |
+| `TWILIO_PLANTILLA_BIENVENIDA` | texto | `HX…` de la bienvenida al inscribirse (aprobación de Meta) |
 | `TWILIO_PLANTILLA_NO_COINCIDE` | texto | `HX…` de «no encontramos registros {{1}}» con «Intentar de nuevo» / «Reportar un error» / «Volver al menú» |
+| `TWILIO_PLANTILLA_CONFIRMAR` | texto | `HX…` de «¿Recibiste {{1}}?» con «Recibí todo» / «Recibí menos» / «No lo recibí» |
 
 `bun run desplegar` ya exige que el worker tenga cada `bindings.secret()`: los nuevos entran solos al chequeo, y
 `--secretos` los sube validados (se agrega un validador que pida la cuenta a Twilio con la API Key).

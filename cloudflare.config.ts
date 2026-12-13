@@ -72,9 +72,12 @@ export default defineConfig(({ mode }) => {
       TWILIO_PLANTILLA_TIPO_DOC: bindings.text('HX3136a5883c8a03d69289b31fcea1ad2f'),
       // Menú de inicio (botones «Consultar mis ayudas» / «No recibí una ayuda»); sólo dentro de la conversación.
       TWILIO_PLANTILLA_MENU: bindings.text('HX0254f00e8fa3e0b611d15f54d5171685'),
+      // Bienvenida al inscribirse («Reportar un error» / «Ver opciones»): aprobación de Meta (utility), como el pago.
+      TWILIO_PLANTILLA_BIENVENIDA: bindings.text('HX5efc347b685cc812f01eee1d8f65890c'),
       // «No encontramos registros {{1}}…» con «Intentar de nuevo» / «Reportar un error» / «Volver al menú»; sólo dentro
       // de la conversación.
       TWILIO_PLANTILLA_NO_COINCIDE: bindings.text('HXbbcc8744d9b65405f5bd678e9827bc30'),
+      TWILIO_PLANTILLA_CONFIRMAR: bindings.text('HX2d2e3c924cc3d78db7f0d7d45055487b'),
       MAX_RECORDATORIOS: bindings.text('3'),
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),

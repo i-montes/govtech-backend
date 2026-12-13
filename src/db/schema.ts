@@ -87,6 +87,11 @@ export const beneficiarios = sqliteTable(
     fechaExpedicionHash: text('fecha_expedicion_hash'),
     // persona o negocio (Diseño parte 1)
     tipoBeneficiario: text('tipo_beneficiario'),
+    // Bienvenida por WhatsApp al inscribirse con teléfono (services/bienvenida.ts): pendiente → enviada u omitida.
+    // NULL = inscrito antes de la bienvenida o sin teléfono: no se le envía.
+    bienvenidaEstado: text('bienvenida_estado'),
+    bienvenidaEn: text('bienvenida_en'),
+    bienvenidaIntentos: integer('bienvenida_intentos').notNull().default(0),
     creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`),
     // 1 = dato sintético del piloto (pipeline p12): nunca sale por las vistas públicas
     sintetico: integer('sintetico').notNull().default(0)

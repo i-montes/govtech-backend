@@ -494,6 +494,37 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     expect(consultas('no_coincide')).toBe(1)
   })
 
+  it('tras una consulta exitosa pregunta «¿Recibiste…?» por la más reciente sin confirmar; «Recibí todo» la confirma', async () => {
+    env = { ...env, TWILIO_PLANTILLA_CONFIRMAR: 'HX' + 'c'.repeat(32) } as Env
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay_vieja', id, '2026-12-01')
+    ayuda('ay_nueva', id, '2026-12-10')
+    await procesarEntrante(env, entrante(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)}`))
+    expect(contar(`SELECT COUNT(*) AS n FROM notificaciones WHERE plantilla = ?`, 'HX' + 'c'.repeat(32))).toBe(1)
+    expect(await procesarEntrante(env, entrante('Recibí todo', { boton: 'respuesta_todo' }))).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM ayudas WHERE id = 'ay_nueva' AND estado = 'confirmada'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM ayudas WHERE id = 'ay_vieja' AND estado = 'reportada'`)).toBe(1)
+  })
+
+  it('«No lo recibí» (o NADA) tras la consulta: queda en disputa, con alerta y número de caso', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await procesarEntrante(env, entrante(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)}`))
+    expect(await procesarEntrante(env, entrante('nada'))).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM ayudas WHERE id = 'ay1' AND estado = 'en_disputa'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM reportes_ciudadanos WHERE ayuda_id = 'ay1'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'ay1' AND respuesta = 'nada'`)).toBe(1)
+  })
+
+  it('una respuesta que no es Recibí todo / menos / nada repite la pregunta', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await procesarEntrante(env, entrante(`CONSULTAR ${await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)}`))
+    expect(await procesarEntrante(env, entrante('mmm'))).toBe('consulta')
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones`)).toBe(0)
+    expect(await procesarEntrante(env, entrante('todo'))).toBe('confirmacion')
+  })
+
   it('leerFecha: día/mes/año, año-mes-día o en palabras; nunca futura ni inexistente', () => {
     expect(leerFecha('15/03/2010')).toBe('2010-03-15')
     expect(leerFecha('5-3-2010')).toBe('2010-03-05')

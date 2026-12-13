@@ -113,6 +113,13 @@
       "when": 1797174923268,
       "tag": "0015_beneficiarios_fecha_expedicion",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797177912243,
+      "tag": "0016_beneficiarios_bienvenida",
+      "breakpoints": true
     }
   ]
 }

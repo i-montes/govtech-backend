@@ -4,6 +4,7 @@ import {
   registrarPosiblesDuplicados,
   vecinosParaDuplicado
 } from '../db/queries.ts'
+import { programarBienvenida } from './bienvenida.ts'
 import { cifrar } from '../lib/cifrado.ts'
 import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
 import { idProtegido } from './identity.ts'
@@ -58,6 +59,8 @@ export async function registrarBeneficiario(env: Env, d: NuevoBeneficiario) {
     telefonoHash,
     fechaExpedicionHash: d.fecha_expedicion === undefined ? null : await hashFechaExpedicion(env, id, d.fecha_expedicion)
   })
+  // bienvenida por WhatsApp sólo a quien se inscribe por primera vez con teléfono
+  if (creado && telefonoCifrado) await programarBienvenida(env, id)
   const vecinos = await vecinosParaDuplicado(env, perfil)
   await registrarPosiblesDuplicados(env, id, candidatosDuplicado(perfil, vecinos))
   return { creado, idProtegido: id, posiblesDuplicados: await contarDuplicadosPendientes(env, id) }
