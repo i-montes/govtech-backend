@@ -20,8 +20,8 @@
 //   6. Después: la versión desplegada tiene todos los secretos declarados y responden /health, /public y
 //      /v1/openapi.json; las rutas internas piden token.
 //
-// HMAC_SECRET y TOKEN_PEPPER no se reemplazan si el worker ya los tiene: cambiarlos invalida todos los
-// `id_protegido` y todos los tokens emitidos. Para hacerlo a propósito: --forzar-secretos-fijos.
+// HMAC_SECRET, TOKEN_PEPPER y TELEFONO_CLAVE no se reemplazan si el worker ya los tiene: cambiarlos invalida todos
+// los `id_protegido`, los tokens emitidos o los teléfonos guardados. Para hacerlo a propósito: --forzar-secretos-fijos.
 //
 // Bitácora: logs/despliegues/<fecha>.log (logs/ no se versiona). Sin valores de secretos.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
@@ -41,7 +41,7 @@ import {
   secretosFaltantes
 } from './verificar-deploy.ts'
 
-export const SECRETOS_FIJOS = ['HMAC_SECRET', 'TOKEN_PEPPER']
+export const SECRETOS_FIJOS = ['HMAC_SECRET', 'TOKEN_PEPPER', 'TELEFONO_CLAVE']
 
 /** Lee un archivo .env (NOMBRE=valor; comillas opcionales; ignora comentarios y líneas vacías). */
 export function leerEnv(texto: string): Record<string, string> {
@@ -67,7 +67,7 @@ export function ocultar(texto: string, valores: string[]): string {
  * Validadores por secreto: reciben el valor y devuelven null si sirve o el motivo si no. Un secreto nuevo que
  * se pueda probar contra su servicio se agrega aquí; los demás sólo se exigen no vacíos.
  */
-export const VALIDADORES: Record<string, (valor: string) => Promise<string | null>> = {
+export const VALIDADORES: Record<string, (valor: string, todos: Record<string, string>) => Promise<string | null>> = {
   async TYPESAFE_API_KEY(valor) {
     const r = await fetch('https://api.typesafe.ai/v1/systemone', {
       method: 'POST',
@@ -79,6 +79,27 @@ export const VALIDADORES: Record<string, (valor: string) => Promise<string | nul
       })
     }).catch((e: unknown) => ({ ok: false, status: 0, statusText: String(e) }) as Response)
     return r.ok ? null : `TypeSafe respondió ${r.status} ${r.statusText}`.trim()
+  },
+  /** La API Key de Twilio (SID + secreto) tiene que poder leer la cuenta. */
+  async TWILIO_API_KEY_SECRET(valor, todos) {
+    const sid = todos.TWILIO_API_KEY_SID
+    const cuenta = todos.TWILIO_ACCOUNT_SID
+    if (!sid || !cuenta) return 'para validarla, el archivo debe traer también TWILIO_API_KEY_SID y TWILIO_ACCOUNT_SID'
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${cuenta}.json`, {
+      headers: { authorization: `Basic ${btoa(`${sid}:${valor}`)}`, 'user-agent': 'veridia-deploy/1.0' }
+    }).catch((e: unknown) => ({ ok: false, status: 0, statusText: String(e) }) as Response)
+    return r.ok ? null : `Twilio respondió ${r.status} ${r.statusText}`.trim()
+  },
+  /** Va dentro de la URL del webhook (`https://twilio:<clave>@…`): sin caracteres que haya que escapar, y larga. */
+  async TWILIO_WEBHOOK_CLAVE(valor) {
+    return /^[A-Za-z0-9_-]{24,}$/.test(valor) ? null : 'debe tener 24 o más caracteres de A-Z, a-z, 0-9, _ o - (va en la URL del webhook)'
+  },
+  async TELEFONO_CLAVE(valor) {
+    try {
+      return Uint8Array.from(atob(valor), (c) => c.charCodeAt(0)).length === 32 ? null : 'debe ser de 32 bytes en base64'
+    } catch {
+      return 'no es base64'
+    }
   }
 }
 
@@ -96,7 +117,7 @@ export async function problemasSecretos(
     else if (SECRETOS_FIJOS.includes(n) && enWorker.includes(n) && !forzarFijos) {
       p.push(`${n} ya está en el worker y reemplazarlo invalida los id_protegido y tokens emitidos; quítalo del archivo o usa --forzar-secretos-fijos.`)
     } else if (VALIDADORES[n]) {
-      const motivo = await VALIDADORES[n](v)
+      const motivo = await VALIDADORES[n](v, aSubir)
       if (motivo) p.push(`${n} no funciona: ${motivo}.`)
     }
   }

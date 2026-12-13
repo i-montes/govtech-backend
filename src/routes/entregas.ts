@@ -2,9 +2,10 @@ import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { insertarAyuda, referenciasEntregaValidas } from '../db/queries.ts'
 import { randomToken } from '../lib/crypto.ts'
-import { ApiError } from '../lib/errors.ts'
+import { ApiError, resumenError } from '../lib/errors.ts'
 import { alFallar, entregaSchema } from '../lib/validators.ts'
 import { conTokenInterno } from '../middleware/rate-limit.ts'
+import { enviarAviso, registrarAviso } from '../services/avisos.ts'
 import type { AppEnv } from '../types.ts'
 
 export const entregasRouter = new Hono<AppEnv>()
@@ -36,5 +37,14 @@ entregasRouter.post('/', ...conTokenInterno(), zValidator('json', entregaSchema,
     esAgregada: e.es_agregada,
     nBeneficiarios: e.n_beneficiarios ?? null
   })
+  // aviso por WhatsApp: no demora la respuesta; respeta la franja de 9 p. m. a 5 a. m.
+  if (e.es_agregada === 0) {
+    c.executionCtx.waitUntil(
+      registrarAviso(c.env, id)
+        .then((estado) => (estado === 'pendiente' ? enviarAviso(c.env, id) : null))
+        .then(() => undefined)
+        .catch((err) => console.error('entregas: aviso', resumenError(err)))
+    )
+  }
   return c.json({ id }, 201)
 })

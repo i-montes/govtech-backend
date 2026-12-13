@@ -23,7 +23,12 @@ export default defineConfig(({ mode }) => {
     // - 05:05 UTC (00:05 de Colombia): jornada de ejemplo del operador y limpieza de contadores;
     // - 10:00 UTC (5:00 a. m. de Colombia): workers de seguimiento (src/workers/seguimiento.ts). SECOP actualiza sus
     //   datos abiertos una vez al día; correr más seguido no trae nada nuevo.
-    triggers: [triggers.scheduled({ schedule: '5 5 * * *' }), triggers.scheduled({ schedule: '0 10 * * *' })],
+    // - cada 15 minutos: avisos y recordatorios de WhatsApp que ya tocan (src/services/avisos.ts).
+    triggers: [
+      triggers.scheduled({ schedule: '5 5 * * *' }),
+      triggers.scheduled({ schedule: '0 10 * * *' }),
+      triggers.scheduled({ schedule: '*/15 * * * *' })
+    ],
     env: {
       DB: produccion ? bindings.d1({ id: D1_ID }) : bindings.d1(),
       CACHE: produccion ? bindings.kv({ id: KV_ID }) : bindings.kv(),
@@ -44,6 +49,20 @@ export default defineConfig(({ mode }) => {
       // Llave de TypeSafe (Jev) para clasificar contratos nuevos. Vacía: los contratos quedan `dudoso` y los
       // clasifica el pipeline histórico.
       TYPESAFE_API_KEY: bindings.secret(),
+      // WhatsApp por Twilio (docs/superpowers/specs/2026-12-13-whatsapp-twilio-design.md). Sin API Key no se envía
+      // nada: los avisos quedan como SIMULADO-… (local y pruebas).
+      TWILIO_ACCOUNT_SID: bindings.secret(),
+      TWILIO_API_KEY_SID: bindings.secret(),
+      TWILIO_API_KEY_SECRET: bindings.secret(),
+      // Clave del HTTP Basic con que Twilio llama a /webhook/twilio (va en la URL configurada en Twilio).
+      TWILIO_WEBHOOK_CLAVE: bindings.secret(),
+      // AES-256 (32 bytes en base64) del teléfono de los beneficiarios. Cambiarla deja ilegibles los guardados.
+      TELEFONO_CLAVE: bindings.secret(),
+      TWILIO_WHATSAPP_FROM: bindings.text('whatsapp:+18555077533'),
+      // Plantillas aprobadas por Meta (HX…); vacías mientras se aprueban.
+      TWILIO_PLANTILLA_PAGO: bindings.text(''),
+      TWILIO_PLANTILLA_RECORDATORIO: bindings.text(''),
+      MAX_RECORDATORIOS: bindings.text('3'),
       // phone_number_id de la Graph API; vacío = no se envían mensajes (enviarTexto lanza).
       WHATSAPP_PHONE_ID: bindings.text(''),
       CORREO_REMITENTE: bindings.text('no-responder@veridia.example'),

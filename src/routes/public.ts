@@ -273,3 +273,14 @@ publico.get(
     return c.json({ origen_datos, ...r })
   }
 )
+
+/** Número y enlace del botón «Continuar en WhatsApp» del portal (consulta de ayudas). */
+publico.get('/whatsapp', soloParametros(), kvCache(300), (c) => {
+  const numero = c.env.TWILIO_WHATSAPP_FROM.replace(/^whatsapp:/, '')
+  const digitos = numero.replace(/\D/g, '')
+  return c.json({
+    numero,
+    enlace: `https://wa.me/${digitos}?text=${encodeURIComponent('Consultar mis ayudas')}`,
+    texto_inicial: 'Consultar mis ayudas'
+  })
+})

@@ -12,3 +12,10 @@ TYPESAFE_API_KEY=
 # enlace de verificación, con console.log solo si BASE_URL apunta a localhost, 127.0.0.1 o ::1,
 # que es su valor por defecto. Con una URL real y remitente, envía. Con remitente vacío o una
 # BASE_URL inválida no envía ni escribe el enlace: registra un error y la respuesta sigue en 202.
+# Twilio vacío: los avisos de WhatsApp no salen (quedan SIMULADO-…).
+TWILIO_ACCOUNT_SID=
+TWILIO_API_KEY_SID=
+TWILIO_API_KEY_SECRET=
+TWILIO_WEBHOOK_CLAVE=dev-twilio-webhook
+# 32 bytes en base64, sólo para desarrollo
+TELEFONO_CLAVE=ZGV2LXRlbGVmb25vLWNsYXZlLTMyLWJ5dGVzLW5vLXU=

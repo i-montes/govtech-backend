@@ -4,6 +4,7 @@ import {
   registrarPosiblesDuplicados,
   vecinosParaDuplicado
 } from '../db/queries.ts'
+import { cifrar } from '../lib/cifrado.ts'
 import { exigirSecreto, hmacHex } from '../lib/crypto.ts'
 import { idProtegido } from './identity.ts'
 import { candidatosDuplicado, normalizarNombre } from './matching.ts'
@@ -32,13 +33,17 @@ export type NuevoBeneficiario = {
 }
 
 /**
- * Alta idempotente por documento. Ni el documento, ni el nombre en claro, ni el teléfono se
- * guardan ni se registran: solo `id_protegido`, `nombre_normalizado` y `telefono_hash`.
+ * Alta idempotente por documento. Ni el documento ni el nombre en claro se guardan ni se registran: solo
+ * `id_protegido`, `nombre_normalizado`, `telefono_hash` (para reconocer a quien escribe) y el teléfono cifrado con
+ * `TELEFONO_CLAVE` (para enviarle los avisos de WhatsApp; nunca sale por la API).
  */
 export async function registrarBeneficiario(env: Env, d: NuevoBeneficiario) {
   const id = await idProtegido(env, d.tipo_doc, d.documento)
   const telefonoHash = d.telefono === undefined ? null : await hashTelefono(env, d.telefono)
+  const telefonoCifrado =
+    d.telefono === undefined || !env.TELEFONO_CLAVE ? null : await cifrar(env.TELEFONO_CLAVE, normalizarTelefono(d.telefono))
   const { creado, perfil } = await guardarBeneficiario(env, {
+    telefonoCifrado,
     idProtegido: id,
     nombreNormalizado: normalizarNombre(d.nombre),
     municipio: d.municipio,
