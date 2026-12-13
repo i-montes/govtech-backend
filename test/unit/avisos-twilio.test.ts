@@ -8,7 +8,7 @@ import { enviarAviso, procesarAvisos, registrarAviso } from '../../src/services/
 import { hashFechaExpedicion, hashTelefono } from '../../src/services/beneficiarios.ts'
 import { idProtegido } from '../../src/services/identity.ts'
 import type { enviarPlantilla } from '../../src/services/twilio.ts'
-import { crearCodigoConsulta, leerFecha, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
+import { crearCodigoConsulta, esInicio, leerFecha, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
 import type { AppEnv } from '../../src/types.ts'
 import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
 
@@ -233,8 +233,84 @@ describe('mensajes entrantes', () => {
     expect(await procesarEntrante(env, entrante('15/03/2010'))).toBe('consulta')
     expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(0)
     expect(contar(`SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = 'sin_ayudas'`)).toBe(1)
-    // un texto corriente sigue siendo reporte
-    expect(await procesarEntrante(env, entrante('pa cuando llega el pago'))).toBe('reporte')
+    // un texto corriente sin conversación abierta muestra el menú de inicio y no se guarda
+    expect(await procesarEntrante(env, entrante('pa cuando llega el pago'))).toBe('ayuda')
+    expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(0)
+  })
+})
+
+describe('menú de inicio, reporte de una ayuda no recibida y sin bucles', () => {
+  const consultas = (resultado: string) => contar('SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = ?', resultado)
+
+  it('esInicio: saludos y MENÚ sí; un mensaje con contenido no', () => {
+    for (const t of ['Hola', 'buenas', 'Buenas tardes!', 'MENÚ', 'hola, buenos días', 'cancelar', 'volver']) expect(esInicio(t)).toBe(true)
+    for (const t of ['hola me llegó menos', '1', 'CC 70000001', '15/03/2010', '']) expect(esInicio(t)).toBe(false)
+  })
+
+  it('un saludo en medio de la lista de tipos vuelve al menú (no repite «No entendí la opción»)', async () => {
+    await beneficiario('70000001', TEL_A)
+    await procesarEntrante(env, entrante('Consultar mis ayudas'))
+    expect(await procesarEntrante(env, entrante('buenas'))).toBe('ayuda')
+    expect(await procesarEntrante(env, entrante('hola'))).toBe('ayuda')
+    // desde el menú, 1 empieza la consulta y 1 en la lista de tipos es cédula de ciudadanía
+    expect(await procesarEntrante(env, entrante('1'))).toBe('consulta')
+    await procesarEntrante(env, entrante('1'))
+    await procesarEntrante(env, entrante('70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
+    expect(consultas('sin_ayudas')).toBe(1)
+  })
+
+  it('tres respuestas no entendidas seguidas cierran el paso y muestran el menú', async () => {
+    await procesarEntrante(env, entrante('consultar'))
+    expect(await procesarEntrante(env, entrante('x'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('y'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('z'))).toBe('ayuda')
+    // ya no está en la lista de tipos: «x» otra vez es una respuesta al menú
+    expect(await procesarEntrante(env, entrante('x'))).toBe('ayuda')
+    expect(await procesarEntrante(env, entrante('2'))).toBe('consulta')
+  })
+
+  it('con el menú configurado, un saludo lo envía como plantilla', async () => {
+    env = { ...env, TWILIO_PLANTILLA_MENU: 'HX' + 'b'.repeat(32) } as Env
+    expect(await procesarEntrante(env, entrante('Hola'))).toBe('ayuda')
+    expect(contar(`SELECT COUNT(*) AS n FROM notificaciones WHERE plantilla = ?`, 'HX' + 'b'.repeat(32))).toBe(1)
+  })
+
+  it('«No recibí una ayuda» → datos → elige la ayuda: queda en disputa con su alerta', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('vieja', id, '2026-12-01', 300000)
+    ayuda('nueva', id, '2026-12-10', 400000)
+    expect(await procesarEntrante(env, entrante('No recibí una ayuda', { boton: 'menu_reportar' }))).toBe('consulta')
+    await procesarEntrante(env, entrante('Cédula de ciudadanía', { boton: 'tipo_doc_CC' }))
+    await procesarEntrante(env, entrante('70000001'))
+    expect(await procesarEntrante(env, entrante('15/03/2010'))).toBe('consulta')
+    // la lista va de la más reciente a la más vieja: 2 = «vieja»; 9 no es una opción
+    expect(await procesarEntrante(env, entrante('9'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('2'))).toBe('confirmacion')
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'vieja' AND respuesta = 'nada'`)).toBe(1)
+    expect(contar(`SELECT COUNT(*) AS n FROM confirmaciones WHERE ayuda_id = 'nueva'`)).toBe(0)
+    expect((db.prepare(`SELECT estado FROM ayudas WHERE id = 'vieja'`).get() as { estado: string }).estado).toBe('en_disputa')
+    expect(contar(`SELECT COUNT(*) AS n FROM alertas WHERE ayuda_id = 'vieja'`)).toBeGreaterThan(0)
+  })
+
+  it('reportar otra ayuda que no aparece, o sin datos que coincidan: se describe y queda como reporte', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await procesarEntrante(env, entrante('reportar'))
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
+    // 1 = ay1, 2 = otra
+    expect(await procesarEntrante(env, entrante('2'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('El bono de arriendo de la gobernación de octubre'))).toBe('reporte')
+    expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(1)
+    expect(contar('SELECT COUNT(*) AS n FROM confirmaciones')).toBe(0)
+    // otro teléfono: no coincide, pero puede describirlo
+    await procesarEntrante(env, entrante('No recibí una ayuda', { boton: 'menu_reportar', telefono: TEL_B }))
+    await procesarEntrante(env, entrante('CC 70000001', { telefono: TEL_B }))
+    await procesarEntrante(env, entrante('15/03/2010', { telefono: TEL_B }))
+    expect(consultas('no_coincide')).toBe(1)
+    expect(await procesarEntrante(env, entrante('Nunca me llegó el mercado', { telefono: TEL_B }))).toBe('reporte')
+    expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(2)
   })
 })
 

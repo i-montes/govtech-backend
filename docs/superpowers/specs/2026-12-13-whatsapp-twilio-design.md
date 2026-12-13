@@ -52,7 +52,8 @@ Dos consecuencias:
 3. Botón o texto `todo` / `menos [monto]` / `nada` → `confirmaciones` (canal `whatsapp`), la ayuda pasa a
    `confirmada` o `en_disputa`, se reevalúan sus alertas y se cierra `seguimiento_confirmacion`.
    Si dice «menos» sin monto, se le pregunta cuánto recibió (texto libre, dentro de las 24 h).
-4. Se le responde con un acuse corto. Lo que no sea una respuesta queda como reporte ciudadano (como hoy).
+4. Se le responde con un acuse corto. Lo que no sea una respuesta ni parte de una conversación abierta lleva al menú de
+   inicio (sección E).
 
 ### C. Recordatorios cada 24 horas
 
@@ -80,6 +81,21 @@ Todo queda contado en `seguimiento_confirmacion` (avisos, último aviso, estado)
    (`notificaciones`, tipo `respuesta_consulta`). El estado de la conversación vive en KV con 30 min de vida.
 
 El detalle de este flujo (pasos y textos) se ajusta a la página que envía el equipo de diseño.
+
+### E. Menú de inicio, reporte de una ayuda no recibida y sin bucles
+
+1. Un saludo («hola», «buenas tardes»…) o MENÚ / INICIO / CANCELAR / VOLVER, en cualquier paso, cierra la conversación
+   abierta y envía el menú (`TWILIO_PLANTILLA_MENU`, dos botones; sin ella, el menú numerado en texto):
+   **Consultar mis ayudas** (`menu_consultar`, o 1) y **No recibí una ayuda** (`menu_reportar`, o 2). Un mensaje
+   cualquiera sin conversación abierta también recibe el menú (ya no se guarda como reporte).
+2. Reportar pide los mismos datos que la consulta (tipo, número y fecha de expedición, con el teléfono inscrito) y lista
+   hasta 8 ayudas individuales (`reportada`, `confirmada` o `verificada`), más «Otra ayuda que no aparece aquí».
+   - Elegir una registra la confirmación `nada`: la ayuda pasa a `en_disputa`, se cierra su seguimiento y se generan
+     sus alertas, igual que el botón «No lo recibí».
+   - «Otra», sin ayudas registradas, o si los datos no coinciden: se pide describirla en un mensaje, que queda en
+     `reportes_ciudadanos` (sin documento; el texto nunca se publica).
+3. Cada paso admite 3 respuestas no entendidas seguidas: las dos primeras repiten la indicación con «Escribe MENÚ para
+   volver al inicio»; la tercera cierra el paso y envía el menú.
 
 ## Datos
 
@@ -118,6 +134,7 @@ suma cuántos avisos se enviaron y cuántos siguen sin respuesta (agregado, k �
 | `TELEFONO_CLAVE` | secreto | clave AES-256 del teléfono (aleatoria, 32 bytes en base64) |
 | `TWILIO_PLANTILLA_PAGO`, `TWILIO_PLANTILLA_RECORDATORIO` | texto | `HX…` de las plantillas aprobadas |
 | `TWILIO_PLANTILLA_TIPO_DOC` | texto | `HX…` de la lista de tipos de documento (sin ella va un menú numerado en texto) |
+| `TWILIO_PLANTILLA_MENU` | texto | `HX…` del menú de inicio con dos botones (sin él va un menú numerado en texto) |
 
 `bun run desplegar` ya exige que el worker tenga cada `bindings.secret()`: los nuevos entran solos al chequeo, y
 `--secretos` los sube validados (se agrega un validador que pida la cuenta a Twilio con la API Key).

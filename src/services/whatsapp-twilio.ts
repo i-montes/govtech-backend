@@ -51,9 +51,13 @@ export function autorizado(clave: string | undefined, header: string | undefined
 }
 
 export const TEXTOS = {
-  ayuda:
-    'Hola, soy el asistente de Verídia. Para consultar tus ayudas escribe CONSULTAR. Para responder sobre un pago ' +
-    'usa los botones del mensaje que te enviamos o escribe TODO, MENOS o NADA. Para no recibir más mensajes escribe BAJA.',
+  menu:
+    'Hola, soy el asistente de Verídia. ¿Qué quieres hacer?\nResponde con el número de la opción:\n' +
+    '1. Consultar mis ayudas\n2. Reportar una ayuda que no recibí',
+  volverMenu: 'Escribe MENÚ para volver al inicio.',
+  reinicio: 'No pude entender tus respuestas. Empecemos de nuevo.',
+  menuInvalido: 'Responde 1 para consultar tus ayudas o 2 para reportar una ayuda que no recibiste.',
+  introReporte: 'Para reportar una ayuda que no recibiste, primero buscamos tus ayudas con tus datos.',
   pedirTipo:
     'Para consultar tus ayudas, elige tu tipo de documento. Solo lo usamos para buscar tus ayudas y no lo guardamos.\n' +
     'Responde con el número de la opción:\n' +
@@ -62,7 +66,6 @@ export const TEXTOS = {
   tipoInvalido: 'No entendí la opción. Responde con un número del 1 al 6 o elige tu tipo de documento en la lista.',
   pedirNumero: (tipo: string) => `Escribe el número de tu ${NOMBRE_TIPO[tipo] ?? 'documento'}, sin puntos ni espacios.`,
   numeroInvalido: 'No entendí el número. Escríbelo sin puntos ni espacios, por ejemplo 1234567890.',
-  documentoInvalido: 'No entendí el documento. Escribe CONSULTAR para empezar de nuevo.',
   pedirFecha: 'Ahora escribe la fecha de expedición de tu documento (día/mes/año), por ejemplo 15/03/2010.',
   fechaInvalida: 'No entendí la fecha. Escríbela así: día/mes/año, por ejemplo 15/03/2010.',
   codigoVencido: 'Ese código ya se usó o venció. Vuelve a la página de consulta o escribe CONSULTAR.',
@@ -75,7 +78,20 @@ export const TEXTOS = {
   menos: (m: number) => `Gracias. Registramos que recibiste ${pesos(m)}. La entidad revisará la diferencia.`,
   nada: 'Gracias por avisar. Registramos que no recibiste el pago; la entidad lo revisará.',
   baja: 'Listo, no te enviaremos más mensajes sobre tus pagos.',
-  reporte: 'Gracias, recibimos tu mensaje.'
+  elegirAyuda: (lineas: string[]) =>
+    ['¿Cuál ayuda no recibiste? Responde con el número:', ...lineas].join('\n'),
+  elegirInvalido: (n: number) => `Responde con un número del 1 al ${n}.`,
+  noRecibida: (ayuda: string) =>
+    `Gracias por avisar. Registramos que no recibiste ${ayuda}; la entidad lo revisará. Escribe MENÚ si necesitas algo más.`,
+  pedirDescripcion:
+    'Describe en un solo mensaje qué ayuda esperabas, de qué entidad y desde cuándo. No incluyas tu número de documento.',
+  sinAyudasReporte:
+    'No hay ayudas registradas a tu nombre. Describe en un solo mensaje qué ayuda esperabas, de qué entidad y desde ' +
+    'cuándo. No incluyas tu número de documento.',
+  noCoincideReporte:
+    'No encontramos ayudas con ese documento, esa fecha de expedición y este número de WhatsApp. Si quieres, describe ' +
+    'en un solo mensaje qué ayuda esperabas, de qué entidad y desde cuándo; la revisarán. No incluyas tu número de documento.',
+  reporte: 'Gracias, recibimos tu reporte; la entidad lo revisará. Escribe MENÚ si necesitas algo más.'
 }
 
 const ESTADO_LEGIBLE: Record<string, string> = {
@@ -101,14 +117,50 @@ const DOC = /^(CC|CE|TI|PEP|PPT|PA)\s*([0-9A-Za-z.\- ]{3,20})$/i
 /** Sin conversación abierta, un mensaje cuenta como documento sólo si el número trae al menos 5 dígitos. */
 const pareceDocumento = (numero: string) => (numero.match(/\d/g)?.length ?? 0) >= 5
 const TTL_S = 30 * 60
+/** Respuestas que no se entienden seguidas en un mismo paso antes de volver al menú (sin bucles). */
+const MAX_INTENTOS = 3
+/** Opciones de ayuda que se listan para reportar (más «Otra ayuda que no aparece»). */
+const MAX_AYUDAS_REPORTE = 8
 
-/** `documento`: conversaciones abiertas antes de la lista de tipos (esperan «CC 123…»); vencen en 30 min. */
+/** Para qué se piden los datos: ver las ayudas o reportar una que no llegó. */
+type Fin = 'consultar' | 'reportar'
+
+/**
+ * La conversación vive en KV 30 minutos. `documento`: abiertas antes de la lista de tipos (esperan «CC 123…»).
+ * `intentos`: respuestas no entendidas seguidas en ese paso. `fin` ausente = consultar (conversaciones anteriores).
+ */
 type Conversacion =
+  | { paso: 'menu'; intentos?: number }
   | { paso: 'documento' }
-  | { paso: 'tipo' }
-  | { paso: 'numero'; tipo: string }
-  | { paso: 'fecha'; tipo: string; numero: string }
-  | { paso: 'monto'; confirmacionId: number }
+  | { paso: 'tipo'; fin?: Fin; intentos?: number }
+  | { paso: 'numero'; fin?: Fin; tipo: string; intentos?: number }
+  | { paso: 'fecha'; fin?: Fin; tipo: string; numero: string; intentos?: number }
+  | { paso: 'elegir_ayuda'; idProt: string; ayudas: string[]; intentos?: number }
+  | { paso: 'describir'; idProt: string | null; intentos?: number }
+  | { paso: 'monto'; confirmacionId: number; intentos?: number }
+
+/** Saludos y palabras para volver al inicio: si todo el mensaje es eso, se muestra el menú desde cualquier paso. */
+const PALABRAS_INICIO = new Set([
+  'hola', 'holaa', 'holi', 'ola', 'buenas', 'buenos', 'buena', 'buen', 'dia', 'dias', 'tardes', 'noches', 'saludos',
+  'que', 'tal', 'como', 'esta', 'estas', 'hi', 'hello', 'hey', 'menu', 'inicio', 'empezar', 'comenzar', 'volver',
+  'regresar', 'atras', 'cancelar', 'salir', 'opciones', 'ayuda'
+])
+export function esInicio(texto: string): boolean {
+  const palabras = normal(texto).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean)
+  return palabras.length > 0 && palabras.length <= 5 && palabras.every((p) => PALABRAS_INICIO.has(p))
+}
+
+/** Opción del menú de inicio: el botón, el número (si se acaba de mostrar el menú) o las palabras de la opción. */
+function opcionMenu(t: string, boton: string | null, menuAbierto: boolean): Fin | null {
+  if (boton === 'menu_consultar') return 'consultar'
+  if (boton === 'menu_reportar') return 'reportar'
+  const sin = t.replace(/[.)]$/, '')
+  if (menuAbierto && sin === '1') return 'consultar'
+  if (menuAbierto && sin === '2') return 'reportar'
+  if (t.startsWith('consultar')) return 'consultar'
+  if (t.startsWith('reportar') || t.startsWith('no recibi')) return 'reportar'
+  return null
+}
 
 /** La opción elegida: el id de la lista, el número del menú (1…6), la sigla o el título de la opción. */
 export function leerTipoDocumento(texto: string, boton: string | null): string | null {
@@ -225,6 +277,12 @@ async function ayudaDeLaRespuesta(env: Env, telHash: string, respondeA: string |
 
 export type ResultadoTwilio = 'confirmacion' | 'monto' | 'consulta' | 'baja' | 'reporte' | 'ayuda'
 
+/**
+ * Un mensaje entrante. Orden: BAJA; saludo o MENÚ (vuelve al inicio desde cualquier paso); respuesta a un aviso de pago
+ * (botón o TODO / MENOS / NADA); «CONSULTAR <código>» del portal; opción del menú; «CC 123…»; el paso abierto de la
+ * conversación; y, si no es nada de eso, el menú de inicio. Cada paso admite MAX_INTENTOS respuestas no entendidas
+ * seguidas antes de volver al menú: nunca queda pidiendo lo mismo para siempre.
+ */
 export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<ResultadoTwilio> {
   const telHash = await hashTelefono(env, m.telefono)
   const t = normal(m.texto)
@@ -239,82 +297,111 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
     return 'baja'
   }
 
-  // un botón (o TODO / MENOS / NADA) es una respuesta al aviso aunque haya una consulta a medias
-  const r = (m.boton ? interpretarRespuesta(m.boton) : null) ?? interpretarRespuesta(m.texto)
-  const doc = DOC.exec(m.texto.trim())
+  if (!m.boton && esInicio(m.texto)) {
+    await enviarMenu(env, m, telHash)
+    return 'ayuda'
+  }
 
-  // consulta de ayudas: «consultar…» abre la conversación con la lista de tipos de documento; luego se piden el número y
-  // la fecha de expedición. «CONSULTAR <código>» viene del portal, que ya pidió los tres datos. Un mensaje que ya es
-  // «CC 123…» también es una consulta (si la conversación venció, no debe quedar guardado como reporte).
+  // un botón (o TODO / MENOS / NADA) es una respuesta al aviso aunque haya otra conversación a medias; mientras se
+  // describe un reporte, el texto es la descripción
+  const r = (m.boton ? interpretarRespuesta(m.boton) : null) ??
+    (conv?.paso === 'describir' ? null : interpretarRespuesta(m.texto))
+  if (r) {
+    const { idProt, ayudaId } = await ayudaDeLaRespuesta(env, telHash, m.respondeA)
+    if (idProt && ayudaId) {
+      const confirmacionId = await registrarRespuesta(env, ayudaId, r.respuesta, r.montoReportado)
+      if (r.respuesta === 'menos' && r.montoReportado === null && confirmacionId !== null) {
+        await guardarConv(env.CACHE, telHash, { paso: 'monto', confirmacionId })
+        await responder(env, m, TEXTOS.pedirMonto, 'acuse', idProt, ayudaId)
+      } else {
+        if (conv) await guardarConv(env.CACHE, telHash, null)
+        const texto = r.respuesta === 'todo' ? TEXTOS.todo : r.respuesta === 'nada' ? TEXTOS.nada : TEXTOS.menos(r.montoReportado ?? 0)
+        await responder(env, m, texto, 'acuse', idProt, ayudaId)
+      }
+      return 'confirmacion'
+    }
+  }
+
+  // «CONSULTAR K7M2QX»: el portal ya pidió el documento y la fecha de expedición
   const codigo = CODIGO_PORTAL.exec(m.texto.trim())?.[1]?.toUpperCase()
-  const enConsulta = conv !== null && conv.paso !== 'monto' && !r
-  if (codigo || t.startsWith('consultar') || enConsulta || (doc && pareceDocumento(doc[2]!))) {
-    if (codigo) {
-      await guardarConv(env.CACHE, telHash, null)
-      const pre = await tomarCodigo(env.CACHE, codigo)
-      if (!pre) {
-        await registrarConsulta(env, telHash, null, 'datos_invalidos')
-        await responder(env, m, TEXTOS.codigoVencido, 'respuesta_consulta', null)
-        return 'consulta'
-      }
-      return responderAyudas(env, m, telHash, pre.idProt, pre.fechaHash)
-    }
-    if (doc && pareceDocumento(doc[2]!)) {
-      await guardarConv(env.CACHE, telHash, { paso: 'fecha', tipo: doc[1]!.toUpperCase(), numero: doc[2]! })
-      await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
-      return 'consulta'
-    }
-    const sigue = !t.startsWith('consultar')
-    if (sigue && conv?.paso === 'fecha') {
-      const f = leerFecha(m.texto)
-      if (!f) {
-        await guardarConv(env.CACHE, telHash, conv)
-        await registrarConsulta(env, telHash, null, 'datos_invalidos')
-        await responder(env, m, TEXTOS.fechaInvalida, 'respuesta_consulta', null)
-        return 'consulta'
-      }
-      await guardarConv(env.CACHE, telHash, null)
-      const idProt = await idProtegido(env, conv.tipo, conv.numero)
-      return responderAyudas(env, m, telHash, idProt, await hashFechaExpedicion(env, idProt, f))
-    }
-    if (sigue && conv?.paso === 'numero') {
-      const n = leerNumero(m.texto)
-      if (!n) {
-        await guardarConv(env.CACHE, telHash, conv)
-        await registrarConsulta(env, telHash, null, 'datos_invalidos')
-        await responder(env, m, TEXTOS.numeroInvalido, 'respuesta_consulta', null)
-        return 'consulta'
-      }
-      await guardarConv(env.CACHE, telHash, { paso: 'fecha', tipo: conv.tipo, numero: n })
-      await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
-      return 'consulta'
-    }
-    if (sigue && conv?.paso === 'tipo') {
-      const elegido = leerTipoDocumento(m.texto, m.boton)
-      if (!elegido) {
-        await guardarConv(env.CACHE, telHash, conv)
-        await responder(env, m, TEXTOS.tipoInvalido, 'respuesta_consulta', null)
-        return 'consulta'
-      }
-      await guardarConv(env.CACHE, telHash, { paso: 'numero', tipo: elegido })
-      await responder(env, m, TEXTOS.pedirNumero(elegido), 'respuesta_consulta', null)
-      return 'consulta'
-    }
-    if (sigue && conv?.paso === 'documento') {
-      await guardarConv(env.CACHE, telHash, null)
+  if (codigo) {
+    await guardarConv(env.CACHE, telHash, null)
+    const pre = await tomarCodigo(env.CACHE, codigo)
+    if (!pre) {
       await registrarConsulta(env, telHash, null, 'datos_invalidos')
-      await responder(env, m, TEXTOS.documentoInvalido, 'respuesta_consulta', null)
+      await responder(env, m, TEXTOS.codigoVencido, 'respuesta_consulta', null)
       return 'consulta'
     }
-    await guardarConv(env.CACHE, telHash, { paso: 'tipo' })
+    return responderAyudas(env, m, telHash, pre.idProt, pre.fechaHash)
+  }
+
+  const opcion = opcionMenu(t, m.boton, conv?.paso === 'menu')
+  if (opcion) {
+    await guardarConv(env.CACHE, telHash, { paso: 'tipo', fin: opcion })
+    if (opcion === 'reportar') await responder(env, m, TEXTOS.introReporte, 'respuesta_consulta', null)
     await pedirTipo(env, m)
     return 'consulta'
   }
 
-  // «recibí menos»: el siguiente número es lo que recibió
-  if (conv?.paso === 'monto' && !r) {
-    const n = Number(m.texto.replace(/[^\d]/g, ''))
-    if (Number.isSafeInteger(n) && n > 0) {
+  // «CC 123…» de una vez: salta a la fecha (aunque la conversación hubiera vencido; no es un reporte)
+  const doc = DOC.exec(m.texto.trim())
+  const libre = !conv || conv.paso === 'menu' || conv.paso === 'documento' || conv.paso === 'tipo' ||
+    conv.paso === 'numero' || conv.paso === 'fecha'
+  if (doc && pareceDocumento(doc[2]!) && libre) {
+    const fin = conv && 'fin' in conv && conv.fin ? conv.fin : 'consultar'
+    await guardarConv(env.CACHE, telHash, { paso: 'fecha', fin, tipo: doc[1]!.toUpperCase(), numero: doc[2]! })
+    await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
+    return 'consulta'
+  }
+
+  switch (conv?.paso) {
+    case 'menu':
+      await responder(env, m, TEXTOS.menuInvalido, 'acuse', null)
+      return 'ayuda'
+    case 'tipo': {
+      const elegido = leerTipoDocumento(m.texto, m.boton)
+      if (!elegido) return noEntendido(env, m, telHash, conv, TEXTOS.tipoInvalido)
+      await guardarConv(env.CACHE, telHash, { paso: 'numero', fin: conv.fin, tipo: elegido })
+      await responder(env, m, TEXTOS.pedirNumero(elegido), 'respuesta_consulta', null)
+      return 'consulta'
+    }
+    case 'numero': {
+      const n = leerNumero(m.texto)
+      if (!n) {
+        await registrarConsulta(env, telHash, null, 'datos_invalidos')
+        return noEntendido(env, m, telHash, conv, TEXTOS.numeroInvalido)
+      }
+      await guardarConv(env.CACHE, telHash, { paso: 'fecha', fin: conv.fin, tipo: conv.tipo, numero: n })
+      await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
+      return 'consulta'
+    }
+    case 'fecha': {
+      const f = leerFecha(m.texto)
+      if (!f) {
+        await registrarConsulta(env, telHash, null, 'datos_invalidos')
+        return noEntendido(env, m, telHash, conv, TEXTOS.fechaInvalida)
+      }
+      await guardarConv(env.CACHE, telHash, null)
+      const idProt = await idProtegido(env, conv.tipo, conv.numero)
+      const fechaHash = await hashFechaExpedicion(env, idProt, f)
+      return conv.fin === 'reportar'
+        ? ofrecerAyudasReporte(env, m, telHash, idProt, fechaHash)
+        : responderAyudas(env, m, telHash, idProt, fechaHash)
+    }
+    case 'elegir_ayuda':
+      return elegirAyudaReporte(env, m, telHash, conv)
+    case 'describir': {
+      const texto = m.texto.trim()
+      if (texto.length < 3) return noEntendido(env, m, telHash, conv, TEXTOS.pedirDescripcion)
+      await guardarConv(env.CACHE, telHash, null)
+      await insertarReporte(env, { canal: 'whatsapp', texto, telefonoHash: telHash })
+      await responder(env, m, TEXTOS.reporte, 'acuse', null)
+      return 'reporte'
+    }
+    case 'monto': {
+      // «recibí menos»: el siguiente número es lo que recibió
+      const n = Number(m.texto.replace(/[^\d]/g, ''))
+      if (!/\d/.test(m.texto) || !Number.isSafeInteger(n) || n <= 0) return noEntendido(env, m, telHash, conv, TEXTOS.pedirMonto)
       const c = await env.DB.prepare('UPDATE confirmaciones SET monto_reportado = ? WHERE id = ? RETURNING ayuda_id')
         .bind(n, conv.confirmacionId).first<{ ayuda_id: string }>()
       await guardarConv(env.CACHE, telHash, null)
@@ -323,56 +410,79 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
       await responder(env, m, TEXTOS.menos(n), 'acuse', null, c?.ayuda_id ?? null)
       return 'monto'
     }
+    default:
+      // sin conversación (o una anterior a la lista de tipos): el menú de inicio
+      await enviarMenu(env, m, telHash)
+      return 'ayuda'
   }
-
-  if (r) {
-    const { idProt, ayudaId } = await ayudaDeLaRespuesta(env, telHash, m.respondeA)
-    if (idProt && ayudaId) {
-      if (conv) await guardarConv(env.CACHE, telHash, null)
-      const c = await env.DB.prepare(
-        `INSERT INTO confirmaciones (ayuda_id, canal, respuesta, monto_reportado, fecha) VALUES (?, 'whatsapp', ?, ?, ?) RETURNING id`
-      ).bind(ayudaId, r.respuesta, r.montoReportado, new Date().toISOString().slice(0, 10)).first<{ id: number }>()
-      await env.DB.prepare(`UPDATE ayudas SET estado = ? WHERE id = ? AND estado IN ('reportada','confirmada','en_disputa')`)
-        .bind(r.respuesta === 'todo' ? 'confirmada' : 'en_disputa', ayudaId).run()
-      await cerrarSeguimiento(env, ayudaId)
-      await generarAlertasAyuda(env, ayudaId)
-      if (r.respuesta === 'menos' && r.montoReportado === null && c) {
-        await guardarConv(env.CACHE, telHash, { paso: 'monto', confirmacionId: c.id })
-        await responder(env, m, TEXTOS.pedirMonto, 'acuse', idProt, ayudaId)
-      } else {
-        const texto = r.respuesta === 'todo' ? TEXTOS.todo : r.respuesta === 'nada' ? TEXTOS.nada : TEXTOS.menos(r.montoReportado ?? 0)
-        await responder(env, m, texto, 'acuse', idProt, ayudaId)
-      }
-      return 'confirmacion'
-    }
-  }
-
-  if (!t || t === 'hola' || t === 'menu' || t === 'ayuda') {
-    await responder(env, m, TEXTOS.ayuda, 'acuse', null)
-    return 'ayuda'
-  }
-  await insertarReporte(env, { canal: 'whatsapp', texto: m.texto, telefonoHash: telHash })
-  await responder(env, m, TEXTOS.reporte, 'acuse', null)
-  return 'reporte'
 }
 
 /**
- * Lista de tipos de documento (`TWILIO_PLANTILLA_TIPO_DOC`, una lista de Twilio que sólo va dentro de la conversación,
- * sin aprobación de Meta). Sin ella, o si falla, el mismo menú en texto numerado.
+ * Respuesta no entendida en un paso: repite la indicación (con cómo volver al inicio) y cuenta el intento; al llegar a
+ * MAX_INTENTOS cierra el paso y muestra el menú.
  */
-async function pedirTipo(env: Env, m: EntranteTwilio) {
-  if (plantillaValida(env.TWILIO_PLANTILLA_TIPO_DOC)) {
+async function noEntendido(env: Env, m: EntranteTwilio, telHash: string, conv: Conversacion, texto: string): Promise<ResultadoTwilio> {
+  const intentos = ('intentos' in conv ? conv.intentos ?? 0 : 0) + 1
+  if (intentos >= MAX_INTENTOS) {
+    await responder(env, m, TEXTOS.reinicio, 'acuse', null)
+    await enviarMenu(env, m, telHash)
+    return 'ayuda'
+  }
+  await guardarConv(env.CACHE, telHash, { ...conv, intentos } as Conversacion)
+  await responder(env, m, `${texto} ${TEXTOS.volverMenu}`, 'respuesta_consulta', null)
+  return conv.paso === 'monto' ? 'monto' : 'consulta'
+}
+
+/** Respuesta del beneficiario sobre una ayuda: confirmación, estado de la ayuda, cierre del seguimiento y alertas. */
+async function registrarRespuesta(
+  env: Env,
+  ayudaId: string,
+  respuesta: 'todo' | 'menos' | 'nada',
+  monto: number | null
+): Promise<number | null> {
+  const c = await env.DB.prepare(
+    `INSERT INTO confirmaciones (ayuda_id, canal, respuesta, monto_reportado, fecha) VALUES (?, 'whatsapp', ?, ?, ?) RETURNING id`
+  ).bind(ayudaId, respuesta, monto, new Date().toISOString().slice(0, 10)).first<{ id: number }>()
+  await env.DB.prepare(`UPDATE ayudas SET estado = ? WHERE id = ? AND estado IN ('reportada','confirmada','en_disputa')`)
+    .bind(respuesta === 'todo' ? 'confirmada' : 'en_disputa', ayudaId).run()
+  await cerrarSeguimiento(env, ayudaId)
+  await generarAlertasAyuda(env, ayudaId)
+  return c?.id ?? null
+}
+
+/**
+ * Envía un mensaje con opciones de la Content API (lista o botones, sólo dentro de la conversación, sin aprobación de
+ * Meta). Sin plantilla, o si falla, el mismo menú en texto numerado.
+ */
+async function enviarOpciones(env: Env, m: EntranteTwilio, plantilla: string | undefined, respaldo: string) {
+  if (plantilla && plantillaValida(plantilla)) {
     try {
-      const r = await enviarPlantilla(env, m.telefono, env.TWILIO_PLANTILLA_TIPO_DOC, {})
+      const r = await enviarPlantilla(env, m.telefono, plantilla, {})
       await env.DB.prepare(
         `INSERT INTO notificaciones (ayuda_id, id_protegido, tipo, plantilla, twilio_sid, estado, creada_en) VALUES (NULL, NULL, 'respuesta_consulta', ?, ?, ?, ?)`
-      ).bind(env.TWILIO_PLANTILLA_TIPO_DOC, r.sid, r.simulado ? 'simulado' : 'enviado', new Date().toISOString()).run()
+      ).bind(plantilla, r.sid, r.simulado ? 'simulado' : 'enviado', new Date().toISOString()).run()
       return
     } catch (err) {
-      console.error('whatsapp-twilio: la lista de tipos falló; va el menú en texto', resumenError(err))
+      console.error('whatsapp-twilio: las opciones fallaron; va el menú en texto', resumenError(err))
     }
   }
-  await responder(env, m, TEXTOS.pedirTipo, 'respuesta_consulta', null)
+  await responder(env, m, respaldo, 'respuesta_consulta', null)
+}
+
+/** Lista de tipos de documento (`TWILIO_PLANTILLA_TIPO_DOC`). */
+const pedirTipo = (env: Env, m: EntranteTwilio) => enviarOpciones(env, m, env.TWILIO_PLANTILLA_TIPO_DOC, TEXTOS.pedirTipo)
+
+/** Menú de inicio (`TWILIO_PLANTILLA_MENU`: «Consultar mis ayudas» / «No recibí una ayuda»); deja la conversación en el menú. */
+async function enviarMenu(env: Env, m: EntranteTwilio, telHash: string) {
+  await guardarConv(env.CACHE, telHash, { paso: 'menu' })
+  await enviarOpciones(env, m, env.TWILIO_PLANTILLA_MENU, TEXTOS.menu)
+}
+
+/** true si el documento, la fecha de expedición y el número de WhatsApp coinciden con la inscripción. */
+async function verificar(env: Env, telHash: string, idProt: string, fechaHash: string): Promise<boolean> {
+  const b = await env.DB.prepare('SELECT telefono_hash, fecha_expedicion_hash FROM beneficiarios WHERE id_protegido = ?')
+    .bind(idProt).first<{ telefono_hash: string | null; fecha_expedicion_hash: string | null }>()
+  return !!b && b.telefono_hash === telHash && !!b.fecha_expedicion_hash && timingSafeEqual(b.fecha_expedicion_hash, fechaHash)
 }
 
 /** Las ayudas de `idProt`, sólo si el documento, la fecha de expedición y el teléfono coinciden con la inscripción. */
@@ -383,10 +493,7 @@ async function responderAyudas(
   idProt: string,
   fechaHash: string
 ): Promise<ResultadoTwilio> {
-  const b = await env.DB.prepare('SELECT telefono_hash, fecha_expedicion_hash FROM beneficiarios WHERE id_protegido = ?')
-    .bind(idProt).first<{ telefono_hash: string | null; fecha_expedicion_hash: string | null }>()
-  // tienen que cuadrar el documento, la fecha de expedición y el número de WhatsApp inscritos
-  if (!b || b.telefono_hash !== telHash || !b.fecha_expedicion_hash || !timingSafeEqual(b.fecha_expedicion_hash, fechaHash)) {
+  if (!(await verificar(env, telHash, idProt, fechaHash))) {
     await registrarConsulta(env, telHash, null, 'no_coincide')
     await responder(env, m, TEXTOS.noCoincide, 'respuesta_consulta', null)
     return 'consulta'
@@ -409,6 +516,71 @@ async function responderAyudas(
   await registrarConsulta(env, telHash, idProt, 'respondida')
   await responder(env, m, texto, 'respuesta_consulta', idProt)
   return 'consulta'
+}
+
+type AyudaReporte = { id: string; programa: string | null; monto: number | null; fecha: string | null }
+const describirAyuda = (a: AyudaReporte) => `${a.programa ?? 'la ayuda'} de ${pesos(a.monto ?? 0)} del ${fechaLarga(a.fecha)}`
+
+/** Reportar: verificada la persona, lista sus ayudas para elegir la que no recibió (o describir otra). */
+async function ofrecerAyudasReporte(
+  env: Env,
+  m: EntranteTwilio,
+  telHash: string,
+  idProt: string,
+  fechaHash: string
+): Promise<ResultadoTwilio> {
+  if (!(await verificar(env, telHash, idProt, fechaHash))) {
+    await registrarConsulta(env, telHash, null, 'no_coincide')
+    await guardarConv(env.CACHE, telHash, { paso: 'describir', idProt: null })
+    await responder(env, m, TEXTOS.noCoincideReporte, 'respuesta_consulta', null)
+    return 'consulta'
+  }
+  const ayudas = (await env.DB.prepare(
+    `SELECT a.id, p.nombre AS programa, a.monto, a.fecha FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
+     WHERE a.id_protegido = ? AND a.es_agregada = 0 AND a.estado IN ('reportada','confirmada','verificada')
+     ORDER BY a.fecha DESC, a.rowid DESC LIMIT ?`
+  ).bind(idProt, MAX_AYUDAS_REPORTE).all<AyudaReporte>()).results
+  if (!ayudas.length) {
+    await registrarConsulta(env, telHash, idProt, 'sin_ayudas')
+    await guardarConv(env.CACHE, telHash, { paso: 'describir', idProt })
+    await responder(env, m, TEXTOS.sinAyudasReporte, 'respuesta_consulta', idProt)
+    return 'consulta'
+  }
+  await registrarConsulta(env, telHash, idProt, 'respondida')
+  await guardarConv(env.CACHE, telHash, { paso: 'elegir_ayuda', idProt, ayudas: ayudas.map((a) => a.id) })
+  const lineas = [...ayudas.map((a, i) => `${i + 1}. ${describirAyuda(a)}`), `${ayudas.length + 1}. Otra ayuda que no aparece aquí`]
+  await responder(env, m, TEXTOS.elegirAyuda(lineas), 'respuesta_consulta', idProt)
+  return 'consulta'
+}
+
+/** La opción elegida de la lista de ayudas: esa ayuda queda como no recibida; la última opción pide describirla. */
+async function elegirAyudaReporte(
+  env: Env,
+  m: EntranteTwilio,
+  telHash: string,
+  conv: Extract<Conversacion, { paso: 'elegir_ayuda' }>
+): Promise<ResultadoTwilio> {
+  const total = conv.ayudas.length + 1
+  const k = /^\d{1,2}$/.test(normal(m.texto).replace(/[.)]$/, '')) ? Number(normal(m.texto).replace(/[.)]$/, '')) : 0
+  if (k < 1 || k > total) return noEntendido(env, m, telHash, conv, TEXTOS.elegirInvalido(total))
+  if (k === total) {
+    await guardarConv(env.CACHE, telHash, { paso: 'describir', idProt: conv.idProt })
+    await responder(env, m, TEXTOS.pedirDescripcion, 'respuesta_consulta', conv.idProt)
+    return 'consulta'
+  }
+  await guardarConv(env.CACHE, telHash, null)
+  // la ayuda sigue siendo de esa persona (la lista vive en KV hasta 30 minutos)
+  const a = await env.DB.prepare(
+    `SELECT a.id, p.nombre AS programa, a.monto, a.fecha FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
+     WHERE a.id = ? AND a.id_protegido = ? AND a.es_agregada = 0`
+  ).bind(conv.ayudas[k - 1]!, conv.idProt).first<AyudaReporte>()
+  if (!a) {
+    await enviarMenu(env, m, telHash)
+    return 'ayuda'
+  }
+  await registrarRespuesta(env, a.id, 'nada', null)
+  await responder(env, m, TEXTOS.noRecibida(describirAyuda(a)), 'acuse', conv.idProt, a.id)
+  return 'confirmacion'
 }
 
 // ------------------------------------------------------------ código de un solo uso del portal
