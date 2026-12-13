@@ -10,7 +10,7 @@ import { timingSafeEqual } from '../lib/crypto.ts'
 import { resumenError } from '../lib/errors.ts'
 import { generarAlertasAyuda } from './alerts.ts'
 import { cerrarSeguimiento, fechaLarga, pesos, revocarAvisos } from './avisos.ts'
-import { hashTelefono } from './beneficiarios.ts'
+import { hashFechaExpedicion, hashTelefono } from './beneficiarios.ts'
 import { idProtegido } from './identity.ts'
 import { enviarPlantilla, enviarTexto, plantillaValida } from './twilio.ts'
 import { interpretarRespuesta, marcarProcesado, yaProcesado } from './whatsapp.ts'
@@ -63,9 +63,12 @@ export const TEXTOS = {
   pedirNumero: (tipo: string) => `Escribe el número de tu ${NOMBRE_TIPO[tipo] ?? 'documento'}, sin puntos ni espacios.`,
   numeroInvalido: 'No entendí el número. Escríbelo sin puntos ni espacios, por ejemplo 1234567890.',
   documentoInvalido: 'No entendí el documento. Escribe CONSULTAR para empezar de nuevo.',
+  pedirFecha: 'Ahora escribe la fecha de expedición de tu documento (día/mes/año), por ejemplo 15/03/2010.',
+  fechaInvalida: 'No entendí la fecha. Escríbela así: día/mes/año, por ejemplo 15/03/2010.',
+  codigoVencido: 'Ese código ya se usó o venció. Vuelve a la página de consulta o escribe CONSULTAR.',
   noCoincide:
-    'No encontramos ayudas asociadas a este número de WhatsApp con ese documento. Si crees que es un error, ' +
-    'comunícate con la entidad que te inscribió.',
+    'No encontramos ayudas con ese documento, esa fecha de expedición y este número de WhatsApp. Revisa los datos; ' +
+    'si crees que es un error, comunícate con la entidad que te inscribió.',
   sinAyudas: 'Estás registrado, pero todavía no hay pagos a tu nombre.',
   todo: '¡Gracias! Registramos que recibiste el pago completo.',
   pedirMonto: 'Gracias. ¿Cuánto recibiste? Escribe solo el valor, por ejemplo 800000.',
@@ -104,6 +107,7 @@ type Conversacion =
   | { paso: 'documento' }
   | { paso: 'tipo' }
   | { paso: 'numero'; tipo: string }
+  | { paso: 'fecha'; tipo: string; numero: string }
   | { paso: 'monto'; confirmacionId: number }
 
 /** La opción elegida: el id de la lista, el número del menú (1…6), la sigla o el título de la opción. */
@@ -115,6 +119,26 @@ export function leerTipoDocumento(texto: string, boton: string | null): string |
   const sigla = t.toUpperCase()
   if ((TIPOS_DOC as readonly string[]).includes(sigla)) return sigla
   return TITULO_TIPO[t] ?? null
+}
+
+const MESES: Record<string, number> = {
+  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9,
+  octubre: 10, noviembre: 11, diciembre: 12
+}
+
+/** Fecha de expedición escrita a mano → `AAAA-MM-DD`: `15/03/2010`, `15-3-2010`, `2010-03-15` o `15 de marzo de 2010`. */
+export function leerFecha(texto: string): string | null {
+  const t = normal(texto).replace(/\s+/g, ' ')
+  let a: number, m: number, d: number
+  let r = /^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4})$/.exec(t)
+  if (r) [d, m, a] = [Number(r[1]), Number(r[2]), Number(r[3])]
+  else if ((r = /^(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})$/.exec(t))) [a, m, d] = [Number(r[1]), Number(r[2]), Number(r[3])]
+  else if ((r = /^(\d{1,2}) de ([a-z]+) (?:de |del )?(\d{4})$/.exec(t)) && MESES[r[2]!]) [d, m, a] = [Number(r[1]), MESES[r[2]!]!, Number(r[3])]
+  else return null
+  const iso = `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  const f = new Date(`${iso}T00:00:00Z`)
+  if (Number.isNaN(f.getTime()) || f.toISOString().slice(0, 10) !== iso) return null
+  return iso >= '1900-01-01' && iso <= new Date().toISOString().slice(0, 10) ? iso : null
 }
 
 /** Número de documento sin puntos, guiones ni espacios: 3 a 20 letras o dígitos. */
@@ -219,16 +243,41 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
   const r = (m.boton ? interpretarRespuesta(m.boton) : null) ?? interpretarRespuesta(m.texto)
   const doc = DOC.exec(m.texto.trim())
 
-  // consulta de ayudas: «consultar…» abre la conversación con la lista de tipos de documento; luego se pide el número.
-  // Un mensaje que ya es «CC 123…» también es una consulta (si la conversación venció, no debe quedar como reporte).
+  // consulta de ayudas: «consultar…» abre la conversación con la lista de tipos de documento; luego se piden el número y
+  // la fecha de expedición. «CONSULTAR <código>» viene del portal, que ya pidió los tres datos. Un mensaje que ya es
+  // «CC 123…» también es una consulta (si la conversación venció, no debe quedar guardado como reporte).
+  const codigo = CODIGO_PORTAL.exec(m.texto.trim())?.[1]?.toUpperCase()
   const enConsulta = conv !== null && conv.paso !== 'monto' && !r
-  if (t.startsWith('consultar') || enConsulta || (doc && pareceDocumento(doc[2]!))) {
-    let tipo: string
-    let numero: string
+  if (codigo || t.startsWith('consultar') || enConsulta || (doc && pareceDocumento(doc[2]!))) {
+    if (codigo) {
+      await guardarConv(env.CACHE, telHash, null)
+      const pre = await tomarCodigo(env.CACHE, codigo)
+      if (!pre) {
+        await registrarConsulta(env, telHash, null, 'datos_invalidos')
+        await responder(env, m, TEXTOS.codigoVencido, 'respuesta_consulta', null)
+        return 'consulta'
+      }
+      return responderAyudas(env, m, telHash, pre.idProt, pre.fechaHash)
+    }
     if (doc && pareceDocumento(doc[2]!)) {
-      tipo = doc[1]!.toUpperCase()
-      numero = doc[2]!
-    } else if (!t.startsWith('consultar') && conv?.paso === 'numero') {
+      await guardarConv(env.CACHE, telHash, { paso: 'fecha', tipo: doc[1]!.toUpperCase(), numero: doc[2]! })
+      await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
+      return 'consulta'
+    }
+    const sigue = !t.startsWith('consultar')
+    if (sigue && conv?.paso === 'fecha') {
+      const f = leerFecha(m.texto)
+      if (!f) {
+        await guardarConv(env.CACHE, telHash, conv)
+        await registrarConsulta(env, telHash, null, 'datos_invalidos')
+        await responder(env, m, TEXTOS.fechaInvalida, 'respuesta_consulta', null)
+        return 'consulta'
+      }
+      await guardarConv(env.CACHE, telHash, null)
+      const idProt = await idProtegido(env, conv.tipo, conv.numero)
+      return responderAyudas(env, m, telHash, idProt, await hashFechaExpedicion(env, idProt, f))
+    }
+    if (sigue && conv?.paso === 'numero') {
       const n = leerNumero(m.texto)
       if (!n) {
         await guardarConv(env.CACHE, telHash, conv)
@@ -236,9 +285,11 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
         await responder(env, m, TEXTOS.numeroInvalido, 'respuesta_consulta', null)
         return 'consulta'
       }
-      tipo = conv.tipo
-      numero = n
-    } else if (!t.startsWith('consultar') && conv?.paso === 'tipo') {
+      await guardarConv(env.CACHE, telHash, { paso: 'fecha', tipo: conv.tipo, numero: n })
+      await responder(env, m, TEXTOS.pedirFecha, 'respuesta_consulta', null)
+      return 'consulta'
+    }
+    if (sigue && conv?.paso === 'tipo') {
       const elegido = leerTipoDocumento(m.texto, m.boton)
       if (!elegido) {
         await guardarConv(env.CACHE, telHash, conv)
@@ -248,42 +299,15 @@ export async function procesarEntrante(env: Env, m: EntranteTwilio): Promise<Res
       await guardarConv(env.CACHE, telHash, { paso: 'numero', tipo: elegido })
       await responder(env, m, TEXTOS.pedirNumero(elegido), 'respuesta_consulta', null)
       return 'consulta'
-    } else if (!t.startsWith('consultar') && conv?.paso === 'documento') {
+    }
+    if (sigue && conv?.paso === 'documento') {
       await guardarConv(env.CACHE, telHash, null)
       await registrarConsulta(env, telHash, null, 'datos_invalidos')
       await responder(env, m, TEXTOS.documentoInvalido, 'respuesta_consulta', null)
       return 'consulta'
-    } else {
-      await guardarConv(env.CACHE, telHash, { paso: 'tipo' })
-      await pedirTipo(env, m)
-      return 'consulta'
     }
-    await guardarConv(env.CACHE, telHash, null)
-    const idProt = await idProtegido(env, tipo, numero)
-    const b = await env.DB.prepare('SELECT telefono_hash FROM beneficiarios WHERE id_protegido = ?').bind(idProt)
-      .first<{ telefono_hash: string | null }>()
-    if (!b || b.telefono_hash !== telHash) {
-      await registrarConsulta(env, telHash, null, 'no_coincide')
-      await responder(env, m, TEXTOS.noCoincide, 'respuesta_consulta', null)
-      return 'consulta'
-    }
-    const ayudas = await env.DB.prepare(
-      `SELECT p.nombre AS programa, a.monto, a.fecha, a.estado FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
-       WHERE a.id_protegido = ? AND a.es_agregada = 0 ORDER BY a.fecha DESC LIMIT 10`
-    ).bind(idProt).all<{ programa: string | null; monto: number | null; fecha: string | null; estado: string }>()
-    if (!ayudas.results.length) {
-      await registrarConsulta(env, telHash, idProt, 'sin_ayudas')
-      await responder(env, m, TEXTOS.sinAyudas, 'respuesta_consulta', idProt)
-      return 'consulta'
-    }
-    const lineas = ayudas.results.map(
-      (a) => `• ${a.programa ?? 'Ayuda'}: ${pesos(a.monto ?? 0)} del ${fechaLarga(a.fecha)} (${ESTADO_LEGIBLE[a.estado] ?? a.estado})`
-    )
-    const porConfirmar = ayudas.results.filter((a) => a.estado === 'reportada').length
-    const texto = ['Estas son tus ayudas registradas:', ...lineas,
-      ...(porConfirmar ? [`Tienes ${porConfirmar} pago(s) por confirmar: responde TODO, MENOS o NADA.`] : [])].join('\n')
-    await registrarConsulta(env, telHash, idProt, 'respondida')
-    await responder(env, m, texto, 'respuesta_consulta', idProt)
+    await guardarConv(env.CACHE, telHash, { paso: 'tipo' })
+    await pedirTipo(env, m)
     return 'consulta'
   }
 
@@ -349,6 +373,76 @@ async function pedirTipo(env: Env, m: EntranteTwilio) {
     }
   }
   await responder(env, m, TEXTOS.pedirTipo, 'respuesta_consulta', null)
+}
+
+/** Las ayudas de `idProt`, sólo si el documento, la fecha de expedición y el teléfono coinciden con la inscripción. */
+async function responderAyudas(
+  env: Env,
+  m: EntranteTwilio,
+  telHash: string,
+  idProt: string,
+  fechaHash: string
+): Promise<ResultadoTwilio> {
+  const b = await env.DB.prepare('SELECT telefono_hash, fecha_expedicion_hash FROM beneficiarios WHERE id_protegido = ?')
+    .bind(idProt).first<{ telefono_hash: string | null; fecha_expedicion_hash: string | null }>()
+  // tienen que cuadrar el documento, la fecha de expedición y el número de WhatsApp inscritos
+  if (!b || b.telefono_hash !== telHash || !b.fecha_expedicion_hash || !timingSafeEqual(b.fecha_expedicion_hash, fechaHash)) {
+    await registrarConsulta(env, telHash, null, 'no_coincide')
+    await responder(env, m, TEXTOS.noCoincide, 'respuesta_consulta', null)
+    return 'consulta'
+  }
+  const ayudas = await env.DB.prepare(
+    `SELECT p.nombre AS programa, a.monto, a.fecha, a.estado FROM ayudas a LEFT JOIN programas p ON p.id = a.programa_id
+     WHERE a.id_protegido = ? AND a.es_agregada = 0 ORDER BY a.fecha DESC LIMIT 10`
+  ).bind(idProt).all<{ programa: string | null; monto: number | null; fecha: string | null; estado: string }>()
+  if (!ayudas.results.length) {
+    await registrarConsulta(env, telHash, idProt, 'sin_ayudas')
+    await responder(env, m, TEXTOS.sinAyudas, 'respuesta_consulta', idProt)
+    return 'consulta'
+  }
+  const lineas = ayudas.results.map(
+    (a) => `• ${a.programa ?? 'Ayuda'}: ${pesos(a.monto ?? 0)} del ${fechaLarga(a.fecha)} (${ESTADO_LEGIBLE[a.estado] ?? a.estado})`
+  )
+  const porConfirmar = ayudas.results.filter((a) => a.estado === 'reportada').length
+  const texto = ['Estas son tus ayudas registradas:', ...lineas,
+    ...(porConfirmar ? [`Tienes ${porConfirmar} pago(s) por confirmar: responde TODO, MENOS o NADA.`] : [])].join('\n')
+  await registrarConsulta(env, telHash, idProt, 'respondida')
+  await responder(env, m, texto, 'respuesta_consulta', idProt)
+  return 'consulta'
+}
+
+// ------------------------------------------------------------ código de un solo uso del portal
+
+/** «CONSULTAR K7M2QX»: el mensaje que arma el portal (sin documento ni fecha en el enlace). */
+const CODIGO_PORTAL = /^consultar\s+([A-Za-z0-9]{6})$/i
+// 32 símbolos (256 es múltiplo): cada uno igual de probable; sin I, O, 0 ni 1
+const ALFABETO_CODIGO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+export const TTL_CODIGO_S = 15 * 60
+const llaveCodigo = (codigo: string) => `wa-pre:${codigo}`
+
+/**
+ * El portal manda tipo, número y fecha de expedición; aquí sólo quedan el `id_protegido` y el HMAC de la fecha, en KV,
+ * 15 minutos, bajo un código de 6 caracteres. La respuesta es la misma exista o no la persona.
+ */
+export async function crearCodigoConsulta(env: Env, tipo: string, numero: string, fecha: string): Promise<string> {
+  const idProt = await idProtegido(env, tipo, numero)
+  const fechaHash = await hashFechaExpedicion(env, idProt, fecha)
+  const azar = crypto.getRandomValues(new Uint8Array(6))
+  const codigo = [...azar].map((b) => ALFABETO_CODIGO[b % ALFABETO_CODIGO.length]).join('')
+  await env.CACHE.put(llaveCodigo(codigo), JSON.stringify({ idProt, fechaHash }), { expirationTtl: TTL_CODIGO_S })
+  return codigo
+}
+
+/** Lee y borra el código (un solo uso). */
+async function tomarCodigo(kv: KVNamespace, codigo: string): Promise<{ idProt: string; fechaHash: string } | null> {
+  try {
+    const v = (await kv.get(llaveCodigo(codigo), 'json')) as { idProt: string; fechaHash: string } | null
+    if (v) await kv.delete(llaveCodigo(codigo))
+    return v
+  } catch (err) {
+    console.error('whatsapp-twilio: KV del código', resumenError(err))
+    return null
+  }
 }
 
 async function registrarConsulta(env: Env, telHash: string, idProt: string | null, resultado: string) {

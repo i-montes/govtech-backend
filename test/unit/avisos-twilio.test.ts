@@ -5,10 +5,10 @@ import { cifrar } from '../../src/lib/cifrado.ts'
 import { errorHandler } from '../../src/lib/errors.ts'
 import { twilioRouter } from '../../src/routes/twilio.ts'
 import { enviarAviso, procesarAvisos, registrarAviso } from '../../src/services/avisos.ts'
-import { hashTelefono } from '../../src/services/beneficiarios.ts'
+import { hashFechaExpedicion, hashTelefono } from '../../src/services/beneficiarios.ts'
 import { idProtegido } from '../../src/services/identity.ts'
 import type { enviarPlantilla } from '../../src/services/twilio.ts'
-import { leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
+import { crearCodigoConsulta, leerFecha, leerTipoDocumento, procesarEntrante, type EntranteTwilio } from '../../src/services/whatsapp-twilio.ts'
 import type { AppEnv } from '../../src/types.ts'
 import { d1Drizzle, nuevaBase } from './base-sqlite.ts'
 
@@ -37,11 +37,13 @@ function kvFalso(): KVNamespace {
 let db: DatabaseSync
 let env: Env
 
+const EXPEDICION = '2010-03-15'
 async function beneficiario(doc: string, tel: string) {
   const id = await idProtegido(env, 'CC', doc)
   db.prepare(
-    `INSERT INTO beneficiarios (id_protegido, municipio, telefono_hash, telefono_cifrado) VALUES (?, 'Cali', ?, ?)`
-  ).run(id, await hashTelefono(env, tel), await cifrar(CLAVE_TEL, tel))
+    `INSERT INTO beneficiarios (id_protegido, municipio, telefono_hash, telefono_cifrado, fecha_expedicion_hash)
+     VALUES (?, 'Cali', ?, ?, ?)`
+  ).run(id, await hashTelefono(env, tel), await cifrar(CLAVE_TEL, tel), await hashFechaExpedicion(env, id, EXPEDICION))
   return id
 }
 function ayuda(id: string, idProt: string, fecha = '2026-12-10', monto = 400000) {
@@ -228,6 +230,7 @@ describe('mensajes entrantes', () => {
   it('un documento escrito sin «consultar» (o con la conversación vencida) no queda guardado como reporte', async () => {
     await beneficiario('70000001', TEL_A)
     expect(await procesarEntrante(env, entrante('CC 70000001'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('15/03/2010'))).toBe('consulta')
     expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(0)
     expect(contar(`SELECT COUNT(*) AS n FROM consultas_whatsapp WHERE resultado = 'sin_ayudas'`)).toBe(1)
     // un texto corriente sigue siendo reporte
@@ -244,6 +247,7 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     expect(await procesarEntrante(env, entrante('CONSULTAR'))).toBe('consulta')
     expect(await procesarEntrante(env, entrante('Cédula de ciudadanía', { boton: 'tipo_doc_CC' }))).toBe('consulta')
     expect(await procesarEntrante(env, entrante('70.000.001'))).toBe('consulta')
+    expect(await procesarEntrante(env, entrante('15 de marzo de 2010'))).toBe('consulta')
     expect(consultas('respondida')).toBe(1)
     expect(contar('SELECT COUNT(*) AS n FROM reportes_ciudadanos')).toBe(0)
   })
@@ -253,6 +257,7 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     await procesarEntrante(env, entrante('consultar'))
     await procesarEntrante(env, entrante('1'))
     await procesarEntrante(env, entrante('70000001'))
+    await procesarEntrante(env, entrante('2010-03-15'))
     expect(consultas('sin_ayudas')).toBe(1)
   })
 
@@ -267,6 +272,7 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     await procesarEntrante(env, entrante('consultar'))
     await procesarEntrante(env, entrante('Pasaporte', { boton: 'tipo_doc_PA' }))
     await procesarEntrante(env, entrante('70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
     expect(consultas('no_coincide')).toBe(1)
   })
 
@@ -278,7 +284,54 @@ describe('consulta por WhatsApp: tipo de documento en lista y luego el número',
     expect(await procesarEntrante(env, entrante('abc'))).toBe('consulta')
     expect(consultas('datos_invalidos')).toBe(1)
     await procesarEntrante(env, entrante('70000001'))
+    expect(await procesarEntrante(env, entrante('mañana'))).toBe('consulta')
+    expect(consultas('datos_invalidos')).toBe(2)
+    await procesarEntrante(env, entrante('15/03/2010'))
     expect(consultas('sin_ayudas')).toBe(1)
+  })
+
+  it('la fecha de expedición tiene que cuadrar: con otra fecha no responde las ayudas', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('16/03/2010'))
+    expect(consultas('no_coincide')).toBe(1)
+    expect(consultas('respondida')).toBe(0)
+  })
+
+  it('un beneficiario sin fecha de expedición registrada no puede consultar', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    db.prepare('UPDATE beneficiarios SET fecha_expedicion_hash = NULL WHERE id_protegido = ?').run(id)
+    await procesarEntrante(env, entrante('CC 70000001'))
+    await procesarEntrante(env, entrante('15/03/2010'))
+    expect(consultas('no_coincide')).toBe(1)
+  })
+
+  it('código del portal: CONSULTAR <código> responde una sola vez y sólo al teléfono inscrito', async () => {
+    const id = await beneficiario('70000001', TEL_A)
+    ayuda('ay1', id)
+    const codigo = await crearCodigoConsulta(env, 'CC', '70.000.001', EXPEDICION)
+    expect(codigo).toMatch(/^[A-HJ-NP-Z2-9]{6}$/)
+    expect(await procesarEntrante(env, entrante(`CONSULTAR ${codigo}`))).toBe('consulta')
+    expect(consultas('respondida')).toBe(1)
+    // un solo uso
+    await procesarEntrante(env, entrante(`consultar ${codigo.toLowerCase()}`))
+    expect(consultas('datos_invalidos')).toBe(1)
+    // otro teléfono con un código válido: no coincide
+    const otro = await crearCodigoConsulta(env, 'CC', '70000001', EXPEDICION)
+    await procesarEntrante(env, entrante(`CONSULTAR ${otro}`, { telefono: TEL_B }))
+    expect(consultas('no_coincide')).toBe(1)
+  })
+
+  it('leerFecha: día/mes/año, año-mes-día o en palabras; nunca futura ni inexistente', () => {
+    expect(leerFecha('15/03/2010')).toBe('2010-03-15')
+    expect(leerFecha('5-3-2010')).toBe('2010-03-05')
+    expect(leerFecha('2010-03-15')).toBe('2010-03-15')
+    expect(leerFecha('15 de marzo de 2010')).toBe('2010-03-15')
+    expect(leerFecha('15 de Marzo del 2010')).toBe('2010-03-15')
+    expect(leerFecha('31/02/2010')).toBeNull()
+    expect(leerFecha('01/01/2999')).toBeNull()
+    expect(leerFecha('ayer')).toBeNull()
   })
 
   it('leerTipoDocumento: id de la lista, número, sigla o título', () => {

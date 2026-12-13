@@ -116,6 +116,42 @@ export function registrarDocsWhatsapp(registro: Registro) {
   })
 
   registro.registerPath({
+    method: 'post',
+    path: '/public/whatsapp/consulta',
+    tags: ['Portal (público)'],
+    summary: 'Consulta ciudadana: código de un solo uso para WhatsApp',
+    description:
+      'El formulario del portal manda tipo de documento, número y fecha de expedición y recibe un código de 6 caracteres ' +
+      'y el enlace `wa.me` con el mensaje «CONSULTAR <código>». Ni el documento ni la fecha van en el enlace ni se ' +
+      'guardan: en KV quedan 15 minutos el `id_protegido` y el HMAC de la fecha. Responde igual exista o no la persona; ' +
+      'el bot responde con las ayudas sólo si cuadran el documento, la fecha de expedición y el número de WhatsApp ' +
+      'inscritos. Un solo uso. Sin token; 10 por minuto e IP (`limite_consulta`).',
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              tipo_documento: z.enum(['CC', 'CE', 'TI', 'PEP', 'PPT', 'PA']),
+              numero_documento: z.string().openapi({ example: '1144123456' }),
+              fecha_expedicion: z.string().openapi({ example: '2010-03-15', description: 'AAAA-MM-DD, desde 1900, no futura.' })
+            })
+          }
+        }
+      }
+    },
+    responses: {
+      201: json(z.object({
+        codigo: z.string().openapi({ example: 'K7M2QX' }),
+        texto: z.string().openapi({ example: 'CONSULTAR K7M2QX' }),
+        enlace: z.string().openapi({ example: 'https://wa.me/18555077533?text=CONSULTAR%20K7M2QX' }),
+        vence_en_segundos: z.number().openapi({ example: 900 })
+      })),
+      400: { description: 'Datos con formato inválido.' },
+      429: { description: '`limite_consulta`.' }
+    }
+  })
+
+  registro.registerPath({
     method: 'get',
     path: '/public/whatsapp',
     tags: ['Portal (público)'],

@@ -3,7 +3,7 @@ import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { conteoAlertasPublicas, indicadoresPublicos } from '../db/queries.ts'
 import { ApiError } from '../lib/errors.ts'
-import { alFallar } from '../lib/validators.ts'
+import { alFallar, fechaExpedicion } from '../lib/validators.ts'
 import {
   alertaPorReferencia,
   buscarAlertas,
@@ -19,6 +19,8 @@ import {
   REFERENCIA,
   territorio
 } from '../services/portal.ts'
+import { limiteEstricto } from '../middleware/rate-limit.ts'
+import { crearCodigoConsulta, TTL_CODIGO_S } from '../services/whatsapp-twilio.ts'
 import { kvCache } from '../middleware/cache.ts'
 import type { AppEnv } from '../types.ts'
 
@@ -271,6 +273,37 @@ publico.get(
     const r = await alertaPorReferencia(c.env.DB, demo, referencia)
     if (!r) throw new ApiError(404, 'no_encontrado', 'Alerta no encontrada.')
     return c.json({ origen_datos, ...r })
+  }
+)
+
+const consultaWhatsappSchema = z.object({
+  tipo_documento: z.enum(['CC', 'CE', 'TI', 'PEP', 'PPT', 'PA']),
+  numero_documento: z.string().trim().regex(/^[0-9A-Za-z.\- ]{3,20}$/),
+  fecha_expedicion: fechaExpedicion
+})
+
+/**
+ * Formulario «Consulta ciudadana» del portal → código de un solo uso y enlace `wa.me` con «CONSULTAR <código>».
+ * El documento y la fecha no van en el enlace ni se guardan: en KV quedan 15 minutos el `id_protegido` y el HMAC de la
+ * fecha. Responde igual exista o no la persona; el bot verifica documento, fecha y teléfono cuando llega el mensaje.
+ * 10 por minuto e IP.
+ */
+publico.post(
+  '/whatsapp/consulta',
+  limiteEstricto({
+    capa: 'consulta_whatsapp',
+    limite: 10,
+    codigo: 'limite_consulta',
+    mensaje: 'Demasiadas consultas. Intenta de nuevo en un minuto.'
+  }),
+  zValidator('json', consultaWhatsappSchema, alFallar()),
+  async (c) => {
+    const d = c.req.valid('json')
+    const codigo = await crearCodigoConsulta(c.env, d.tipo_documento, d.numero_documento, d.fecha_expedicion)
+    const texto = `CONSULTAR ${codigo}`
+    const digitos = c.env.TWILIO_WHATSAPP_FROM.replace(/\D/g, '')
+    c.header('Cache-Control', 'no-store')
+    return c.json({ codigo, texto, enlace: `https://wa.me/${digitos}?text=${encodeURIComponent(texto)}`, vence_en_segundos: TTL_CODIGO_S }, 201)
   }
 )
 

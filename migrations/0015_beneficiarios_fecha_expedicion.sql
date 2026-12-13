@@ -1,0 +1,1 @@
+ALTER TABLE `beneficiarios` ADD `fecha_expedicion_hash` text;

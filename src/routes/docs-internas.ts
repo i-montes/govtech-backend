@@ -387,7 +387,8 @@ export function registrarDocsInternas(registro: Registro) {
     tags: tagInterno,
     summary: 'Registrar un beneficiario',
     description:
-      'Alta idempotente: el mismo documento da siempre el mismo `id_protegido` (201 la primera vez, 200 después). El documento, el nombre y el teléfono no se guardan en claro ni se devuelven.',
+      'Alta idempotente: el mismo documento da siempre el mismo `id_protegido` (201 la primera vez, 200 después). El documento, el nombre y el teléfono no se guardan en claro ni se devuelven. ' +
+      '`fecha_expedicion` (`AAAA-MM-DD`) sólo se guarda como HMAC atado al documento: sin ella la persona no puede consultar sus ayudas por WhatsApp, porque la consulta exige que cuadren documento, fecha de expedición y teléfono.',
     security: bearer,
     request: cuerpo(beneficiarioSchema),
     responses: {

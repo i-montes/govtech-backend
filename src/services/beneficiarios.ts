@@ -30,6 +30,13 @@ export type NuevoBeneficiario = {
   municipio: string
   comuna?: string
   telefono?: string
+  /** `AAAA-MM-DD`. Sólo se guarda su HMAC (`fecha_expedicion_hash`). */
+  fecha_expedicion?: string
+}
+
+/** HMAC de la fecha de expedición atado al documento (mismo esquema que las cuentas del panel). */
+export async function hashFechaExpedicion(env: Pick<Env, 'HMAC_SECRET'>, idProt: string, fecha: string): Promise<string> {
+  return hmacHex(exigirSecreto(env.HMAC_SECRET), `fexp:${idProt}:${fecha}`)
 }
 
 /**
@@ -48,7 +55,8 @@ export async function registrarBeneficiario(env: Env, d: NuevoBeneficiario) {
     nombreNormalizado: normalizarNombre(d.nombre),
     municipio: d.municipio,
     comuna: d.comuna ?? null,
-    telefonoHash
+    telefonoHash,
+    fechaExpedicionHash: d.fecha_expedicion === undefined ? null : await hashFechaExpedicion(env, id, d.fecha_expedicion)
   })
   const vecinos = await vecinosParaDuplicado(env, perfil)
   await registrarPosiblesDuplicados(env, id, candidatosDuplicado(perfil, vecinos))

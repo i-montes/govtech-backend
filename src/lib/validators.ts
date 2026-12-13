@@ -64,15 +64,6 @@ export const telefono = z
     return n >= 7 && n <= 15
   })
 
-export const beneficiarioSchema = z.object({
-  tipo_doc: z.enum(TIPOS_DOC),
-  documento: z.string().regex(/^[0-9A-Za-z.\- ]{3,20}$/),
-  nombre: z.string().trim().min(2).max(120),
-  municipio: z.string().trim().min(2).max(80),
-  comuna: texto(40).optional(),
-  telefono: telefono.optional()
-})
-
 /** `YYYY-MM-DD` que además sea una fecha real (no `2026-02-30`). */
 const fecha = z
   .string()
@@ -81,6 +72,20 @@ const fecha = z
     const d = new Date(`${f}T00:00:00Z`)
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f
   })
+
+/** Fecha de expedición de un documento: real, desde 1900 y no futura. */
+export const fechaExpedicion = fecha.refine((f) => f >= '1900-01-01' && f <= new Date().toISOString().slice(0, 10))
+
+export const beneficiarioSchema = z.object({
+  tipo_doc: z.enum(TIPOS_DOC),
+  documento: z.string().regex(/^[0-9A-Za-z.\- ]{3,20}$/),
+  nombre: z.string().trim().min(2).max(120),
+  municipio: z.string().trim().min(2).max(80),
+  comuna: texto(40).optional(),
+  telefono: telefono.optional(),
+  // con el documento, es lo que se pide para consultar las ayudas por WhatsApp
+  fecha_expedicion: fechaExpedicion.optional()
+})
 
 export const FUENTES_AYUDA = ['resolucion', 'csv', 'api', 'secop', 'agregado', 'whatsapp'] as const
 

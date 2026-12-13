@@ -83,6 +83,8 @@ export const beneficiarios = sqliteTable(
     telefonoHash: text('telefono_hash'),
     // AES-GCM con TELEFONO_CLAVE: sólo para enviarle avisos por WhatsApp (nunca sale por la API)
     telefonoCifrado: text('telefono_cifrado'),
+    // HMAC de `fexp:<id_protegido>:<AAAA-MM-DD>`: con el documento, confirma que quien consulta por WhatsApp es la persona
+    fechaExpedicionHash: text('fecha_expedicion_hash'),
     // persona o negocio (Diseño parte 1)
     tipoBeneficiario: text('tipo_beneficiario'),
     creadoEn: text('creado_en').default(sql`CURRENT_TIMESTAMP`),

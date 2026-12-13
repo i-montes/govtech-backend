@@ -106,6 +106,13 @@
       "when": 1797173597247,
       "tag": "0014_documentos_normalizados",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1797174923268,
+      "tag": "0015_beneficiarios_fecha_expedicion",
+      "breakpoints": true
     }
   ]
 }
