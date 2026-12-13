@@ -39,6 +39,13 @@ describe('enmascarado', () => {
   })
   it('nombreEnmascarado', () => {
     expect(nombreEnmascarado('María López')).toBe('Mar** L***')
+    expect(nombreEnmascarado('Juan Pérez')).toBe('Jua** P***')
+    expect(nombreEnmascarado('Ana')).toBe('Ana**')
+    expect(nombreEnmascarado('Maximiliano')).toBe('Max**')
+    expect(nombreEnmascarado('Juan Li')).toBe('Jua** L***')
+  })
+  it('nombreEnmascarado tiene largo fijo sin importar el largo del nombre', () => {
+    expect(nombreEnmascarado('Ana Li')).toHaveLength(nombreEnmascarado('Maximiliano Fernández').length)
   })
   it('documentoEnmascarado', () => {
     expect(documentoEnmascarado('1000000001')).toBe('****0001')

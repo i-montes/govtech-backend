@@ -34,23 +34,20 @@ export async function claveLista(
   numero: string
 ): Promise<string> {
   const n = normalizarDocumento(tipo, numero)
-  return hmacHex(claveJornada, `${n.tipo}:${n.documento}`)
+  return hmacHex(exigirSecreto(claveJornada), `${n.tipo}:${n.documento}`)
 }
 
 /**
- * Primeras 3 letras de la primera palabra y 1 de las demás; el resto `*`, uno por carácter, pero
- * en las palabras siguientes a la primera con un máximo de 3 (así "María López" → "Mar** L***").
+ * Enmascarado de largo fijo: la primera palabra queda en sus 3 primeros caracteres más `**`; cada
+ * una de las demás, en su primer carácter más `***`. "María López" → "Mar** L***".
  */
 export function nombreEnmascarado(nombre: string): string {
   return nombre
     .trim()
     .split(/\s+/)
-    .map((palabra, i) => {
-      const chars = [...palabra]
-      const visibles = i === 0 ? 3 : 1
-      const ocultos = chars.length - Math.min(visibles, chars.length)
-      return chars.slice(0, visibles).join('') + '*'.repeat(i === 0 ? ocultos : Math.min(ocultos, 3))
-    })
+    .map((palabra, i) =>
+      i === 0 ? [...palabra].slice(0, 3).join('') + '**' : [...palabra].slice(0, 1).join('') + '***'
+    )
     .join(' ')
 }
 
