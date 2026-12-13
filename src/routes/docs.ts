@@ -2,6 +2,7 @@ import { Scalar } from '@scalar/hono-api-reference'
 import { Hono } from 'hono'
 import type { AppEnv } from '../types.ts'
 import { datos } from './datos.ts'
+import { registrarDocsInternas } from './docs-internas.ts'
 import { registrarDocsOperador } from './docs-operador.ts'
 
 /** `GET /v1/openapi.json` (sin token ni límite por IP) y `GET /docs` (UI de Scalar). */
@@ -16,6 +17,7 @@ registro.registerComponent('securitySchemes', 'bearer', {
 })
 
 registrarDocsOperador(registro)
+registrarDocsInternas(registro)
 
 const etiqueta = (path: string) =>
   path.startsWith('/public') ? 'Público' : path.startsWith('/v1/cuenta') ? 'Cuenta' : 'Registro'
@@ -86,7 +88,7 @@ docs.get('/v1/openapi.json', (c) =>
         title: 'Verídia API',
         version: '1.0.0',
         description:
-          'Datos públicos sobre ayudas y contratación. Las ayudas solo se publican agregadas, en celdas de 5 o más beneficiarios, y nunca con datos personales. La sección "App del operador" documenta el inicio de sesión de la app móvil de entregas (token `vso_`).'
+          'Datos públicos sobre ayudas y contratación. Las ayudas solo se publican agregadas, en celdas de 5 o más beneficiarios, y nunca con datos personales. Este documento cubre la API pública (`/v1`, `/public`), la app del operador (token `vso_`), las rutas internas (scope `interno`), la administración (`ADMIN_TOKEN`) y los webhooks.'
       },
       servers: [{ url: c.env.BASE_URL, description: 'Verídia' }]
     })
