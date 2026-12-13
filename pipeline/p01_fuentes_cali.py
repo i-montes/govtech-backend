@@ -78,6 +78,8 @@ def canal_de(operador: str) -> str:
     return "MOVII" if o.startswith("MOVI") else o
 
 
+DIVIPOLA_CALI = "76001"   # código DANE de Santiago de Cali
+
 def cargar_subsidios(con, rec: dict) -> None:
     meta, data = rec["json"]["meta"], rec["json"]["data"]
     upsert(con, "fuentes", {"id": "cali_api_subsidios", "nombre": meta.get("fuente"), "tipo": "api",
@@ -97,7 +99,7 @@ def cargar_subsidios(con, rec: dict) -> None:
             # 'PAGADO' es lo que dice la entidad; para nosotros sigue 'reportada' hasta que el
             # beneficiario confirme. Conservamos el estado original en estado_fuente.
             "estado": mapa_estado.get(g["estado"], "reportada"), "estado_fuente": g["estado"],
-            "municipio": "Cali", "comuna": None, "es_agregada": 1, "n_beneficiarios": g["registros"],
+            "municipio": "Cali", "divipola": DIVIPOLA_CALI, "comuna": None, "es_agregada": 1, "n_beneficiarios": g["registros"],
         })
         for pt in g.get("puntos", []):
             con.execute("INSERT INTO agregados_geo (programa_id, estado_fuente, lat, lng, n, canal) VALUES (?,?,?,?,?,?)",

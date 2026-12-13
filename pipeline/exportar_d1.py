@@ -135,6 +135,17 @@ def filas(con, sql: str, args=()) -> list[dict]:
     return [dict(r) for r in con.execute(sql, args)]
 
 
+def con_departamento(con, ayudas: list[dict]) -> None:
+    """Completa el departamento de cada ayuda por su DIVIPOLA (último corte del RUD), nunca por el nombre del municipio."""
+    if not hay(con, "rud_municipio"):
+        return
+    dep = {r["divipola"]: r["departamento"]
+           for r in filas(con, "SELECT divipola, departamento FROM rud_municipio WHERE divipola IS NOT NULL ORDER BY fecha_corte")}
+    for r in ayudas:
+        if not r.get("departamento") and r.get("divipola"):
+            r["departamento"] = dep.get(r["divipola"])
+
+
 def hay(con, tabla: str) -> bool:
     return con.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (tabla,)).fetchone() is not None
 
@@ -272,8 +283,10 @@ def main() -> None:
             r["programa_id"] = None
         if r.get("fuente_id") not in ids_fuente:
             r["fuente_id"] = None
+    con_departamento(con, ay)
     w.tabla("ayudas", ["id", "id_protegido", "entidad_id", "programa_id", "monto", "tipo", "fecha", "fuente", "fuente_id",
-                       "estado", "estado_fuente", "municipio", "comuna", "es_agregada", "n_beneficiarios", "canal"], ["id"],
+                       "estado", "estado_fuente", "municipio", "departamento", "divipola", "comuna", "es_agregada",
+                       "n_beneficiarios", "canal"], ["id"],
             [r for r in ay if r["entidad_id"] in ids_ent and (r.get("n_beneficiarios") or 0) >= 1])
 
     # ---------------------------------------------------------------- seguimiento
@@ -383,8 +396,10 @@ def main() -> None:
         r.update({"fuente": "csv", "fuente_id": FUENTE_SINT, "sintetico": 1, "es_agregada": 0, "n_beneficiarios": None})
         if r.get("programa_id") not in progs:
             r["programa_id"] = None
+    con_departamento(con, sint)
     ws.tabla("ayudas", ["id", "id_protegido", "entidad_id", "programa_id", "monto", "tipo", "fecha", "fuente", "fuente_id",
-                        "estado", "estado_fuente", "municipio", "comuna", "es_agregada", "n_beneficiarios", "canal", "sintetico"],
+                        "estado", "estado_fuente", "municipio", "departamento", "divipola", "comuna", "es_agregada",
+                        "n_beneficiarios", "canal", "sintetico"],
              ["id"], [r for r in sint if r["entidad_id"] in ids_ent and r.get("id_protegido")])
     ids_sint = {r["id"] for r in sint}
     if hay(con, "confirmaciones"):

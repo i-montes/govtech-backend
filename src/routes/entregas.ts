@@ -33,6 +33,8 @@ entregasRouter.post('/', ...conTokenInterno(), zValidator('json', entregaSchema,
     fuente: e.fuente,
     estado: 'reportada',
     municipio: e.municipio ?? null,
+    departamento: e.departamento ?? null,
+    divipola: e.divipola ?? null,
     comuna: e.comuna ?? null,
     esAgregada: e.es_agregada,
     nBeneficiarios: e.n_beneficiarios ?? null

@@ -94,6 +94,8 @@ export const entregaSchema = z
     fecha,
     fuente: z.enum(FUENTES_AYUDA),
     municipio: texto(80).optional(),
+    departamento: texto(80).optional(),
+    divipola: z.string().regex(/^\d{5}$/, 'divipola: código DANE de 5 dígitos').optional(),
     comuna: texto(40).optional(),
     es_agregada: z.union([z.literal(0), z.literal(1)]).default(0),
     n_beneficiarios: z.number().int().min(1).max(1_000_000).optional()

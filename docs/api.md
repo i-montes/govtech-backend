@@ -97,7 +97,7 @@ Las vistas del portal Verídia (diseño en [docs/superpowers/specs/2026-12-12-di
 | `/public/territorio` | `demo` | Atendidos por ciudad y `pct` del total. |
 | `/public/impacto` | `ciudad`, `demo` | `resumen` (atendidos frente a elegibles), `confirmacion`, `entregas_incompatibles_evitadas`, `recursos` (`verificado` frente a `reportado`) y `avance_mensual`. |
 | `/public/consulta` | `ciudad`, `comuna`, `mes`, `programa`, `demo` | «Resumen de tu consulta»: `filtros`, `fecha_corte` y el resumen de esa combinación. |
-| `/public/catalogos/ciudades` | `demo` | Municipios con ayudas publicables, con `departamento` y `divipola`. |
+| `/public/catalogos/ciudades` | `demo` | Municipios con ayudas publicables, con `departamento` y `divipola` (código DANE de 5 dígitos). Ambos se guardan en cada ayuda, no se deducen del nombre: hay municipios homónimos, como Armenia (63001, Quindío) y Armenia (05059, Antioquia). |
 | `/public/catalogos/comunas` | `ciudad` (obligatorio), `demo` | Comunas con ayudas publicables. |
 | `/public/catalogos/programas` | `ciudad`, `demo` | Programas con ayudas publicables y su `foco`. |
 | `/public/catalogos/periodos` | `demo` | Meses (`YYYY-MM`) con ayudas publicables. |

@@ -209,6 +209,8 @@ def conectar() -> sqlite3.Connection:
 COLUMNAS_NUEVAS = [("documentos", "confianza_etapa", "REAL"), ("pagos", "fecha_entrega", "TEXT"),
                    ("pagos", "radicado", "TEXT"),
                    ("ayudas", "canal", "TEXT"),            # operador que paga (MOVII, SUPERGIROS, EFECTY…): canal, no programa
+                   # territorio por código: el nombre no basta (Armenia es 63001 en Quindío y 05059 en Antioquia)
+                   ("ayudas", "divipola", "TEXT"), ("ayudas", "departamento", "TEXT"),
                    ("agregados_geo", "canal", "TEXT"),
                    ("actos_asignacion", "fecha_acto", "TEXT")]   # fecha del acto (p11c), para la línea de tiempo
 
@@ -237,6 +239,16 @@ def es_persona_natural(doc) -> bool:
     """Documento de persona natural: cédula (hasta 8 dígitos, o 10 que empiezan por 1). Los NIT tienen 9."""
     doc = (doc or "").strip()
     return doc.isdigit() and (len(doc) <= 8 or (len(doc) == 10 and doc[0] == "1"))
+
+
+def completar_departamento(con: sqlite3.Connection) -> int:
+    """Pone el departamento de las ayudas que tienen DIVIPOLA y aún no lo tienen, por código (nunca por nombre),
+    tomado del RUD (p08). Devuelve cuántas quedan con DIVIPOLA sin departamento (el RUD aún no está cargado)."""
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'rud_municipio'").fetchone():
+        con.execute("""UPDATE ayudas SET departamento = (SELECT r.departamento FROM rud_municipio r
+                                                       WHERE r.divipola = ayudas.divipola ORDER BY r.fecha_corte DESC LIMIT 1)
+                       WHERE departamento IS NULL AND divipola IS NOT NULL""")
+    return con.execute("SELECT count(*) FROM ayudas WHERE departamento IS NULL AND divipola IS NOT NULL").fetchone()[0]
 
 
 def upsert(con: sqlite3.Connection, tabla: str, fila: dict) -> None:
