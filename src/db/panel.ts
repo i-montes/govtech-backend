@@ -95,7 +95,10 @@ export async function insertarSesionPanel(
   await getDb(env as Env).insert(sesionesPanel).values(s)
 }
 
-/** Sesión con el estado, rol y entidad del usuario, para validar cada petición. */
+/**
+ * Sesión con el estado, rol y entidad del usuario. No filtra: quien la use debe comprobar
+ * `revocadaEn`, `expiraEn` y `usuarioEstado` antes de aceptarla.
+ */
 export async function obtenerSesionPanelVigente(env: EnvDb, id: string) {
   const rows = await getDb(env as Env)
     .select({
@@ -178,7 +181,10 @@ export async function listarBitacora(
   }))
 }
 
-/** Crea una cuenta del panel (la usa `asegurarDemo`). Si el id ya existe, no la toca. */
+/**
+ * Crea una cuenta del panel (la usa `asegurarDemo`). Devuelve true solo si insertó una fila; un
+ * conflicto UNIQUE (id, documento_hash, telefono o correo) no la toca y devuelve false.
+ */
 export async function insertarCuentaPanel(
   env: EnvDb,
   u: {
@@ -194,6 +200,11 @@ export async function insertarCuentaPanel(
     esDemo: 0 | 1
     creadoEn: string
   }
-): Promise<void> {
-  await getDb(env as Env).insert(usuarios).values({ ...u, estado: 'activo' }).onConflictDoNothing()
+): Promise<boolean> {
+  const rows = await getDb(env as Env)
+    .insert(usuarios)
+    .values({ ...u, estado: 'activo' })
+    .onConflictDoNothing()
+    .returning({ id: usuarios.id })
+  return rows.length > 0
 }

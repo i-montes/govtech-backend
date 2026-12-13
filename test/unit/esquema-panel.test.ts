@@ -1,7 +1,17 @@
-import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { nuevaBase } from './base-sqlite.ts'
+
+/** sha256 de las migraciones ya aplicadas en producción: no pueden cambiar. */
+const HUELLAS: Record<string, string> = {
+  '0000_funny_maverick.sql': '4bace4d203ad377907dd81f9817735938540bb836c2615baf9cf1d2d2738cfcb',
+  '0001_k_anonimato_personas_distintas.sql': 'd9ab817608cba91a495ed623af37f4839607d7dd17508b192fa66d37bb345622',
+  '0002_indices_beneficiarios.sql': '39fbc98221aef51cc3510527c840e3be2c72db9ef7850ee4c84739dc4948ad04',
+  '0003_k_anonimato_solo_id_protegido.sql': '2fb3ed5a383fd8ac20f2601778ae7facaa7ebeb6f70dc5f5d11211ce5359d327',
+  '0004_operador.sql': 'b3d1f55f09f8f5db9771e0ef514e0d14257258262370c4daf27809dda0bffbcf'
+}
 
 const usuario = (id: string, doc: string, tel: string, correo: string | null, rol = 'funcionario') =>
   `INSERT INTO usuarios (id, rol, nombre, documento_hash, tipo_documento, fecha_expedicion_hash, telefono, correo, estado, es_demo, creado_en)
@@ -46,15 +56,15 @@ describe('migración 0005: esquema del panel', () => {
     expect(() => db.exec(ins('u1'))).not.toThrow()
   })
 
-  it('0005 es solo aditiva y 0000 a 0004 no cambian respecto de HEAD', () => {
-    const sql = execFileSync('cat', ['migrations/0005_panel.sql'], { encoding: 'utf8' })
+  it('0005 es solo aditiva y 0000 a 0004 conservan su contenido', () => {
+    const sql = readFileSync(new URL('../../migrations/0005_panel.sql', import.meta.url), 'utf8')
     const sentencias = sql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)
     for (const s of sentencias) {
       expect(s).toMatch(/^(ALTER TABLE `?\w+`? ADD( COLUMN)?|CREATE TABLE|CREATE (UNIQUE )?INDEX)/i)
     }
-    const diff = execFileSync('git', ['diff', 'HEAD', '--stat', '--', 'migrations/0000_funny_maverick.sql',
-      'migrations/0001_k_anonimato_personas_distintas.sql', 'migrations/0002_indices_beneficiarios.sql',
-      'migrations/0003_k_anonimato_solo_id_protegido.sql', 'migrations/0004_operador.sql'], { encoding: 'utf8' })
-    expect(diff).toBe('')
+    for (const [archivo, huella] of Object.entries(HUELLAS)) {
+      const contenido = readFileSync(new URL(`../../migrations/${archivo}`, import.meta.url))
+      expect(createHash('sha256').update(contenido).digest('hex'), archivo).toBe(huella)
+    }
   })
 })
